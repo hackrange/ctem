@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, noai, noimageai" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}open-ctem{% endblock %}</title>
-  {% if favicon_v %}<link rel="icon" href="/brand/favicon?v={{ favicon_v }}">{% endif %}
+  {% if favicon_v %}<link rel="icon" href="/brand/favicon?v={{ favicon_v }}">{% else %}<link rel="icon" type="image/svg+xml" href="{{ static('img/favicon.svg') }}">{% endif %}
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@700;800&display=swap" />
   <link rel="stylesheet" href="{{ static('css/style.css') }}" />
   <link rel="stylesheet" href="{{ static('css/components.css') }}" />
@@ -23,10 +23,10 @@
     {% if logo_url %}
       <img src="{{ logo_url }}" alt="{{ app_title | default('open-ctem') }}" />
     {% else %}
-      <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-        <rect width="28" height="28" rx="6" fill="var(--accent)" />
-        <path d="M7 14 L14 7 L21 14 L14 21 Z" fill="#000" opacity="0.9" />
-        <circle cx="14" cy="14" r="3" fill="var(--accent)" />
+      <svg width="28" height="28" viewBox="0 0 30 30" fill="none" aria-hidden="true" focusable="false">
+        <circle cx="15" cy="15" r="13" stroke="#E8EEF8" stroke-width="1.6" />
+        <circle cx="15" cy="15" r="7" stroke="var(--accent)" stroke-width="1.6" />
+        <circle cx="15" cy="15" r="2.2" fill="var(--accent)" />
       </svg>
       <span>{{ app_title | default('open-ctem') }}</span>
     {% endif %}

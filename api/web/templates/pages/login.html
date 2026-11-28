@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, noai, noimageai" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sign in -- open-ctem</title>
-  {% if favicon_v %}<link rel="icon" href="/brand/favicon?v={{ favicon_v }}">{% endif %}
+  {% if favicon_v %}<link rel="icon" href="/brand/favicon?v={{ favicon_v }}">{% else %}<link rel="icon" type="image/svg+xml" href="{{ static('img/favicon.svg') }}">{% endif %}
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@700;800&display=swap" />
   <style>
     :root {
@@ -228,16 +228,11 @@
       {% if logo_url %}
         <img src="{{ logo_url }}" alt="{{ app_title | default('open-ctem') }}" style="height:52px;width:auto" />
       {% else %}
-        <svg viewBox="0 0 52 52" fill="none">
-          <rect width="52" height="52" rx="12" fill="var(--accent)"/>
-          <!-- shield shape -->
-          <path d="M26 11 L38 16 L38 27 C38 34 32 40 26 43 C20 40 14 34 14 27 L14 16 Z"
-                fill="rgba(0,0,0,0.15)" stroke="rgba(0,0,0,0.25)" stroke-width="1.5" stroke-linejoin="round"/>
-          <path d="M26 11 L38 16 L38 27 C38 34 32 40 26 43 C20 40 14 34 14 27 L14 16 Z"
-                fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="1.5" stroke-linejoin="round"/>
-          <!-- inner diamond -->
-          <path d="M26 21 L30 27 L26 33 L22 27 Z" fill="#fff" opacity="0.95"/>
-          <circle cx="26" cy="27" r="2.5" fill="var(--accent)"/>
+        <!-- the open-ctem mark: outer ring in the text color (reads on light and dark cards), core in the accent -->
+        <svg viewBox="0 0 30 30" fill="none" aria-hidden="true" focusable="false">
+          <circle cx="15" cy="15" r="13" stroke="var(--text)" stroke-width="1.5"/>
+          <circle cx="15" cy="15" r="7" stroke="var(--accent)" stroke-width="1.5"/>
+          <circle cx="15" cy="15" r="2.2" fill="var(--accent)"/>
         </svg>
       {% endif %}
     </div>

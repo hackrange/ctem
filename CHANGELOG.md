@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.33.2] - 2026-11-28
+
+### Changed
+- New default open-ctem mark (concentric rings, the core in the accent color) in the menu bar and on the sign-in page, and a built-in favicon (`api/web/static/img/favicon.svg`) used whenever no favicon is uploaded in Admin > Branding. Before, a server with no uploaded favicon had none, so browsers kept showing whatever icon they had cached for that hostname. An uploaded logo or favicon still wins, and uploaded SVG is still refused.
+
 ## [1.33.1] - 2026-11-28
 
 ### Changed
