@@ -30,13 +30,8 @@ Vendor APIs are read only, except where a feature needs to write and says so (se
 | Rapid7 InsightCloudSec | GET only; confirmed against a live tenant and in production use |
 | Horizon3.ai NodeZero | GraphQL API, read-only queries (mutations refused); confirmed field by field against a live tenant and in production use |
 | Persona | Identity verification: creates, approves and declines inquiries |
-
-## In progress
-
-| Integration | Status |
-|---|---|
-| Email (SMTP, Microsoft 365) | Checked off after a test send on each |
-| Twilio | SMS for identity verification; checked off after a test send |
+| Email (SMTP, Microsoft 365) | Test send confirmed on each; in production use |
+| Twilio | SMS for identity verification; test send confirmed, in production use |
 
 ## Coming soon
 
