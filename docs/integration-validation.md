@@ -28,13 +28,13 @@ Vendor APIs are read only, except where a feature needs to write and says so (se
 | Tanium (Cloud API Gateway) | GraphQL over GET, read queries only, an allow-list of sensors (never BitLocker Key) |
 | Grip Security | GET only |
 | Rapid7 InsightCloudSec | GET only; confirmed against a live tenant and in production use |
+| Horizon3.ai NodeZero | GraphQL API, read-only queries (mutations refused); confirmed field by field against a live tenant and in production use |
 | Persona | Identity verification: creates, approves and declines inquiries |
 
 ## In progress
 
 | Integration | Status |
 |---|---|
-| Horizon3.ai NodeZero | Rebuilt on the GraphQL API, confirmed field by field against a live tenant; checked off after its first full sync |
 | Email (SMTP, Microsoft 365) | Checked off after a test send on each |
 | Twilio | SMS for identity verification; checked off after a test send |
 
