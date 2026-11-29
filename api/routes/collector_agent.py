@@ -130,8 +130,28 @@ async def info(db: AsyncSession = Depends(get_session)):
 async def login_check(request: Request, db: AsyncSession = Depends(get_session)):
     from api.collector.login import check_admin_password, mfa_needed
     body: LoginCheckRequest = await _json_body(request, LoginCheckRequest)
-    user = await check_admin_password(db, body.username, body.password)
+    user = await _audited(request, db, "shipper setup password check",
+                          lambda: check_admin_password(db, body.username, body.password), body.username,
+                          ok_action="signin.password_ok")
     return {"ok": True, "mfa": mfa_needed(user)}
+
+
+async def _audited(request: Request, db: AsyncSession, how: str, check, username: str, mfa=None,
+                   ok_action: str | None = None):
+    """The shipper's admin sign-in, in the same trail as the browser's (the account only when one matches)."""
+    from api.auth import signin_audit as trail
+    try:
+        user = await check()
+        if mfa is not None:
+            await mfa(user)
+    except HTTPException as e:
+        from api.core.accounts import find_login
+        from api.models.user import User
+        who = await find_login(db, username, User.is_local == True)  # noqa: E712
+        await trail.record(db, request, trail.FAILED, who, f"{how}: refused ({e.status_code})")
+        raise
+    await trail.record(db, request, ok_action or trail.SUCCESS, user, how)   # password alone is not a sign-in
+    return user
 
 
 @router.post("/enroll-login")
@@ -139,8 +159,9 @@ async def enroll_login(request: Request, db: AsyncSession = Depends(get_session)
     from api.collector.login import check_admin_password, check_mfa
     from api.core.security import _client_ip
     body: LoginEnrollRequest = await _json_body(request, LoginEnrollRequest)
-    user = await check_admin_password(db, body.username, body.password)
-    await check_mfa(user, body.totp)
+    user = await _audited(request, db, "shipper enrollment sign-in",
+                          lambda: check_admin_password(db, body.username, body.password), body.username,
+                          mfa=lambda u: check_mfa(u, body.totp))
     _fingerprint(body.public_key)
     prof = (await db.execute(select(CollectorProfile).where(CollectorProfile.name == body.name))).scalars().first()
     modules = service.clean_modules(body.modules, prof.modules if prof else None)

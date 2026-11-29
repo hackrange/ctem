@@ -19,7 +19,10 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     _validate_config(settings)
     await init_db()
-    from api.core.db import _session_factory
+    from api.core import db_indexes
+    from api.core.db import _engine, _session_factory
+    from api.models.base import Base
+    db_indexes.start(_engine, Base.metadata)   # big-table indexes, built in the background
     from api.core.seed import run_seed
     async with _session_factory() as db:
         await run_seed(db, settings)

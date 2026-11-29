@@ -36,7 +36,9 @@ RAN = "selfheal:ran:{}"
 
 celery_app.conf.beat_schedule["self-heal"] = {"task": "api.core.self_heal.tick", "schedule": 300.0, "options": {"expires": 280}}
 
-_DB_PASSING = ("deadlock", "could not serialize", "lock timeout", "lock not available", "canceling statement due to lock")
+# A unique-key clash is two syncs inserting the same new row at once: the rerun finds the other's row (3 tries at most)
+_DB_PASSING = ("deadlock", "could not serialize", "lock timeout", "lock not available", "canceling statement due to lock",
+               "uniqueviolation", "duplicate key value")
 _PERSON = re.compile(r"\b(401|403)\b|unauthori[sz]ed|forbidden|invalid (credentials|token|api key|client)|"
                      r"needs? (the )?(scope|permission)|not configured|is required", re.I)
 _PASSING = re.compile(r"\b(answered|http|status) ?(429|5\d\d)\b|timed? ?out|timeout|temporar|rate.?limit|try again|"

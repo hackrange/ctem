@@ -58,6 +58,7 @@
       ${shared}
       <p class="text-sm text-muted">Kept: software review decisions, tags and access rules, and vulnerabilities with an exception. Scores are recalculated afterwards.</p>
       ${p.running ? '<p style="color:var(--severity-medium)">A truncate of this source is running now.</p>' : ''}
+      ${p.syncing && !p.running ? '<p style="color:var(--severity-medium)">A sync of this source is running now. Truncate when it finishes.</p>' : ''}
       <label class="form-label" for="trunc-confirm">Type <b>${esc(p.name)}</b> to confirm</label>
       <input id="trunc-confirm" class="form-input" autocomplete="off" spellcheck="false">
       <p id="trunc-msg" class="text-sm" role="status" style="min-height:1.2em;margin:8px 0 0;color:var(--severity-critical)"></p>
@@ -66,7 +67,7 @@
         <button type="button" class="btn btn--sm" id="trunc-go" disabled style="background:var(--severity-critical);color:#fff">Truncate data</button></div></div>`;
     const input = $('trunc-confirm'), go = $('trunc-go');
     input.focus();
-    input.oninput = () => { go.disabled = p.running || input.value.trim() !== (p.name || '').trim(); };
+    input.oninput = () => { go.disabled = p.running || p.syncing || input.value.trim() !== (p.name || '').trim(); };
     $('trunc-cancel').onclick = () => wrap.classList.remove('is-open');   // only its own buttons close it
     go.onclick = async () => {
       go.disabled = true;
@@ -75,7 +76,8 @@
         body: JSON.stringify({ confirm: input.value }) });
       if (!res.ok) {
         const e = await res.json().catch(() => ({}));
-        $('trunc-msg').textContent = typeof e.detail === 'string' ? e.detail : 'Could not start the truncate.';
+        $('trunc-msg').textContent = typeof e.detail === 'string' ? e.detail
+          : res.status === 409 ? 'A sync or truncate of this source is running. Try again when it finishes.' : 'Could not start the truncate.';
         go.disabled = false;
         return;
       }

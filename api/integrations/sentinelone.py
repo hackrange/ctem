@@ -10,6 +10,7 @@ from api.core.ssrf import safe_client
 from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
 from api.core.device_match import add_source, find_device
+from api.core.device_claim import claim_device
 
 log = logging.getLogger("open-ctem.sentinelone")
 
@@ -85,17 +86,12 @@ class SentinelOneConnector(BaseConnector):
 
     async def _upsert_agents(self, agents: list[dict], db: AsyncSession) -> int:
         from api.models.device import Device, DeviceType
-        from api.models.tag import Tag
         from api.models.device import DeviceTag
         from sqlalchemy import select
 
         # Ensure EDR tag
-        result = await db.execute(select(Tag).where(Tag.name == "edr:sentinelone"))
-        tag = result.scalar_one_or_none()
-        if tag is None:
-            tag = Tag(name="edr:sentinelone", source="sentinelone")
-            db.add(tag)
-            await db.flush()
+        from api.core.device_tags import tag_id
+        tid = await tag_id(db, "edr:sentinelone", "sentinelone")   # safe when another sync makes it at the same moment
 
         count = 0
         active = {i for i in (agent_id(a) for a in agents) if i}
@@ -114,8 +110,7 @@ class SentinelOneConnector(BaseConnector):
                     log.info("SentinelOne: an agent's name matches a device another active agent holds; skipped")
                     continue
             if dev is None:
-                dev = Device(hostname=hostname, device_type=DeviceType.workstation, source="sentinelone")
-                db.add(dev)
+                dev = await claim_device(db, hostname, device_type=DeviceType.workstation, source="sentinelone")
                 await db.flush()
             add_source(dev, "sentinelone")
 
@@ -130,10 +125,10 @@ class SentinelOneConnector(BaseConnector):
             dev.ad_joined = a.get("domain") is not None
 
             tag_check = await db.execute(
-                select(DeviceTag).where(DeviceTag.device_id == dev.id, DeviceTag.tag_id == tag.id)
+                select(DeviceTag).where(DeviceTag.device_id == dev.id, DeviceTag.tag_id == tid)
             )
             if tag_check.scalar_one_or_none() is None:
-                db.add(DeviceTag(device_id=dev.id, tag_id=tag.id))
+                db.add(DeviceTag(device_id=dev.id, tag_id=tid))
             count += 1
 
         await db.commit()

@@ -9,6 +9,7 @@ from api.core.ssrf import safe_client
 from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
 from api.core.device_match import add_source, find_device
+from api.core.device_claim import claim_device
 
 log = logging.getLogger("open-ctem.guardicore")
 
@@ -66,17 +67,12 @@ class GuardicoreConnector(BaseConnector):
 
     async def _upsert(self, assets: list[dict], db: AsyncSession) -> int:
         from api.models.device import Device, DeviceType
-        from api.models.tag import Tag
         from api.models.device import DeviceTag
         from sqlalchemy import select
 
         # Ensure the segmentation tag exists
-        result = await db.execute(select(Tag).where(Tag.name == "network:guardicore"))
-        tag = result.scalar_one_or_none()
-        if tag is None:
-            tag = Tag(name="network:guardicore", source="guardicore")
-            db.add(tag)
-            await db.flush()
+        from api.core.device_tags import tag_id
+        tid = await tag_id(db, "network:guardicore", "guardicore")   # safe when another sync makes it at the same moment
 
         count = 0
         for a in assets:
@@ -85,17 +81,16 @@ class GuardicoreConnector(BaseConnector):
                 continue
             dev = await find_device(db, name)
             if dev is None:
-                dev = Device(hostname=name, device_type=DeviceType.server, source="guardicore")
-                db.add(dev)
+                dev = await claim_device(db, name, device_type=DeviceType.server, source="guardicore")
                 await db.flush()
             add_source(dev, "guardicore")
 
             # Mark as network-segmented by Guardicore
             tag_check = await db.execute(
-                select(DeviceTag).where(DeviceTag.device_id == dev.id, DeviceTag.tag_id == tag.id)
+                select(DeviceTag).where(DeviceTag.device_id == dev.id, DeviceTag.tag_id == tid)
             )
             if tag_check.scalar_one_or_none() is None:
-                db.add(DeviceTag(device_id=dev.id, tag_id=tag.id))
+                db.add(DeviceTag(device_id=dev.id, tag_id=tid))
 
             # Guardicore confirms segmentation = compensating control, reduces reachability score
             dev.network_segmented = True

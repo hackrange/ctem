@@ -36,7 +36,8 @@ async def truncate_preview(integration_id: uuid.UUID, _: User = Depends(require_
     cfg = await _cfg(db, integration_id)
     if not tr.truncatable(cfg.vendor.value):
         return {"truncatable": False, "running": False}
-    return {**await tr.preview(db, cfg), "name": cfg.name, "running": await tr.running(str(cfg.id))}
+    return {**await tr.preview(db, cfg), "name": cfg.name, "running": await tr.running(str(cfg.id)),
+            "syncing": await tr.syncing(db, cfg)}
 
 
 @router.post("/{integration_id}/truncate", status_code=202)
@@ -49,6 +50,8 @@ async def truncate(integration_id: uuid.UUID, body: TruncateBody, u: User = Depe
         raise HTTPException(400, detail="Type the integration's name exactly to confirm")
     if await tr.running(str(cfg.id)):
         raise HTTPException(409, detail="A truncate of this source is already running")
+    if await tr.syncing(db, cfg):
+        raise HTTPException(409, detail="A sync of this source is running; truncate when it finishes")
     db.add(AuditLog(actor_user_id=str(u.id), actor_username=u.username, action="integration.truncate_requested",
                     resource_type="integration", resource_id=str(cfg.id), detail=f"{cfg.name} ({cfg.vendor.value})"[:300]))
     await db.commit()

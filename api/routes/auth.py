@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import account_seal, local, oidc, sso_config
+from api.auth import signin_audit as trail
 from api.auth.return_to import SESSION_KEY as RETURN_KEY
 from api.auth.return_to import safe_next
 from api.auth.middleware import create_access_token
@@ -140,11 +141,13 @@ async def oidc_callback(request: Request, code: str | None = None, state: str | 
         return await _render_login(request, db, error=str(exc.detail))
     user = await _upsert_oidc_user(user_info, db, cfg)
     if user is None:
+        await trail.record(db, request, trail.FAILED, None, "single sign-on: account disabled, locked or changed outside CTEM")
         return await _render_login(request, db, error=_LOGIN_FAILED)
     if user.totp_enabled and user.totp_secret:   # an authenticator enrolled in CTEM is asked for after SSO too
         local.begin_mfa_step(request.session, str(user.id))
+        request.session["pending_how"] = "single sign-on + MFA"
         return await _render_login(request, db, totp_step=True)
-    return await _create_session(request, user, db)
+    return await _create_session(request, user, db, "single sign-on")
 
 
 @router.post("/auth/login")
@@ -162,6 +165,8 @@ async def browser_login(
 
     if await _pw_locked(username):
         local.verify_password(password, _DUMMY_HASH)
+        await trail.record(db, request, trail.FAILED, await find_login(db, username, User.is_local == True),  # noqa: E712
+                           "password: refused while locked out after repeated failures")
         return await _render_login(request, db, error=_LOGIN_FAILED)
 
     user = await find_login(db, username, User.is_local == True)  # noqa: E712
@@ -169,9 +174,13 @@ async def browser_login(
     if not ok or user is None or not user.is_active or user.is_locked:
         if not ok:
             await _pw_fail(username)
+        why = ("unknown account" if user is None else "wrong password" if not ok
+               else "account disabled" if not user.is_active else "account locked")
+        await trail.record(db, request, trail.FAILED, user, f"password: {why}")
         return await _render_login(request, db, error=_LOGIN_FAILED)
     await _pw_clear(username)
     if not await account_seal.intact(db, user):   # changed outside CTEM: refused before anything is written
+        await trail.record(db, request, trail.FAILED, user, "password: account changed outside CTEM (seal broken)")
         return await _render_login(request, db, error=_LOGIN_FAILED)
     if user.password_change_required:   # an admin-set password: replaced first, and only while it's fresh
         from api.routes.auth_first_password import start
@@ -184,6 +193,7 @@ async def _after_password(request: Request, db: AsyncSession, user: User):
     request.session.pop("totp_enroll", None)   # an enrollment secret from an earlier attempt never carries over
     if user.totp_enabled or get_settings().mfa_required:
         local.begin_mfa_step(request.session, str(user.id))
+        request.session["pending_how"] = "password + MFA"
         if user.totp_enabled and user.totp_secret:
             return await _render_login(request, db, totp_step=True)
         # MFA is mandatory and this account has none yet: enroll right here
@@ -191,7 +201,7 @@ async def _after_password(request: Request, db: AsyncSession, user: User):
         request.session["totp_enroll"] = {"uid": str(user.id), "secret": encrypt(secret)}   # bound to this account
         return await _render_login(request, db, totp_step=True, enroll=_enroll_view(secret, user.username))
 
-    return await _create_session(request, user, db)
+    return await _create_session(request, user, db, "password")
 
 
 @router.post("/auth/totp")
@@ -215,12 +225,15 @@ async def browser_totp(
     user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
     roles = await account_seal.verified_roles(db, user) if user is not None else None
     if user is None or not user.is_active or user.is_locked or roles is None:
+        await trail.record(db, request, trail.FAILED, user, "MFA: account disabled, locked or changed outside CTEM")
         return await _render_login(request, db, error=_LOGIN_FAILED)
+    how = request.session.get("pending_how") if isinstance(request.session.get("pending_how"), str) else "MFA"
     begun = request.session.get("pending_ms")
     if _predates_cutoff(user, begun if isinstance(begun, int) else started * 1000):
         # the password was changed or reset (or the account signed out everywhere) after this step began
         for k in ("pending_user_id", "pending_at", "pending_ms", "totp_enroll"):
             request.session.pop(k, None)
+        await trail.record(db, request, trail.FAILED, user, "MFA: password changed or sessions ended after this sign-in began")
         return await _render_login(request, db, error="Sign-in expired. Please start again.")
 
     enroll = request.session.get("totp_enroll")
@@ -228,25 +241,30 @@ async def browser_totp(
     if enroll is not None and (enrolling is None or user.totp_enabled):
         # issued for another account, in an old shape, or this account already has an authenticator: never enroll
         request.session.clear()
+        await trail.record(db, request, trail.FAILED, user, "MFA: enrollment not issued for this account")
         return await _render_login(request, db, error=_LOGIN_FAILED)
     if enrolling:
         import pyotp
         secret = decrypt(enrolling)
         if not pyotp.TOTP(secret).verify(totp_code.strip(), valid_window=1):
+            await trail.record(db, request, trail.FAILED, user, "MFA enrollment: code didn't match")
             return await _render_login(request, db, error="That code didn't match. Try the next one.",
                                        totp_step=True, enroll=_enroll_view(secret, user.username))
         local.set_totp(user, secret)   # sealed to this account
         user.totp_enabled = True
         await account_seal.reseal(db, user, roles)
-        return await _create_session(request, user, db)
+        trail.note(db, request, trail.MFA_ENROLLED, user, "authenticator app enrolled at sign-in")
+        return await _create_session(request, user, db, how)
 
     if not user.totp_secret:
+        await trail.record(db, request, trail.FAILED, user, "MFA: no authenticator on the account")
         return await _render_login(request, db, error=_LOGIN_FAILED)
     try:
         await local.verify_totp(user.username, totp_code.strip(), user.totp_secret, str(user.id), user.totp_seal)
     except HTTPException as e:
+        await trail.record(db, request, trail.FAILED, user, "MFA: code rejected")
         return await _render_login(request, db, error=str(e.detail), totp_step=True)
-    return await _create_session(request, user, db)
+    return await _create_session(request, user, db, how)
 
 
 def _predates_cutoff(user: User, begun_ms: int) -> bool:
@@ -264,23 +282,34 @@ def _enroll_view(secret: str, username: str) -> dict:
 @router.get("/auth/logout")
 async def logout(request: Request, db: AsyncSession = Depends(get_session)):
     from api.auth import sessions
+    uid = request.session.get("user_id") if request.session.get("access_token") else None
+    who = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none() if isinstance(uid, str) else None
+    if who is not None:
+        try:   # a replayed cookie of a session already ended is no sign-out to record
+            await sessions.check(request, who, db)
+        except HTTPException:
+            who = None
     await sessions.end(request, db)   # ended on the server too, not just in this browser
+    if who is not None:
+        await trail.record(db, request, trail.SIGNOUT, who, "signed out")
     return RedirectResponse("/login", status_code=302)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-async def _create_session(request: Request, user: User, db: AsyncSession):
+async def _create_session(request: Request, user: User, db: AsyncSession, how: str = "password"):
     """Every sign-in path ends here: password, MFA and SSO. Access is decided once, in one place."""
     roles = list((await db.execute(select(UserRole.role_name).where(UserRole.user_id == str(user.id)))).scalars())
     if user.password_change_required or not account_seal._check(user, roles):   # every way in ends here
         request.session.clear()
+        await trail.record(db, request, trail.FAILED, user, f"{how}: password change pending or account changed outside CTEM")
         return await _render_login(request, db, error=_LOGIN_FAILED)
     nxt = safe_next(request.session.get(RETURN_KEY))
     # Fresh session on every login so nothing from before sign-in carries over
     request.session.clear()
     user.last_login = datetime.now(timezone.utc)
     if not sso_config.has_access(roles):
+        trail.note(db, request, trail.FAILED, user, f"{how}: no role gives access to any page")
         await db.commit()
         log.info("sign-in by %s stopped at no-access", user.id)
         return await _render_login(request, db, notice=await sso_config.no_access_message(db))
@@ -290,6 +319,7 @@ async def _create_session(request: Request, user: User, db: AsyncSession):
     request.session["signed_in_at"] = int(time.time())   # the hard limit on a session counts from here
     from api.auth import sessions
     sessions.started(request)
+    trail.note(db, request, trail.SUCCESS, user, how)
     await db.commit()
     return RedirectResponse(nxt or "/", status_code=302)
 

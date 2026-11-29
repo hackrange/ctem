@@ -26,6 +26,7 @@ async def _device(db, ip: str | None, name: str | None, cache: dict, create: boo
     from api.core.device_match import add_source, find_device
     from api.core.encryption import search_hash
     from api.models.cloud import CloudAsset
+    from api.core.device_claim import claim_device
     from api.models.device import Device, DeviceType
     ips = [i for i in dict.fromkeys([ip, *(ips or [])]) if i]
     names = [n for n in dict.fromkeys([name, *(names or [])]) if n]
@@ -46,10 +47,8 @@ async def _device(db, ip: str | None, name: str | None, cache: dict, create: boo
         if d is not None:
             break
     if d is None and create and (names or ips):
-        d = Device(hostname=(names[0] if names else ips[0])[:253], device_type=DeviceType.unknown, source=SOURCE)
-        if ips:
-            d.ip, d.ip_hash = ips[0], search_hash(ips[0])
-        db.add(d)
+        first = {"ip": ips[0], "ip_hash": search_hash(ips[0])} if ips else {}   # set only on a new row
+        d = await claim_device(db, (names[0] if names else ips[0])[:253], device_type=DeviceType.unknown, source=SOURCE, **first)
         await db.flush()
     if d is not None:
         add_source(d, SOURCE)

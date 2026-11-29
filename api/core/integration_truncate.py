@@ -161,7 +161,7 @@ async def start(cfg_id: str, actor: str) -> dict:
                 IntegrationConfig.vendor == cfg.vendor))).all()]
             for i in same:
                 if not await r.set(f"sync_lock:{i}", "truncate", nx=True, ex=6 * 3600):
-                    return {"error": "a sync of this source is running; try again when it finishes"}
+                    return await _refused(db, cfg_id, "a sync of this source is running; try again when it finishes")
                 held.append(i)
             for i in same:
                 await r.set(KEY.format(i), json.dumps({"by": actor, "at": datetime.now(timezone.utc).isoformat()}),
@@ -171,7 +171,7 @@ async def start(cfg_id: str, actor: str) -> dict:
             except Exception:
                 log.exception("truncate of %s failed", cfg_id)
                 await db.rollback()
-                return {"error": "failed"}
+                return await _refused(db, cfg_id, "it failed; details are in the worker log")
     finally:
         for i in held:
             if await r.get(f"sync_lock:{i}") == "truncate":
@@ -179,6 +179,35 @@ async def start(cfg_id: str, actor: str) -> dict:
             await r.delete(KEY.format(i))
         await r.aclose()
     return {"error": "no database"}
+
+
+async def _refused(db: AsyncSession, cfg_id: str, why: str) -> dict:
+    """Say so on the card: the person who asked has already been told it started."""
+    from api.models.integration import IntegrationConfig
+    await db.execute(update(IntegrationConfig).where(IntegrationConfig.id == cfg_id).values(
+        last_sync_error=f"warning: truncate not done: {why}"[:500]))
+    await db.commit()
+    return {"error": why}
+
+
+async def syncing(db: AsyncSession, cfg) -> bool:
+    """A sync of any integration of this vendor holds its lock now (a truncate would only be refused later)."""
+    import redis.asyncio as aioredis
+
+    from api.core.config import get_settings
+    from api.models.integration import IntegrationConfig
+    ids = [str(i) for (i,) in (await db.execute(select(IntegrationConfig.id).where(
+        IntegrationConfig.vendor == cfg.vendor))).all()]
+    try:
+        r = aioredis.from_url(get_settings().redis_url, decode_responses=True)
+        try:
+            held = [await r.get(f"sync_lock:{i}") for i in ids]
+        finally:
+            await r.aclose()
+    except Exception:
+        log.warning("sync lock check skipped (Redis down?); the truncate checks again when it runs")
+        return False
+    return any(h and h != "truncate" for h in held)
 
 
 async def running(integration_id: str) -> bool:

@@ -7,7 +7,7 @@ import uuid
 from urllib.parse import urlparse
 
 from croniter import croniter
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 log = logging.getLogger("open-ctem.integrations")
 
 from api.auth.rbac import require_admin
+from api.core import integration_audit as audit
 from api.core.db import get_session
 from api.models.integration import IntegrationConfig, SyncJob, Vendor
 from api.models.user import User
@@ -216,7 +217,8 @@ async def fetch_vendor_models(
 @router.post("")
 async def create_integration(
     body: CreateIntegrationRequest,
-    _: User = Depends(require_admin),
+    request: Request,
+    u: User = Depends(require_admin),
     db: AsyncSession = Depends(get_session),
 ):
     if body.config.get("base_url"):
@@ -236,6 +238,9 @@ async def create_integration(
         sync_schedule=body.sync_schedule,
     )
     db.add(cfg)
+    await db.flush()
+    audit.record(db, request, u, "integration.create", cfg,
+                 f"enabled={cfg.is_enabled}; schedule={cfg.sync_schedule or 'none'}; settings: {', '.join(sorted(map(str, cfg.config or {}))) or 'none'}")
     await db.commit()
     return _summary(cfg)
 
@@ -265,7 +270,8 @@ async def _not_shipper_run(db, cfg: IntegrationConfig) -> None:
 async def update_integration(
     integration_id: uuid.UUID,
     body: UpdateIntegrationRequest,
-    _: User = Depends(require_admin),
+    request: Request,
+    u: User = Depends(require_admin),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.id == str(integration_id)))
@@ -273,6 +279,7 @@ async def update_integration(
     if cfg is None:
         raise HTTPException(404)
     await _not_shipper_run(db, cfg)
+    before = {"name": cfg.name, "enabled": cfg.is_enabled, "schedule": cfg.sync_schedule, "config": dict(cfg.config or {})}
     if body.name is not None:
         cfg.name = body.name
     if body.is_enabled is not None:
@@ -302,6 +309,16 @@ async def update_integration(
         cfg.config = merged
     if body.sync_schedule is not None:
         cfg.sync_schedule = body.sync_schedule
+    what = [k for k, now in (("name", cfg.name), ("enabled", cfg.is_enabled), ("schedule", cfg.sync_schedule))
+            if before[k] != now]
+    settings = audit.changed_keys(before["config"], cfg.config)
+    if before["name"] != cfg.name:
+        what[what.index("name")] = f"renamed from {str(before['name'])[:128]!r}"
+    if before["enabled"] != cfg.is_enabled:
+        what[what.index("enabled")] = f"enabled={cfg.is_enabled}"
+    if settings:
+        what.append("settings: " + ", ".join(settings))
+    audit.record(db, request, u, "integration.update", cfg, "; ".join(what) or "no changes")
     await db.commit()
     return _summary(cfg)
 
@@ -309,7 +326,8 @@ async def update_integration(
 @router.delete("/{integration_id}")
 async def delete_integration(
     integration_id: uuid.UUID,
-    _: User = Depends(require_admin),
+    request: Request,
+    u: User = Depends(require_admin),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.id == str(integration_id)))
@@ -317,6 +335,7 @@ async def delete_integration(
     if cfg is None:
         raise HTTPException(404)
     await _not_shipper_run(db, cfg)
+    audit.record(db, request, u, "integration.delete", cfg)
     await db.delete(cfg)
     await db.commit()
     return {"deleted": True}
@@ -325,7 +344,8 @@ async def delete_integration(
 @router.post("/{integration_id}/sync")
 async def trigger_sync(
     integration_id: uuid.UUID,
-    _: User = Depends(require_admin),
+    request: Request,
+    u: User = Depends(require_admin),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.id == str(integration_id), IntegrationConfig.is_enabled == True))  # noqa: E712
@@ -340,13 +360,16 @@ async def trigger_sync(
         raise HTTPException(409, detail="Integration syncing is paused; resume it to sync")
     from api.core.tasks import sync_integration
     task = sync_integration.delay(str(integration_id))
+    audit.record(db, request, u, "integration.sync_now", cfg, "queued")
+    await db.commit()
     return {"task_id": task.id, "status": "queued"}
 
 
 @router.post("/{integration_id}/test")
 async def test_connection(
     integration_id: uuid.UUID,
-    _: User = Depends(require_admin),
+    request: Request,
+    u: User = Depends(require_admin),
     db: AsyncSession = Depends(get_session),
 ):
     from datetime import datetime, timezone
@@ -371,6 +394,7 @@ async def test_connection(
     # Persist result so the card chip updates
     cfg.last_sync_at = datetime.now(timezone.utc)
     cfg.last_sync_status = SyncStatus.success if ok else SyncStatus.failed
+    audit.record(db, request, u, "integration.test", cfg, "connected" if ok else "not connected")
     await db.commit()
     return {"connected": ok}
 

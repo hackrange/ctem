@@ -12,6 +12,7 @@ from api.core.ssrf import safe_client
 from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
 from api.core.device_match import add_source, find_device
+from api.core.device_claim import claim_device
 
 log = logging.getLogger("open-ctem.cortex-xdr")
 
@@ -68,16 +69,11 @@ class CortexXDRConnector(BaseConnector):
 
     async def _upsert_endpoints(self, endpoints: list[dict], db: AsyncSession) -> int:
         from api.models.device import Device, DeviceType
-        from api.models.tag import Tag
         from api.models.device import DeviceTag
         from sqlalchemy import select
 
-        result = await db.execute(select(Tag).where(Tag.name == "edr:cortex-xdr"))
-        tag = result.scalar_one_or_none()
-        if tag is None:
-            tag = Tag(name="edr:cortex-xdr", source="cortex_xdr")
-            db.add(tag)
-            await db.flush()
+        from api.core.device_tags import tag_id
+        tid = await tag_id(db, "edr:cortex-xdr", "cortex_xdr")   # safe when another sync makes it at the same moment
 
         count = 0
         for ep in endpoints:
@@ -86,8 +82,7 @@ class CortexXDRConnector(BaseConnector):
                 continue
             dev = await find_device(db, hostname)
             if dev is None:
-                dev = Device(hostname=hostname, device_type=DeviceType.workstation, source="cortex_xdr")
-                db.add(dev)
+                dev = await claim_device(db, hostname, device_type=DeviceType.workstation, source="cortex_xdr")
                 await db.flush()
             add_source(dev, "cortex_xdr")
 
@@ -96,10 +91,10 @@ class CortexXDRConnector(BaseConnector):
             dev.edr_active = ep.get("endpoint_status") == "CONNECTED"
 
             tag_check = await db.execute(
-                select(DeviceTag).where(DeviceTag.device_id == dev.id, DeviceTag.tag_id == tag.id)
+                select(DeviceTag).where(DeviceTag.device_id == dev.id, DeviceTag.tag_id == tid)
             )
             if tag_check.scalar_one_or_none() is None:
-                db.add(DeviceTag(device_id=dev.id, tag_id=tag.id))
+                db.add(DeviceTag(device_id=dev.id, tag_id=tid))
             count += 1
 
         await db.commit()

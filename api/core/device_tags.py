@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # Rapid7 tag types -> CTEM tag prefix. Criticality also lands on Device.criticality for scoring.
@@ -40,6 +40,27 @@ def r7_tags(raw) -> tuple[set[str], str | None]:
     return names, crit
 
 
+def _upsert(db: AsyncSession, model):
+    """INSERT ... ON CONFLICT for whichever database this is (both dialects speak it)."""
+    if db.bind.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as ins
+    else:
+        from sqlalchemy.dialects.sqlite import insert as ins
+    return ins(model)
+
+
+async def tag_id(db: AsyncSession, name: str, source: str) -> str:
+    """The tag's id, made if it's new. Syncs running together may all meet a new tag: the first insert wins, the
+    rest wait for it and read its row, instead of failing the whole sync on the unique name."""
+    from api.models.tag import Tag
+
+    tid = (await db.execute(select(Tag.id).where(Tag.name == name))).scalar_one_or_none()
+    if tid is None:
+        await db.execute(_upsert(db, Tag).values(name=name, source=source).on_conflict_do_nothing(index_elements=["name"]))
+        tid = (await db.execute(select(Tag.id).where(Tag.name == name))).scalar_one()
+    return tid
+
+
 async def sync_tags(db: AsyncSession, device_id: str, wanted: set[str], managed: tuple[str, ...],
                     source: str, cache: dict) -> None:
     """Make the device's tags under `managed` prefixes exactly `wanted`; other tags are left alone."""
@@ -53,14 +74,8 @@ async def sync_tags(db: AsyncSession, device_id: str, wanted: set[str], managed:
     for name in wanted - have.keys():
         tid = cache.get(name)
         if tid is None:
-            tid = (await db.execute(select(Tag.id).where(Tag.name == name))).scalar_one_or_none()
-            if tid is None:
-                tag = Tag(name=name, source=source)
-                db.add(tag)
-                await db.flush()
-                tid = tag.id
-            cache[name] = tid
-        await db.execute(insert(DeviceTag).values(device_id=device_id, tag_id=tid))
+            tid = cache[name] = await tag_id(db, name, source)
+        await db.execute(_upsert(db, DeviceTag).values(device_id=device_id, tag_id=tid).on_conflict_do_nothing())
         changed = True
     stale = [tid for name, tid in have.items() if name.startswith(managed) and name not in wanted]
     if stale:

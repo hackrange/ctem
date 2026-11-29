@@ -211,6 +211,7 @@ async def device_owners(db: AsyncSession, people: People) -> None:
 
 async def _apply(conn, db: AsyncSession, recs: list[dict], people: People) -> int:
     from api.core.device_match import add_source, find_devices
+    from api.core.device_claim import claim_device
     from api.models.device import Device, DeviceType
     found = await find_devices(db, [r["name"] for r in recs])
     for name, dev in list(found.items()):   # computers people use, never a server or a network device of that name
@@ -226,8 +227,10 @@ async def _apply(conn, db: AsyncSession, recs: list[dict], people: People) -> in
         if dev is None:
             if not create or (when(r["updated"]) or fresh) < fresh or r["status"] != "ACTIVE":
                 continue
-            dev = Device(hostname=r["name"], device_type=DeviceType.workstation, source="okta")
-            db.add(dev)
+            dev = await claim_device(db, r["name"], device_type=DeviceType.workstation, source="okta")
+            if dev is None or dev.device_type not in (DeviceType.workstation, DeviceType.unknown):   # another sync just made a server
+                people.skipped.add(r["name"])
+                continue
         add_source(dev, "okta")
         owner = (people.by_okta.get(r["owner_okta"] or "") or {}).get("uid")
         prev = dev.idp_device or {}

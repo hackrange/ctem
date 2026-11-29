@@ -30,6 +30,7 @@ async def upsert_directory(users: list[dict], computers: list[dict], db: AsyncSe
     from api.core.config import get_settings
     from api.core.encryption import search_hash
     from api.core.phone import normalize
+    from api.core.device_claim import claim_device
     from api.models.device import Device, DeviceType
     from api.models.user import User
 
@@ -79,8 +80,7 @@ async def upsert_directory(users: list[dict], computers: list[dict], db: AsyncSe
     for c in computers:
         device = devices.get(c["hostname"])
         if device is None:
-            device = Device(hostname=c["hostname"], device_type=DeviceType.workstation, source="ldap")
-            db.add(device)
+            device = await claim_device(db, c["hostname"], c.get("fqdn"), device_type=DeviceType.workstation, source="ldap")
             devices[c["hostname"]] = device
         add_source(device, "ldap")
         device.fqdn = c.get("fqdn") or device.fqdn

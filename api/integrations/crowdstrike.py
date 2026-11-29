@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.core.ssrf import safe_client
 from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
+from api.core.device_claim import claim_device
 
 log = logging.getLogger("open-ctem.crowdstrike")
 
@@ -213,8 +214,7 @@ class CrowdStrikeConnector(BaseConnector):
                 continue
             dev = await find_device(db, hostname)
             if dev is None:
-                dev = Device(hostname=hostname, device_type=DeviceType.workstation, source="crowdstrike")
-                db.add(dev)
+                dev = await claim_device(db, hostname, device_type=DeviceType.workstation, source="crowdstrike")
             add_source(dev, "crowdstrike")
             aid = d.get("device_id") if isinstance(d.get("device_id"), str) and _AID.match(d["device_id"]) else None
             hidden = is_hidden(d)

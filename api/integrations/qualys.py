@@ -11,6 +11,7 @@ from api.core.ssrf import safe_client
 from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
 from api.core.device_match import add_source, find_device, host_os
+from api.core.device_claim import claim_device
 
 log = logging.getLogger("open-ctem.qualys")
 
@@ -77,8 +78,7 @@ class QualysConnector(BaseConnector):
             hostname = h.get("hostname") or h["ip"]
             dev = await find_device(db, hostname)
             if dev is None:
-                dev = Device(hostname=hostname, device_type=DeviceType.workstation, source="qualys")
-                db.add(dev)
+                dev = await claim_device(db, hostname, device_type=DeviceType.workstation, source="qualys")
             add_source(dev, "qualys")
             dev.os = host_os(dev.os, h.get("os"))   # WSL is a subsystem, not the host
             dev.fqdn = h.get("fqdn")

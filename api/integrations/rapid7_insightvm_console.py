@@ -6,6 +6,7 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.ssrf import safe_client
+from api.core.device_claim import claim_device
 
 log = logging.getLogger("open-ctem.rapid7-insightvm")
 
@@ -85,8 +86,7 @@ class ConsoleMixin:
                 continue
             dev = await find_device(db, hostname)
             if dev is None:
-                dev = Device(hostname=hostname[:253], device_type=DeviceType.workstation, source="rapid7_insightvm")
-                db.add(dev)
+                dev = await claim_device(db, hostname[:253], device_type=DeviceType.workstation, source="rapid7_insightvm")
             add_source(dev, "rapid7_insightvm")
             remember_fqdn(dev, a.get("hostName"))
             reported = (a.get("os") or "") if isinstance(a.get("os"), str) else (a.get("os") or {}).get("name")

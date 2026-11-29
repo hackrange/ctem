@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, event, Date, DateTime, Enum, Float, ForeignKey, Integer, JSON, String, Text, text
+from sqlalchemy import Boolean, event, Date, DateTime, Enum, Float, ForeignKey, Index, Integer, JSON, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api.core.encryption import EncryptedJSON, EncryptedString
@@ -23,6 +23,8 @@ class FindingStatus(str, enum.Enum):
 class Vulnerability(Base, UUIDPrimaryKey, TimestampMixin):
     """Normalized vulnerability definition (CVE or scanner-specific)."""
     __tablename__ = "vulnerabilities"
+    # Connectors look up their own catalog rows by (source, source_vuln_id); built CONCURRENTLY (api/core/db_indexes.py)
+    __table_args__ = (Index("ix_vulnerabilities_source_svid", "source", "source_vuln_id", info={"concurrent": True}),)
 
     cve_id: Mapped[str | None] = mapped_column(String(32), index=True)         # CVE-YYYY-NNNNN
     title: Mapped[str] = mapped_column(String(512), nullable=False)
@@ -58,6 +60,8 @@ class Vulnerability(Base, UUIDPrimaryKey, TimestampMixin):
 class Finding(Base, UUIDPrimaryKey, TimestampMixin):
     """A specific vulnerability instance on a specific device."""
     __tablename__ = "findings"
+    # Every connector upserts by (source, source_id): without this each incoming row scanned the whole table
+    __table_args__ = (Index("ix_findings_source_sid", "source", "source_id", info={"concurrent": True}),)
 
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
     vuln_id: Mapped[str] = mapped_column(ForeignKey("vulnerabilities.id", ondelete="CASCADE"), nullable=False, index=True)

@@ -148,13 +148,17 @@ class TaniumConnector(BaseConnector):
         from api.core.encryption import search_hash
         from api.models.device import Device, DeviceType
         count = 0
-        hit = await find_devices(db, [(p["name"], p.get("domainName") and f"{p['name']}.{p['domainName']}") for p in page])
+        from api.core.device_claim import claim_devices
+        names = [(p["name"], p.get("domainName") and f"{p['name']}.{p['domainName']}") for p in page]
+        hit = await find_devices(db, names)
+        new = [(n[:253], f, {"source": SOURCE, "device_type": DeviceType.workstation}) for n, f in names if n not in hit]
+        if new:
+            hit.update(await claim_devices(db, new))   # made once, even when another sync meets them too
         devs = []
         for p in page:
-            dev = hit.get(p["name"])
+            dev = hit.get(p["name"]) or hit.get(p["name"][:253])
             if dev is None:
-                dev = Device(hostname=p["name"][:253], source=SOURCE, device_type=DeviceType.workstation)
-                db.add(dev)
+                continue
             add_source(dev, SOURCE)
             dev.os = host_os(dev.os, _clean((p.get("os") or {}).get("name")))
             dev.device_type = type_from_os(dev.os, dev.device_type)

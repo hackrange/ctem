@@ -190,6 +190,8 @@ def _evolve(conn, metadata) -> None:  # noqa: ANN001
         for idx in table.indexes:
             if not idx.name or idx.name in existing_idx:
                 continue
+            if idx.info.get("concurrent") and conn.dialect.name == "postgresql":
+                continue   # big tables: built after boot without locking writes (api/core/db_indexes.py)
             try:
                 # Render (not run) the CREATE INDEX so it can go inside a savepoint
                 from sqlalchemy.schema import CreateIndex

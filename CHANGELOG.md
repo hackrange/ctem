@@ -7,6 +7,18 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.33.3] - 2026-11-29
+
+### Fixed
+- Two integrations syncing at the same moment no longer make two devices for one new host (one under its FQDN, one under its short name). A new host's device is now made in a short transaction of its own, under a per-host lock, and committed at once, so the next sync to meet that host finds it and adds to it. Every connector that creates hosts by name goes through it. Duplicates made before this upgrade stay until `python -m api.maintenance.merge_devices --apply` folds them.
+- Cloud and EDR syncs running together no longer fail on a tag both meet for the first time ("Saving the results failed (a database error)", the whole sync lost until its next schedule). Tags and tag links are written with insert-or-skip, and a sync that still hits a unique-key clash retries on its own after 5 minutes, like a deadlock.
+- Finding and vulnerability lookups by source id are indexed (`findings (source, source_id)`, `vulnerabilities (source, source_vuln_id)`). Every connector and shipper upload looks up each incoming finding this way, and without the index each one scanned the whole findings table, so large uploads crawled and held the database at full CPU. On upgrade the indexes are built in the background, without locking writes, after the app starts (a half-built one from an interrupted start is rebuilt); new installs get them when the tables are created.
+- Truncate on an integration card is refused up front while a sync of that source is running, and the dialog says so before you type the name. Before, it was accepted, then refused in the background with nothing on the card saying it hadn't run. A truncate refused or failed in the background now says so on the card.
+
+### Security
+- Integration changes are audit-logged: create, edit, test, Sync Now and remove, with who, from where, the vendor and name, and the names of the settings added, changed or removed. Setting values (keys, passwords, tokens) are never written to the log.
+- Sign-ins are audit-logged: success (password, single sign-on, with or without MFA), each refusal and why (unknown account, wrong password, disabled or locked account, locked out after repeated failures, MFA code rejected, account changed outside CTEM, no role with access), MFA enrollment at sign-in, sign-out (once: replaying an ended session's cookie adds nothing), and the shipper installer's admin sign-in (its password-only first step is logged as a password check, not a sign-in), each with the address and browser. A refusal names the account only when one matches. Passwords, MFA codes and whatever was typed as a username are never recorded.
+
 ## [1.33.2] - 2026-11-28
 
 ### Changed

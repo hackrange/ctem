@@ -232,6 +232,7 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
         from api.core.device_match import add_source, find_device, host_os, remember_fqdn, type_from_os
         from api.core.device_tags import R7_MANAGED, r7_tags, sync_tags
         from api.core.encryption import search_hash
+        from api.core.device_claim import claim_device
         from api.models.device import Device, DeviceType
         from api.models.vuln import Finding, FindingStatus
 
@@ -247,9 +248,8 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
             if dev is None:
                 if not hostname:
                     continue
-                dev = Device(hostname=hostname[:253], device_type=_device_type(a, DeviceType),
-                             source="rapid7_insightvm")
-                db.add(dev)
+                dev = await claim_device(db, hostname[:253], device_type=_device_type(a, DeviceType),
+                                         source="rapid7_insightvm")
             remember_fqdn(dev, a.get("host_name"))
             add_source(dev, "rapid7_insightvm")
             dev.source_id = dev.source_id or a["id"]
