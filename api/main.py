@@ -30,12 +30,25 @@ async def lifespan(app: FastAPI):
     await close_db()
 
 
+_OIDC_ENV = ("oidc_issuer", "oidc_client_id", "oidc_client_secret", "oidc_redirect_uri")
+
+
 def _validate_config(settings) -> None:
-    """Fail loud at startup if required config is missing."""
-    if settings.auth_mode in ("oidc_only", "both"):
-        missing = [k for k in ("oidc_issuer", "oidc_client_id", "oidc_client_secret", "oidc_redirect_uri") if not getattr(settings, k)]
-        if missing:
-            raise RuntimeError(f"OIDC mode requires: {', '.join(missing)}")
+    """Fail loud at startup on a half-set OIDC environment; with none set, SSO comes from the Single sign-on page."""
+    if settings.auth_mode not in ("oidc_only", "both"):
+        return
+    given = [k for k in _OIDC_ENV if str(getattr(settings, k) or "").strip()]
+    if given and len(given) < len(_OIDC_ENV):
+        missing = [k for k in _OIDC_ENV if k not in given]
+        raise RuntimeError(f"OIDC mode requires: {', '.join(missing)}")
+    if not given:
+        import logging
+        log = logging.getLogger("open-ctem")
+        if settings.auth_mode == "oidc_only":
+            log.warning("AUTH_MODE=oidc_only with no OIDC_* settings: nobody can sign in until SSO is saved and turned on "
+                        "in Settings > Single sign-on (AUTH_MODE=local_only is the break-glass)")
+        else:
+            log.info("AUTH_MODE=both: SSO comes from Settings > Single sign-on; password sign-in stays on until it is set up")
 
 
 def create_app() -> FastAPI:

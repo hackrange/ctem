@@ -60,6 +60,7 @@ async def _render_login(request: Request, db: AsyncSession, *, error: str | None
         "notice": notice,
         "auth_mode": mode,
         "sso_label": cfg.button_label if cfg else None,
+        "sso_ready": cfg is not None,
         "totp_step": totp_step,
         "pw_change": pw_change,
         "enroll": enroll,

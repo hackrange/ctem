@@ -304,8 +304,12 @@
     {% endif %}
 
     {% if auth_mode in ('both', 'oidc_only') and not totp_step and not pw_change and not notice %}
+    {% if sso_ready %}
     {% if auth_mode == 'both' %}<div class="login-divider">or</div>{% endif %}
     <a href="/auth/sso" class="btn-sso">{{ sso_label or 'Continue with SSO' }}</a>
+    {% else %}
+    <div class="login-notice">Sign-in isn't available yet: single sign-on isn't set up. Contact your administrator.</div>
+    {% endif %}
     {% endif %}
 
   </div>

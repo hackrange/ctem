@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.33.5  
+> Version: 1.34.1  
 > License: MIT
 
 ## Install
@@ -352,12 +352,12 @@ Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and 
 1. Pick **Okta**, **Auth0**, **Ping Identity (PingOne)** or **Microsoft 365 (Entra ID)**. CTEM shows that provider's current setup steps with its own redirect URI (`https://<PUBLIC_URL>/auth/callback`) and sign-out URL filled in.
 2. Enter what the provider needs (Okta domain and authorization server, Auth0 domain, PingOne region and environment ID, or Entra tenant ID); CTEM builds the issuer.
 3. Paste the client ID and secret. The secret is encrypted at rest and never shown again.
-4. Choose the **default role** for new people (No Access unless you change it; never admin), the **message** people with No Access see, and SSO-and-local or SSO-only. A server set up by the installer has `AUTH_MODE=local_only` in `.env`, which wins over this choice: remove that line (and restart) for it to apply.
+4. Choose the **default role** for new people (No Access unless you change it; never admin), the **message** people with No Access see, and SSO-and-local or SSO-only. A server set up by the installer has `AUTH_MODE=local_only` in `.env`, which wins over this choice: remove that line, or set it to `both` (SSO and local) or `oidc_only`, and restart the app. With `both`, password sign-in stays on until SSO is saved and turned on here. `oidc_only` in `.env` never falls back to passwords: until SSO works, nobody can sign in, and `AUTH_MODE=local_only` is the way back in.
 5. **Test** checks the provider's live discovery document, issuer, signing keys, PKCE and client-secret support. Save, then sign in from a private window.
 
 Roles are pinned to people in **Admin > Users**; signing in never changes them. Anyone whose only role is **No Access** sees the configured message and gets no session. ID tokens are verified against the provider's signing keys (asymmetric algorithms only) with issuer, audience, expiry and nonce checks, and an SSO sign-in never attaches to an existing local or directory account. An SSO account that enrolled an authenticator in CTEM (**My Profile**) is asked for its code after the identity provider too.
 
-**Break-glass:** environment variables win over the wizard. `AUTH_MODE=local_only` in `.env` brings the local sign-in back if the IdP or the settings break; `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URI` configure SSO without the database. Remove `AUTH_MODE` from `.env` to let the wizard choose the sign-in mode. `PUBLIC_URL` must be set for SSO.
+**Break-glass:** environment variables win over the wizard. `AUTH_MODE=local_only` in `.env` brings the local sign-in back if the IdP or the settings break; `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URI` configure SSO without the database; set all four or none (the app refuses to start with only some of them). Remove `AUTH_MODE` from `.env` to let the wizard choose the sign-in mode. `PUBLIC_URL` must be set for SSO.
 
 Signed-out visits to a CTEM page (for example a link in an email) return to that page after password, MFA or SSO sign-in; only same-site paths are honored.
 

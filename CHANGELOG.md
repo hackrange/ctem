@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.34.1] - 2026-11-30
+
+### Fixed
+- **The app starts with `AUTH_MODE=both` or `oidc_only` when SSO is set up in Settings > Single sign-on.** A startup check wanted the `OIDC_*` environment variables in every SSO mode, so the app exited at start and every page answered 502. That included removing `AUTH_MODE` from `.env` as the README advised, because the built-in default is `both`. Now the environment variables are needed only when SSO is set up from the environment: set all four or none, and a partial set (blank values count as unset) still stops the app with the names of the missing values. Until SSO is saved and turned on in the page, `both` keeps password sign-in on. `AUTH_MODE=oidc_only` in the environment never falls back to passwords: with no working SSO the sign-in page says single sign-on isn't set up and password sign-in is refused (`AUTH_MODE=local_only` is the break-glass). The SSO button is shown only when SSO is set up.
+
 ## [1.34.0] - 2026-11-30
 
 Shipper 1.8.3.

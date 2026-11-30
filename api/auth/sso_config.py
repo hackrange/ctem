@@ -94,9 +94,11 @@ async def effective(db: AsyncSession) -> tuple[str, OidcConfig | None]:
             cfg = _from_raw(raw)
         except (KeyError, ValueError):
             cfg = None
-    mode = _env_mode() or (raw.get("mode") if raw.get("enabled") and raw.get("mode") in MODES else "local_only")
+    env_mode = _env_mode()
+    mode = env_mode or (raw.get("mode") if raw.get("enabled") and raw.get("mode") in MODES else "local_only")
     if cfg is None and mode != "local_only":
-        mode = "local_only"   # never offer an SSO button that can't work
+        # no SSO to offer: fall back to passwords, unless the server itself says SSO only (break-glass is local_only)
+        mode = "oidc_only" if env_mode == "oidc_only" else "local_only"
     return mode, cfg
 
 
