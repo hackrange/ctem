@@ -120,7 +120,7 @@ async def _merge_one(db: AsyncSession, keep, dup) -> None:
     await db.execute(delete(Device).where(Device.id == dup.id))
 
 
-async def run(db: AsyncSession, apply: bool) -> dict:
+async def run(db: AsyncSession, apply: bool, rescore_all: bool = True) -> dict:
     from api.models.device import Device
     from api.models.vuln import Finding
 
@@ -144,9 +144,10 @@ async def run(db: AsyncSession, apply: bool) -> dict:
             await db.commit()
             log.info("merged %d of %d groups", i, len(merges))
     await db.commit()
-    from api.scoring.engine import recalculate_all
-    await recalculate_all(db)
-    await db.commit()
+    if rescore_all:   # the upgrade job (api/core/tasks_merge.py) rescores only the merged devices instead
+        from api.scoring.engine import recalculate_all
+        await recalculate_all(db)
+        await db.commit()
     return summary
 
 

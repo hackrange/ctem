@@ -63,15 +63,23 @@ async def scope(db, iid: str | None):
     return or_(Finding.integration_id == iid, Finding.integration_id.is_(None)) if every <= 1 else Finding.integration_id == iid
 
 
-async def apply(db, series: list[dict], proof: dict, find, iid: str | None = None) -> tuple[int, set]:
+async def apply(db, series: list[dict], proof: dict, find, iid: str | None = None, known=None) -> tuple[int, set]:
     """Write the open series as findings. proof: (ip, weakness id) -> how a pentest proved it (truthy).
-    Returns (findings written, their source ids), so the caller can close the rest."""
+    Returns (findings written, their source ids), so the caller can close the rest.
+
+    NodeZero keeps a weakness open until a later pentest tests that host again, so a host that's gone stays open
+    there for good. A series last seen before Data retention's cut-off is only written to a host CTEM still has
+    (known(ip), never made for it) and the probe hasn't confirmed silent; otherwise it's left out, and close_the_rest
+    removes its finding."""
+    from api.core.stale_hosts import cutoffs, gone
     from api.models.vuln import Finding, FindingStatus, Vulnerability
     mine = await scope(db, iid)
     now, n, seen, vulns = datetime.now(timezone.utc), 0, set(), {}
+    cuts = await cutoffs(db)
     for (ip, vid), g in group(series).items():
-        d = await find(ip)
-        if d is None:
+        old = cuts is not None and g["last"] is not None and _utc(g["last"]) < cuts[0]
+        d = await (known or find)(ip) if old else await find(ip)
+        if d is None or (old and gone(d, *cuts)):
             continue
         s, va = g["s"], g["s"].get("vuln") or {}
         cves = [a for a in (va.get("aliases") or []) if isinstance(a, str) and _CVE.match(a)]
@@ -100,7 +108,7 @@ async def apply(db, series: list[dict], proof: dict, find, iid: str | None = Non
             db.add(f)
         f.integration_id = iid   # claims an untagged older row; another integration's rows were never matched
         f.status, f.last_seen = FindingStatus.open, g["last"] or now
-        f.first_detected = min(filter(None, [f.first_detected, g["first"]]))
+        f.first_detected = min(_utc(t) for t in (f.first_detected, g["first"]) if t)
         if g["ports"]:
             f.ports, f.exposure = " ".join(sorted(g["ports"]))[:500], "listening"
         # NodeZero reached it from inside the network: reachable, and proved when it exploited it
@@ -124,6 +132,10 @@ async def apply(db, series: list[dict], proof: dict, find, iid: str | None = Non
     await mark_exploited(db)
     await db.commit()
     return n, seen
+
+
+def _utc(v):
+    return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
 
 
 async def mark_exploited(db) -> None:

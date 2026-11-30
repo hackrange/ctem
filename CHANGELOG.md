@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.33.4] - 2026-11-30
+
+### Changed
+- A host no tool has seen in the Data retention window, and that the network probe has confirmed silent, is now deleted when only NodeZero or the probe ever reported it. Before, only probe-only hosts were deleted, so a host NodeZero once saw stayed as an empty asset for good. A host a scanner, EDR or directory still lists keeps its record (its findings go, as before), so the stale-record check can still tell you to retire it in that tool.
+- NodeZero keeps a weakness open until a later pentest tests that host again, so a host that's gone stayed open there, and every NodeZero sync wrote it back. A NodeZero weakness last seen before the Data retention cut-off is now written only to a host CTEM still has and the probe hasn't confirmed silent; it never makes an asset for a host nothing else knows. Otherwise it's left out and its finding removed.
+- Duplicate devices made before 1.33.3 are folded once, automatically, after upgrading: syncing is paused (at most 2 hours, shown in the banner), running syncs are given up to 20 minutes to finish (else it tries again an hour later), the duplicates are merged with the same rules as `merge_devices`, only the merged devices are rescored, syncing resumes and the Audit Log records it. It never runs while an admin has syncing paused, and never twice.
+
+### Fixed
+- NodeZero findings carried over from an earlier sync no longer fail to compare their first-seen times when the database hands back times without a zone.
+- The README said hosts only NodeZero reported were removed; nothing removed them until this release.
+
 ## [1.33.3] - 2026-11-29
 
 ### Fixed

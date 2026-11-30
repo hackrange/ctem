@@ -209,7 +209,8 @@ class Horizon3Connector(BaseConnector):
         for attempt in range(tries):
             cache: dict = {}   # devices looked up in this attempt's transaction
             try:
-                wrote, seen = await series.apply(db, open_series, proof, lambda ip: apply._device(db, ip, None, cache), iid)
+                wrote, seen = await series.apply(db, open_series, proof, lambda ip: apply._device(db, ip, None, cache), iid,
+                                                 known=lambda ip: apply._device(db, ip, None, cache, create=False))
                 closed = await series.close_the_rest(db, seen, iid)
                 await series.mark_exploited(db)   # what's still open and proved, now that the rest is gone
                 await db.commit()

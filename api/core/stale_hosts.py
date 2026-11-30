@@ -4,8 +4,9 @@ Gone means both: no tool has seen it in N days (no scan, EDR check-in, directory
 cloud inventory row or network probe answer), AND the network probe has found it silent for M days running and is still
 trying it (no ping reply, nothing on the common ports; any answer restarts the count). 30 + 7 by default: 37 days at least. Every such host is put on the probe's list (api/core/netprobe.py), so
 nothing is removed on a guess: a host the probe hasn't tried, or one with no internal address to try, keeps its
-findings. Its asset record stays for the stale-record checks; one only the probe ever knew, silent all that time, is
-removed too. A scanner reporting the host again brings its findings back."""
+findings. A record a scanner, EDR or directory still lists stays, for the stale-record checks (retire it there); one
+only the probe or a pentest ever reported is removed too, since no tool lists it to retire. A scanner reporting the
+host again brings its findings back; a pentest result that old doesn't (api/integrations/horizon3_series.py)."""
 from __future__ import annotations
 
 import logging
@@ -14,6 +15,9 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import and_, delete, exists, or_, select, update
 
 log = logging.getLogger("open-ctem.stale_hosts")
+
+# Sources that keep no listing of their own to retire: a confirmed-gone device only they reported is deleted
+NO_LISTING = (",netprobe,", ",horizon3,", ",horizon3,netprobe,")
 
 
 def _quiet(col, cut):
@@ -25,6 +29,24 @@ def silent_for(cut, quiet_for):
     from api.models.device import Device
     return and_(Device.silent_since.is_not(None), Device.silent_since <= quiet_for,
                 Device.probed_at.is_not(None), Device.probed_at >= quiet_for, _quiet(Device.alive_at, cut))
+
+
+def gone(dev, cut, quiet_for) -> bool:
+    """silent_for() for one loaded device."""
+    def utc(v):
+        return v if v is None or v.tzinfo else v.replace(tzinfo=timezone.utc)
+    silent, probed, alive = utc(dev.silent_since), utc(dev.probed_at), utc(dev.alive_at)
+    return bool(silent and silent <= quiet_for and probed and probed >= quiet_for and (alive is None or alive < cut))
+
+
+async def cutoffs(db) -> tuple | None:
+    """(unseen cut, probe quiet-for) from Admin > Data retention, or None when cleanup is off."""
+    from api.core import retention
+    cfg = await retention.load(db)
+    if not cfg["enabled"]:
+        return None
+    now = datetime.now(timezone.utc)
+    return now - timedelta(days=cfg["stale_host_days"]), now - timedelta(days=cfg["probe_within_days"])
 
 
 def unseen(cut):
@@ -58,13 +80,18 @@ async def prune(db, days: int | None = None) -> dict:
         await mark_devices(db, part)   # their findings go: score again
         removed += (await db.execute(delete(Finding).where(Finding.device_id.in_(part)))).rowcount or 0
         await db.execute(update(Device).where(Device.id.in_(part)).values(open_findings=0, kev_findings=0, pruned_at=now))
-    ghosts = (await db.execute(select(Device.id).where(Device.sources == ",netprobe,", _quiet(Device.alive_at, cut), confirmed))).scalars().all()
+    ghosts = (await db.execute(select(Device.id).where(Device.sources.in_(NO_LISTING), unseen(cut), confirmed)
+                               .limit(100_000))).scalars().all()
+    from api.models.risk import RiskScore, RiskScoreHistory
     for i in range(0, len(ghosts), 500):
-        await db.execute(delete(Device).where(Device.id.in_(ghosts[i:i + 500])))
+        part = ghosts[i:i + 500]
+        for model in (RiskScore, RiskScoreHistory):   # keyed by id, not a foreign key: they'd outlive the device
+            await db.execute(delete(model).where(model.entity_type == "device", model.entity_id.in_(part)))
+        await db.execute(delete(Device).where(Device.id.in_(part)))
     waiting = (await db.execute(select(Device.id).where(unseen(cut), ~confirmed,
                                                         exists(select(Finding.id).where(Finding.device_id == Device.id))).limit(100_000))).scalars().all()
     await db.commit()
-    log.info("stale hosts: %d findings removed from %d hosts confirmed offline; %d silent probe-only devices removed; "
+    log.info("stale hosts: %d findings removed from %d hosts confirmed offline; %d devices only the probe or a pentest reported removed; "
              "%d unseen hosts kept until the probe confirms them", removed, len(ids), len(ghosts), len(waiting))
     return {"hosts": len(ids), "findings": removed, "probe_only": len(ghosts), "waiting_for_probe": len(waiting)}
 
