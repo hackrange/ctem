@@ -12,13 +12,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.device_scope import device_scope
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.core.software_ingest import STALE_DAYS
 from api.models.device import Device
 from api.models.settings import AuditLog
 from api.models.software import SoftwareInstall, SoftwareTitle
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/software", tags=["software"])
 STATUSES = ("unreviewed", "approved", "unauthorized")
@@ -34,7 +35,7 @@ def _scoped(scope) -> list:
 
 
 def _deciders(u: User) -> bool:
-    return bool({"admin", "cyber"} & set(u.role_names))
+    return can(u, "software.manage")
 
 
 def _like(q: str) -> str:
@@ -42,7 +43,7 @@ def _like(q: str) -> str:
 
 
 @router.get("")
-async def list_titles(u: User = Depends(require_permission("devices", "read")), db: AsyncSession = Depends(get_session),
+async def list_titles(u: User = Depends(require("devices.view")), db: AsyncSession = Depends(get_session),
                       q: str | None = Query(None, max_length=120),
                       status: Literal["unreviewed", "approved", "unauthorized"] | None = None,
                       include_system: bool = False,
@@ -90,7 +91,7 @@ async def _get_title(db, title_id: uuid.UUID) -> SoftwareTitle:
 
 
 @router.get("/{title_id}")
-async def title_detail(title_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def title_detail(title_id: uuid.UUID, u: User = Depends(require("devices.view")),
                        db: AsyncSession = Depends(get_session)):
     """A title's versions, each with how many assets run it (the viewer's assets), and the names sources used."""
     t = await _get_title(db, title_id)
@@ -114,7 +115,7 @@ def _vkey(v: str | None):
 
 
 @router.get("/{title_id}/assets")
-async def title_assets(title_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def title_assets(title_id: uuid.UUID, u: User = Depends(require("devices.view")),
                        db: AsyncSession = Depends(get_session), version: str | None = Query(None, max_length=128),
                        limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000)):
     t = await _get_title(db, title_id)
@@ -153,7 +154,7 @@ class Decision(BaseModel):
 
 
 @router.put("/{title_id}/status")
-async def decide(title_id: uuid.UUID, body: Decision, u: User = Depends(require_permission("devices", "read")),
+async def decide(title_id: uuid.UUID, body: Decision, u: User = Depends(require("devices.view")),
                  db: AsyncSession = Depends(get_session)):
     """Approve a title or mark it unauthorized (or back to unreviewed). Admins and cyber only; audited."""
     if not _deciders(u):
@@ -174,7 +175,7 @@ class BulkDecision(Decision):
 
 
 @router.put("/bulk-status")
-async def decide_many(body: BulkDecision, u: User = Depends(require_permission("devices", "read")),
+async def decide_many(body: BulkDecision, u: User = Depends(require("devices.view")),
                       db: AsyncSession = Depends(get_session)):
     """The same decision for several titles at once (Software > select > Approve). Admins and cyber; each audited."""
     if not _deciders(u):
@@ -195,7 +196,7 @@ async def decide_many(body: BulkDecision, u: User = Depends(require_permission("
 
 
 @router.get("/device/{device_id}")
-async def device_software(device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def device_software(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                           db: AsyncSession = Depends(get_session), include_system: bool = False):
     """One asset's software: each title once with its versions here, its status on this asset (its own, or this
     asset's exception), and the file details sources sent (publisher, path, SHA-256, MD5)."""

@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from api.auth import impersonation, step_up
 from api.auth.middleware import get_current_user
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
 
@@ -24,7 +24,7 @@ class StartBody(BaseModel):
 
 
 @router.post("/api/v1/admin/users/{user_id}/impersonate")
-async def start(user_id: uuid.UUID, body: StartBody, request: Request, admin: User = Depends(require_admin),
+async def start(user_id: uuid.UUID, body: StartBody, request: Request, admin: User = Depends(require("admin.impersonate")),
                 db: AsyncSession = Depends(get_session)):
     step_up.browser_only(request)
     if request.session.get("user_id") != str(admin.id):

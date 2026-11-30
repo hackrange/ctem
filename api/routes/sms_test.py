@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.integration import IntegrationConfig, Vendor
 from api.models.settings import AuditLog
@@ -39,7 +39,7 @@ class TestSms(BaseModel):
 
 
 @router.post("/{integration_id}/sms-test")
-async def send_test(integration_id: uuid.UUID, body: TestSms, u: User = Depends(require_admin),
+async def send_test(integration_id: uuid.UUID, body: TestSms, u: User = Depends(require("integrations.manage")),
                     db: AsyncSession = Depends(get_session)):
     from api.core.verified_contacts import mask_phone
     from api.integrations.base import get_connector

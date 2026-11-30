@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.threat_rule import ThreatRule
 from api.models.user import User
@@ -70,7 +70,7 @@ async def _checked(db, kind: str, match: dict, skip_id: str | None = None) -> tu
 
 
 @router.get("")
-async def list_rules(_: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def list_rules(_: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     from api.hunt import curated_pack
     await curated_pack.sync(db)   # the built-in pack appears as soon as CrowdStrike is enabled
     rows = (await db.execute(select(ThreatRule).order_by(ThreatRule.status, ThreatRule.hits.desc(), ThreatRule.name))).scalars()
@@ -78,7 +78,7 @@ async def list_rules(_: User = Depends(require_admin), db: AsyncSession = Depend
 
 
 @router.post("")
-async def add_rule(body: RuleBody, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def add_rule(body: RuleBody, admin: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     from api.routes.admin import _audit
     clean, fp = await _checked(db, body.kind, body.match)
     r = ThreatRule(name=body.name, kind=body.kind, match=clean, fingerprint=fp, severity=body.severity,
@@ -92,7 +92,7 @@ async def add_rule(body: RuleBody, admin: User = Depends(require_admin), db: Asy
 
 
 @router.put("/{rule_id}")
-async def edit_rule(rule_id: uuid.UUID, body: RulePatch, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def edit_rule(rule_id: uuid.UUID, body: RulePatch, admin: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     from api.routes.admin import _audit
     r = await _rule(db, rule_id)
     changed = []
@@ -118,7 +118,7 @@ async def edit_rule(rule_id: uuid.UUID, body: RulePatch, admin: User = Depends(r
 
 
 @router.delete("/{rule_id}")
-async def delete_rule(rule_id: uuid.UUID, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def delete_rule(rule_id: uuid.UUID, admin: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     from api.routes.admin import _audit
     r = await _rule(db, rule_id)
     from api.hunt import curated_pack
@@ -130,7 +130,7 @@ async def delete_rule(rule_id: uuid.UUID, admin: User = Depends(require_admin), 
 
 
 @router.post("/{rule_id}/test")
-async def test_rule(rule_id: uuid.UUID, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def test_rule(rule_id: uuid.UUID, _: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     """What this rule matches in the last 7 days of alerts, without touching its hit count."""
     from datetime import datetime, timedelta, timezone
 

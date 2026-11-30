@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.csv_export import csv_paged_response
 from api.core.db import get_session
 from api.models.settings import AuditLog
@@ -31,7 +31,7 @@ def _day(raw: str | None, field: str) -> datetime | None:
 
 @router.get("/audit/export")
 async def export_audit(
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require("admin.audit")),
     db: AsyncSession = Depends(get_session),
     since: str | None = Query(None, max_length=32),
     until: str | None = Query(None, max_length=32),

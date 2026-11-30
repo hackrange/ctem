@@ -27,81 +27,12 @@ _ROLES = [
     ("idv_approvers", "IDV Approvers", "Approves, declines and revokes identity verifications; the only role that can"),
 ]
 
-# (resource, action, scope)
-_PERMISSIONS = [
-    ("admin",    "read",   "all"),
-    ("admin",    "write",  "all"),
-    ("users",    "read",   "all"),
-    ("users",    "write",  "all"),
-    ("devices",  "read",   "all"),
-    ("devices",  "write",  "all"),
-    ("vulns",    "read",   "all"),
-    ("vulns",    "write",  "all"),
-    ("findings", "read",   "all"),
-    ("findings", "write",  "all"),
-    ("grc",      "read",   "all"),
-    ("grc",      "write",  "all"),
-    ("reports",  "read",   "all"),
-    ("reports",  "write",  "all"),
-    ("inventory", "write", "all"),
-    ("idv", "request", "all"),   # start an identity verification for a person and read how it went
-    ("idv", "approve", "all"),
-    ("idv", "desk", "all"),
-    ("idv", "send", "all"),      # send a person a re-verification link (IDV Approvers and IDV Validation)      # start a caller verification panel (the service desk embed's token only)   # approve, decline or revoke an identity verification (IDV Approvers only)
-]
-
-# role -> list of (resource, action) it gets
-_ROLE_PERMS: dict[str, list[tuple[str, str]]] = {
-    "admin": [
-        ("admin", "read"), ("admin", "write"),
-        ("users", "read"), ("users", "write"),
-        ("devices", "read"), ("devices", "write"),
-        ("vulns", "read"), ("vulns", "write"),
-        ("findings", "read"), ("findings", "write"),
-        ("grc", "read"), ("grc", "write"),
-        ("reports", "read"), ("reports", "write"),
-        ("inventory", "write"), ("idv", "request"),
-    ],
-    "cyber": [
-        ("idv", "request"),
-        ("devices", "read"), ("devices", "write"),
-        ("vulns", "read"), ("vulns", "write"),
-        ("findings", "read"), ("findings", "write"),
-        ("grc", "read"), ("reports", "read"),
-    ],
-    "grc": [
-        ("grc", "read"), ("grc", "write"),
-        ("vulns", "read"), ("findings", "read"),
-        ("reports", "read"), ("reports", "write"),
-    ],
-    "it_user": [
-        ("devices", "read"), ("vulns", "read"),
-        ("findings", "read"),
-    ],
-    "read_only": [
-        ("devices", "read"), ("vulns", "read"),
-        ("findings", "read"), ("grc", "read"),
-        ("reports", "read"),
-    ],
-    "inventory": [
-        ("devices", "read"), ("inventory", "write"),
-    ],
-    # FairTPRM's service token: control checks and evidence, nothing else
-    "grc_integration": [("grc", "read")],
-    # The service desk's token or people: identity verification requests only (api/routes/idv_desk.py)
-    "idv_validation": [("idv", "request"), ("idv", "send")],
-    # The only role that decides identity verifications; admin and cyber can see them, not decide
-    "idv_approvers": [("idv", "approve"), ("idv", "send")],
-    # An embed's token (api/routes/desk_admin.py): only POST/GET /api/v1/idv/desk/sessions (api/auth/middleware.py)
-    "idv_desk": [("idv", "desk")],
-    # Brand-new SSO people land here until an admin pins a real role
-    "no_access": [],
-    "service": [
-        ("devices", "read"), ("devices", "write"),
-        ("vulns", "read"), ("vulns", "write"),
-        ("findings", "read"), ("findings", "write"),
-    ],
-}
+# What a custom role made before 1.35.0 held, as (resource, action) rows: the permission each now is. Rows that no
+# route ever checked ("users", "reports", the "admin" pair, writes nothing read) carry nothing over.
+_LEGACY = {("devices", "read"): "devices.view", ("findings", "read"): "vulns.view", ("findings", "write"): "vulns.update",
+           ("grc", "read"): "grc.view", ("grc", "write"): "grc.edit", ("idv", "approve"): "idv.approve",
+           ("idv", "send"): "idv.send", ("idv", "desk"): "idv.desk", ("inventory", "write"): "devices.assign",
+           ("vulns", "read"): "vulns.view"}
 
 
 async def run_seed(db: AsyncSession, settings) -> None:
@@ -138,51 +69,44 @@ async def _hold_unreviewed_learned_rules(db: AsyncSession) -> None:
 
 
 async def _seed_roles_and_perms(db: AsyncSession) -> None:
-    from api.models.user import Permission, Role, RolePermission
-
-    # Upsert permissions, build lookup table
-    perm_lookup: dict[tuple[str, str], str] = {}
-    for resource, action, scope in _PERMISSIONS:
-        existing = (await db.execute(
-            select(Permission).where(
-                Permission.resource == resource,
-                Permission.action == action,
-                Permission.scope == scope,
-            )
-        )).scalar_one_or_none()
-        if not existing:
-            existing = Permission(resource=resource, action=action, scope=scope)
-            db.add(existing)
-            await db.flush()
-        perm_lookup[(resource, action)] = str(existing.id)
-
-    # Upsert roles
+    """Built-in roles' rows (their permissions come from code, api/auth/permissions.py). Custom roles made before 1.35.0
+    move onto the permission catalog in init_db, with the column that seals them (_legacy_custom_roles)."""
+    from api.models.user import Role
     for name, display, desc in _ROLES:
-        existing = (await db.execute(
-            select(Role).where(Role.name == name)
-        )).scalar_one_or_none()
-        if not existing:
+        if (await db.execute(select(Role).where(Role.name == name))).scalar_one_or_none() is None:
             db.add(Role(name=name, display_name=display, description=desc, is_builtin=True))
-
     await db.flush()
+    log.info("roles seeded")
 
-    # Wire role->permission assignments
-    for role_name, pairs in _ROLE_PERMS.items():
-        for resource, action in pairs:
-            perm_id = perm_lookup.get((resource, action))
-            if not perm_id:
-                continue
-            existing = (await db.execute(
-                select(RolePermission).where(
-                    RolePermission.role_name == role_name,
-                    RolePermission.permission_id == perm_id,
-                )
-            )).scalar_one_or_none()
-            if not existing:
-                db.add(RolePermission(role_name=role_name, permission_id=perm_id))
 
+async def _legacy_custom_roles(db: AsyncSession) -> None:
+    from api.auth.permissions import ADMIN_ONLY, BUILTIN
+    from api.auth.role_grants import role_seal
+    from api.models.settings import AppSetting
+    from api.models.user import Permission, Role, RoleGrant, RolePermission
+    from api.core.db import ADDED_COLUMNS
+    # Only in the schema transaction that added roles.grants_seal (the upgrade to 1.35.0; api/core/db.py init_db). A marker row or a NULL seal
+    # can be written by anyone with database access; neither starts this again, so old-style rows planted later are
+    # never sealed. (Rolling the whole schema back to before 1.35.0 is a restore of an old backup: see role seals.)
+    if "roles.grants_seal" not in ADDED_COLUMNS:
+        return
+    key = "migrate.custom_roles_catalog"
+    if (await db.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none() is not None:
+        return
+    from sqlalchemy import delete
+    for role in (await db.execute(select(Role).where(Role.is_builtin.is_(False), Role.grants_seal.is_(None)))).scalars().all():
+        if role.name in BUILTIN or (await db.execute(select(RoleGrant).where(RoleGrant.role_name == role.name))).first():
+            continue
+        pairs = (await db.execute(select(Permission.resource, Permission.action).join(
+            RolePermission, RolePermission.permission_id == Permission.id).where(RolePermission.role_name == role.name))).all()
+        keys = sorted({_LEGACY[(r, a)] for r, a in pairs if (r, a) in _LEGACY} - ADMIN_ONLY)
+        for k in keys:
+            db.add(RoleGrant(role_name=role.name, perm_key=k))
+        role.grants_seal = role_seal(role.name, keys)
+        log.info("custom role %s moved onto the permission catalog: %s", role.name, ", ".join(keys) or "nothing")
+    await db.execute(delete(RolePermission))   # nothing reads the old rows now: none left to move again
+    db.add(AppSetting(key=key, value="1"))
     await db.flush()
-    log.info("roles/permissions seeded")
 
 
 async def _seed_admin_user(db: AsyncSession, settings) -> None:

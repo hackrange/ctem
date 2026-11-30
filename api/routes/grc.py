@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
 
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/v1/grc", tags=["grc"])
 
 @router.get("/risk-export")
 async def export_risk_for_grc(
-    _: User = Depends(require_permission("grc", "read")),
+    _: User = Depends(require("grc.view")),
     db: AsyncSession = Depends(get_session),
 ):
     """Latest result of every CTEM control check, with suggested control mappings, for any GRC tool."""
@@ -39,7 +39,7 @@ async def export_risk_for_grc(
 
 @router.get("/compliance-status")
 async def get_compliance_status(
-    _: User = Depends(require_permission("grc", "read")),
+    _: User = Depends(require("grc.view")),
     db: AsyncSession = Depends(get_session),
     framework: str | None = None,
 ):
@@ -62,7 +62,7 @@ async def get_compliance_status(
 
 @router.get("/suppliers")
 async def list_suppliers(
-    _: User = Depends(require_permission("grc", "read")),
+    _: User = Depends(require("grc.view")),
     db: AsyncSession = Depends(get_session),
     tier: str | None = None,
     min_score: float = 0,
@@ -106,7 +106,7 @@ async def list_suppliers(
 @router.get("/suppliers/{supplier_id}/gaps")
 async def list_supplier_gaps(
     supplier_id: str,
-    _: User = Depends(require_permission("grc", "read")),
+    _: User = Depends(require("grc.view")),
     db: AsyncSession = Depends(get_session),
 ):
     """Control gaps for one supplier, for anyone with grc:read.

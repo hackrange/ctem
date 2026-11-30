@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.middleware import get_current_user
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
 
@@ -52,7 +52,7 @@ async def _link_devices(db: AsyncSession, alerts: list[dict]) -> None:
 
 @router.get("/alerts")
 async def list_threat_alerts(
-    me: User = Depends(require_cyber_or_admin),
+    me: User = Depends(require("threat.alerts")),
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, max_length=200),
     source: str | None = Query(None, max_length=64, description="Source name or code: crowdstrike / CS"),
@@ -103,7 +103,7 @@ async def list_threat_alerts(
 @router.get("/alerts/detail")
 async def get_threat_alert(
     id: str = Query(..., min_length=14, max_length=300, pattern=r"^threat_alert_[^#\s]+(#\d{1,4})?$"),
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("threat.alerts")),
     db: AsyncSession = Depends(get_session),
 ):
     key = id.partition("#")[0]
@@ -172,7 +172,7 @@ async def story_of(db: AsyncSession, alert_key: str) -> tuple[dict, dict, list[d
 @router.get("/alerts/graph")
 async def get_threat_alert_graph(
     id: str = Query(..., min_length=14, max_length=300, pattern=r"^threat_alert_[^#\s]+(#\d{1,4})?$"),
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("threat.alerts")),
     db: AsyncSession = Depends(get_session),
 ):
     """One alert's attack map, for the story on another alert's page (clicking one of its steps)."""
@@ -286,7 +286,7 @@ def _owner_of(task_id: str) -> str | None:
 @router.post("/analyze")
 async def ai_analyze_threat(
     body: ThreatAnalysisRequest,
-    current_user: User = Depends(require_cyber_or_admin),
+    current_user: User = Depends(require("threat.alerts")),
     db: AsyncSession = Depends(get_session),
 ):
     """
@@ -303,7 +303,7 @@ async def ai_analyze_threat(
 @router.get("/analysis/{task_id}")
 async def get_analysis_result(
     task_id: str,
-    current_user: User = Depends(require_cyber_or_admin),
+    current_user: User = Depends(require("threat.alerts")),
 ):
     """Poll for the result of an AI threat analysis task. Someone else's task, or an unknown one, is a 404."""
     if _owner_of(task_id) != str(current_user.id):
@@ -322,7 +322,7 @@ async def get_analysis_result(
 @router.post("/push-to-siem")
 async def push_to_siem(
     body: SIEMPushRequest,
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("threat.alerts")),
     db: AsyncSession = Depends(get_session),
 ):
     """

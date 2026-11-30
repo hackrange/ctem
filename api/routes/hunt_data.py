@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
 
@@ -22,7 +22,7 @@ def _like(q: str) -> str:
 
 
 @router.get("/stacks")
-async def stacks(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session),
+async def stacks(_: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session),
                  q: str | None = Query(None, max_length=200), kind: Literal["process", "dns", "network", "logon", "logon_failed"] | None = None,
                  days: int = Query(7, ge=1, le=90), rare: bool = False, intel: bool = False,
                  sort: Literal["hosts", "events", "last_seen", "value"] = "hosts", order: Literal["asc", "desc"] = "desc",
@@ -55,7 +55,7 @@ async def stacks(_: User = Depends(require_cyber_or_admin), db: AsyncSession = D
 
 
 @router.get("/stacks/{key}")
-async def stack_hosts(key: str, _: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session),
+async def stack_hosts(key: str, _: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session),
                       days: int = Query(7, ge=1, le=90)):
     """The hosts behind one stack (CTEM's assets where it knows them), a sample of its details, and any intel match."""
     import re
@@ -83,7 +83,7 @@ async def stack_hosts(key: str, _: User = Depends(require_cyber_or_admin), db: A
 
 
 @router.get("/events")
-async def edr_events(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session),
+async def edr_events(_: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session),
                      q: str | None = Query(None, max_length=200), type: str | None = Query(None, max_length=64, pattern=r"^[A-Za-z0-9_]+$"),  # noqa: A002
                      limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=100000)):
     from api.models.hunt_data import EdrEvent

@@ -16,13 +16,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.core.verified_contacts import ineligible, verified_contacts
 from api.models.user import User
 
 router = APIRouter(prefix="/api/v1/idv", tags=["idv"])
-requester = require_permission("idv", "send")   # IDV Approvers and IDV Validation only
+requester = require("idv.send")   # IDV Approvers and IDV Validation only
 
 
 class Send(BaseModel):

@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.34.1  
+> Version: 1.35.0  
 > License: MIT
 
 ## Install
@@ -499,7 +499,13 @@ scripts/make_sbom.sh
 | `idv_validation`, `idv_approvers`, `idv_desk` | Identity verification: send requests and read results; approve, decline and revoke; the service desk embed's token |
 | `inventory` | Every device (no findings); sets who a device is assigned to and whether it's shipped, lost, stolen or returned |
 
-Admins can add custom roles (a business stakeholder role scoped to their tags, say). A custom role grants the pages and data its tags allow; feature permissions come from the built-in roles a person also holds.
+**Custom roles.** Every check in CTEM asks for a permission, such as `vulns.view` (vulnerabilities and findings), `exceptions.decide` (approve exceptions) or `devices.assign` (assign devices). Admin > Roles lists them by section: Dashboards, Devices and software, CMDB, Vulnerabilities and exceptions, Alerts and threat hunt, Identity and ITDR, Cloud, GRC, Identity verification, Integrations and shippers, and Administration. A built-in role holds a fixed set, defined in code, and can be viewed but not changed. An admin creates a custom role ("GRC Reviewer", "Desktop Support Lead") by ticking permissions, or copies a built-in role and changes it; its members get exactly what is ticked, on every page and API route.
+
+- A page needs the same permission as its data: whoever may read vulnerabilities opens the Vulnerabilities page. Page tags still open a page without the permission.
+- What devices a member sees still follows their tags and assignments, unless the role has **See every device** (`devices.all`).
+- Permissions that control accounts, roles, sign-in or the platform (users, roles, View as, settings and SSO, maintenance, integrations, shippers), and those that issue tokens (API tokens, the FairTPRM token, service desk embeds), stay with the `admin` role and can't be given to a custom role. Nobody gives a permission they don't hold.
+- Creating, changing or deleting a role asks the admin to confirm it's them, and the audit log keeps what changed. A custom role can be deleted only once no user, tag access rule, SSO default or shared dashboard uses it.
+- A custom role's permissions are sealed like accounts: changed in the database outside CTEM, the role grants nothing.
 
 **Device assignment and status.** CTEM links each device to the directory user CrowdStrike last saw signing in (`ACME\jdoe`, `jdoe@acme.example`, and admin-style accounts whose names start with a prefix in `ACCOUNT_ALIAS_PREFIXES`, default `sulocal_`). That detected user is only a hint and never grants access. Who a device is *supposed* to belong to is set by a person with the `admin` or `inventory` role and kept in its own table that syncs never touch: **Assign** (or confirm the detected user with one click), plus a status of **Shipped** (UPS, FedEx, USPS or DHL with a tracking number), **Lost**, **Stolen** or **Returned**. The inventory shows the assigned user with a check mark and filters by status; assigning and the sign-in details are on the device page. Alias sign-ins that use a first name (`localadm_pat`) link only when exactly one active person has that first name. Inventory search finds devices by partial username of the assigned or detected user or by their full UPN (`jdoe@ad.acme.example`), and `jdoe` also finds `sulocal_jdoe` sign-ins. Sign-ins in UPN form link to the matching person, and the device page shows each person's UPN and title (from the AD shipper 1.0.3 or later). Every change is audited.
 

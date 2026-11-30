@@ -12,12 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.device import Device
 from api.models.settings import AuditLog
 from api.models.software import SoftwareException, SoftwareTitle
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/software", tags=["software"])
 
@@ -38,7 +39,7 @@ class ExceptionBody(BaseModel):
 
 
 async def _pair(db, u: User, title_id: uuid.UUID, device_id: uuid.UUID) -> tuple[SoftwareTitle, Device]:
-    if not {"admin", "cyber"} & set(u.role_names):
+    if not can(u, "software.manage"):
         raise HTTPException(404)
     t, d = await db.get(SoftwareTitle, str(title_id)), await db.get(Device, str(device_id))
     if t is None or d is None:
@@ -47,7 +48,7 @@ async def _pair(db, u: User, title_id: uuid.UUID, device_id: uuid.UUID) -> tuple
 
 
 @router.put("/{title_id}/exceptions/{device_id}")
-async def set_exception(u: User = Depends(require_permission("devices", "read")), *, title_id: uuid.UUID,
+async def set_exception(u: User = Depends(require("devices.view")), *, title_id: uuid.UUID,
                         device_id: uuid.UUID, body: ExceptionBody, db: AsyncSession = Depends(get_session)):
     t, d = await _pair(db, u, title_id, device_id)
     e = (await db.execute(select(SoftwareException).where(SoftwareException.title_id == t.id,
@@ -67,7 +68,7 @@ async def set_exception(u: User = Depends(require_permission("devices", "read"))
 
 
 @router.delete("/{title_id}/exceptions/{device_id}")
-async def remove_exception(title_id: uuid.UUID, device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def remove_exception(title_id: uuid.UUID, device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                            db: AsyncSession = Depends(get_session)):
     t, d = await _pair(db, u, title_id, device_id)
     e = (await db.execute(select(SoftwareException).where(SoftwareException.title_id == t.id,
@@ -86,13 +87,13 @@ class BulkExceptionBody(ExceptionBody):
 
 
 @router.put("/device/{device_id}/exceptions")
-async def set_exceptions(u: User = Depends(require_permission("devices", "read")), *, device_id: uuid.UUID,
+async def set_exceptions(u: User = Depends(require("devices.view")), *, device_id: uuid.UUID,
                          body: BulkExceptionBody, db: AsyncSession = Depends(get_session)):
     """The same exception for several titles on one asset (its Software tab: select, then Approve only here).
     Only titles actually installed on that asset are touched; each is audited."""
     from api.models.software import SoftwareInstall
     from api.routes.devices import _visible_device
-    if not {"admin", "cyber"} & set(u.role_names):
+    if not can(u, "software.manage"):
         raise HTTPException(404)
     d = await _visible_device(device_id, u, db)   # 404 for absent and not yours alike
     ids = list(dict.fromkeys(str(i) for i in body.ids))

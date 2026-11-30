@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from api.auth.rbac import require_cyber_or_admin, require_permission
+from api.auth.rbac import require
 from api.core.accounts import directory_person
 from api.core.db import get_session
 from api.core.device_scope_exempt import MAX_DAYS
@@ -73,7 +73,7 @@ def _audit(db, actor: User, action: str, device_id: str, detail: str | None) -> 
 
 @router.get("/assignable-users")
 async def assignable_users(
-    current_user: User = Depends(require_permission("inventory", "write")),
+    current_user: User = Depends(require("devices.assign")),
     db: AsyncSession = Depends(get_session),
     q: str = Query(..., min_length=2, max_length=64),
 ):
@@ -90,7 +90,7 @@ async def assignable_users(
 async def assign_device(
     device_id: uuid.UUID,
     body: AssignBody,
-    current_user: User = Depends(require_permission("inventory", "write")),
+    current_user: User = Depends(require("devices.assign")),
     db: AsyncSession = Depends(get_session),
 ):
     device = await _visible_device(device_id, current_user, db)
@@ -107,7 +107,7 @@ async def assign_device(
 @router.delete("/{device_id}/assignment", status_code=204)
 async def unassign_device(
     device_id: uuid.UUID,
-    current_user: User = Depends(require_permission("inventory", "write")),
+    current_user: User = Depends(require("devices.assign")),
     db: AsyncSession = Depends(get_session),
 ):
     device = await _visible_device(device_id, current_user, db)
@@ -126,7 +126,7 @@ async def unassign_device(
 async def set_device_status(
     device_id: uuid.UUID,
     body: StatusBody,
-    current_user: User = Depends(require_permission("inventory", "write")),
+    current_user: User = Depends(require("devices.assign")),
     db: AsyncSession = Depends(get_session),
 ):
     """Shipped, lost, stolen or returned; null puts it back in normal use."""
@@ -170,7 +170,7 @@ async def _rescore(device, db: AsyncSession) -> None:
 async def set_out_of_scope(
     device_id: uuid.UUID,
     body: ScopeBody,
-    current_user: User = Depends(require_cyber_or_admin),
+    current_user: User = Depends(require("devices.scope")),
     db: AsyncSession = Depends(get_session),
 ):
     """Mark the device Not In Scope until the end of expires_on (UTC): its vulnerabilities stop counting."""
@@ -188,7 +188,7 @@ async def set_out_of_scope(
 @router.delete("/{device_id}/scope", status_code=204)
 async def clear_out_of_scope(
     device_id: uuid.UUID,
-    current_user: User = Depends(require_cyber_or_admin),
+    current_user: User = Depends(require("devices.scope")),
     db: AsyncSession = Depends(get_session),
 ):
     """Back in scope now: its vulnerabilities count again."""

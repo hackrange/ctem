@@ -6,10 +6,11 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin, require_permission
+from api.auth.rbac import require
 from api.core import sla
 from api.core.db import get_session
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/sla", tags=["vulns"])
 Days = Field(ge=sla.LIMITS[0], le=sla.LIMITS[1])
@@ -24,13 +25,13 @@ class SlaBody(BaseModel):
 
 
 @router.get("")
-async def get_sla(u: User = Depends(require_permission("vulns", "read")), db: AsyncSession = Depends(get_session)):
+async def get_sla(u: User = Depends(require("vulns.view")), db: AsyncSession = Depends(get_session)):
     return {"sla_days": await sla.load(db, force=True), "defaults": sla.DEFAULTS, "limits": list(sla.LIMITS),
-            "can_edit": "admin" in u.role_names}
+            "can_edit": can(u, "vulns.sla")}
 
 
 @router.put("")
-async def set_sla(body: SlaBody, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def set_sla(body: SlaBody, admin: User = Depends(require("vulns.sla")), db: AsyncSession = Depends(get_session)):
     from api.core.vuln_dashboard import forget_cached
     from api.routes.admin import _audit
     before = await sla.load(db, force=True)

@@ -10,11 +10,12 @@ from datetime import datetime, timedelta, timezone
 
 from api.models.dashboard import Dashboard
 from api.models.user import User
+from api.auth.role_grants import can
 
 
 def can_widen(u: User) -> bool:
     """Who may let a dashboard show everyone all the data: the roles that see every finding themselves."""
-    return bool({"admin", "cyber"} & set(u.role_names))
+    return can(u, "devices.all") and can(u, "vulns.view")
 
 
 def _ask(d: Dashboard, u: User, why: str) -> None:

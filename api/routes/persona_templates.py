@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.idv import IdvRequest
 from api.models.integration import IntegrationConfig, Vendor
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/v1/integrations", tags=["integrations"])
 
 
 @router.get("/{integration_id}/persona-templates")
-async def templates(integration_id: uuid.UUID, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def templates(integration_id: uuid.UUID, _: User = Depends(require("integrations.manage")), db: AsyncSession = Depends(get_session)):
     from api.integrations.base import get_connector
     from api.integrations.persona import PersonaError
     cfg = await db.get(IntegrationConfig, str(integration_id))

@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
 
@@ -64,7 +64,7 @@ async def _issue(db, source: str, index: int, me: User):
 
 
 @router.get("/suppress/{source}/{index}")
-async def suppress_options(source: str, index: int, me: User = Depends(require_cyber_or_admin),
+async def suppress_options(source: str, index: int, me: User = Depends(require("hunt.run")),
                            db: AsyncSession = Depends(get_session)):
     result, issue = await _issue(db, source, index, me)
     return {"title": issue.get("title"), "signatures": signatures(result, issue)}
@@ -101,7 +101,7 @@ async def prune_watch(db: AsyncSession) -> int:
 
 
 @router.post("/suppress/{source}/{index}", status_code=201)
-async def suppress(source: str, index: int, body: SuppressBody, me: User = Depends(require_cyber_or_admin),
+async def suppress(source: str, index: int, body: SuppressBody, me: User = Depends(require("hunt.run")),
                    db: AsyncSession = Depends(get_session)):
     from api.core.alert_allow import active
     from api.models.alert_allow import AlertAllow

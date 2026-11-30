@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from api.auth.middleware import get_current_user
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.core.device_scope_exempt import in_scope_findings
 from api.models.device import Device
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/v1/attack-paths", tags=["attack-paths"])
 
 @router.get("/chains")
 async def list_attack_chains(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("attack_paths.view")),
     db: AsyncSession = Depends(get_session),
     min_hops: int = Query(2, ge=1, le=10),
     kev_only: bool = False,
@@ -70,7 +70,7 @@ async def list_attack_chains(
 
 @router.get("/pivot-points")
 async def list_pivot_points(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("attack_paths.view")),
     db: AsyncSession = Depends(get_session),
     limit: int = Query(20, ge=1, le=100),
 ):
@@ -126,7 +126,7 @@ async def list_pivot_points(
 
 @router.get("/summary")
 async def attack_path_summary(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("attack_paths.view")),
     db: AsyncSession = Depends(get_session),
 ):
     """Quick counts for the attack paths dashboard panel."""

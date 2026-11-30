@@ -7,6 +7,20 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-11-30
+
+### Added
+- Custom roles with permissions by section. Admin > Roles lists every permission, grouped by section (Dashboards, Devices and software, Vulnerabilities and exceptions, Alerts and threat hunt, Identity, GRC, and more). An admin builds a custom role by ticking permissions or by copying a built-in role, edits it later, and deletes it once nothing uses it (users, tag access rules, the SSO default role, shared dashboards). Built-in roles can be viewed, not changed.
+- Every page and API route now checks one permission instead of a list of role names, so a custom role's members get exactly what it ticks, server-side.
+
+### Security
+- Permissions that control accounts, roles, sign-in or the platform, or that issue tokens, stay with the admin role; nobody gives a permission they don't hold. Role changes need step-up and are audited with what changed. A custom role's permissions are sealed: edited in the database outside CTEM, the role grants nothing.
+
+### Changed
+- A page needs the same permission as its data. Built-in roles keep everything they had; a few gain the page for data they could already read: GRC Analyst opens GRC and Vulnerabilities, Inventory opens Devices and Sites.
+- Custom roles made before this release keep the permissions their old rows granted.
+- "Duplicate role" is now Copy on Admin > Roles (`POST /api/v1/admin/roles` with `copy_from`).
+
 ## [1.34.1] - 2026-11-30
 
 ### Fixed

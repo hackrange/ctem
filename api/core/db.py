@@ -82,6 +82,16 @@ async def init_db() -> None:
             await conn.execute(text("SELECT pg_advisory_xact_lock(7243105)"))
         await conn.run_sync(Base.metadata.create_all)   # new tables only
         await conn.run_sync(_evolve, Base.metadata)      # columns + indexes for existing
+        if "roles.grants_seal" in ADDED_COLUMNS:
+            # The upgrade to 1.35.0: custom roles made before it move onto the permission catalog in the transaction
+            # that adds the column, so both land or neither does (and the next boot tries again)
+            from sqlalchemy.ext.asyncio import AsyncSession
+            from api.core.seed import _legacy_custom_roles
+            try:
+                async with AsyncSession(bind=conn) as s:
+                    await _legacy_custom_roles(s)
+            finally:
+                ADDED_COLUMNS.discard("roles.grants_seal")   # never again in this process
 
     await _run_seed()
 
@@ -122,6 +132,10 @@ def _evolve_enums(conn, metadata) -> None:
 
 # Unique constraints replaced by narrower indexes: dropped only once every replacement exists. Reviewed one by one.
 _SUPERSEDED = {"users": ("uq_username", ("uq_account_username", "uq_person_username"))}   # accounts vs directory people
+
+# Columns this process added at boot ("table.column"): a one-time data move tied to a new column runs only in the
+# boot that added it, so no row in the database (which a database writer could reset) can start it again
+ADDED_COLUMNS: set[str] = set()
 
 # NOT NULL columns the models made optional. Reviewed one by one; dropping NOT NULL never loses data.
 _RELAXED = {"vuln_exceptions": ("vuln_id",)}   # rule exceptions cover many vulnerabilities
@@ -173,6 +187,7 @@ def _evolve(conn, metadata) -> None:  # noqa: ANN001
                 with conn.begin_nested():  # savepoint: a failure must not abort the boot transaction
                     conn.execute(text(ddl))
                 log.info("auto-migrate: added column %s.%s", table.name, col.name)
+                ADDED_COLUMNS.add(f"{table.name}.{col.name}")
             except Exception as exc:
                 log.warning("auto-migrate: skipped column %s.%s -- %s", table.name, col.name, exc)
 

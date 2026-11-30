@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from api.core.accounts import find_login
 from api.core.config import get_settings
 from api.models.user import User
+from api.auth.role_grants import can
 
 
 def _fail() -> HTTPException:
@@ -41,7 +42,7 @@ async def check_admin_password(db: AsyncSession, username: str, password: str) -
         raise _fail()
     if user.password_change_required:   # an admin-set password: replaced in the browser first (and it may have expired)
         raise HTTPException(403, detail="Sign in to the web UI and set a new password first")
-    if "admin" not in user.role_names:
+    if not can(user, "shippers.manage"):
         raise HTTPException(403, detail="Collector enrollment needs an admin account")
     return user
 

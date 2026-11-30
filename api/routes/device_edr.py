@@ -8,9 +8,10 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/devices", tags=["devices"])
 _ACTION = {"ALLOW": "Allow", "DENY": "Block", "BLOCK": "Block"}
@@ -24,7 +25,7 @@ _MODE = {"MONITOR_ENFORCE": "Enforced", "MONITOR_ONLY": "Monitor only (logs, doe
 
 
 def _deciders(u: User) -> bool:
-    return bool({"admin", "cyber"} & set(u.role_names))
+    return can(u, "devices.people")
 
 
 async def _device(device_id: uuid.UUID, u: User, db: AsyncSession):
@@ -79,7 +80,7 @@ def usb_view(policy) -> dict:
 
 
 @router.get("/{device_id}/firewall")
-async def device_firewall(device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def device_firewall(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                           db: AsyncSession = Depends(get_session)):
     from api.core.edr_policies import of_device
     d = await _device(device_id, u, db)
@@ -90,7 +91,7 @@ async def device_firewall(device_id: uuid.UUID, u: User = Depends(require_permis
 
 
 @router.get("/{device_id}/usb")
-async def device_usb(device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def device_usb(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                      db: AsyncSession = Depends(get_session)):
     from api.core.edr_policies import of_device
     d = await _device(device_id, u, db)
@@ -119,7 +120,7 @@ def posture_view(p: dict) -> dict:
 
 
 @router.get("/{device_id}/posture")
-async def device_posture(device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def device_posture(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                          db: AsyncSession = Depends(get_session)):
     d = await _device(device_id, u, db)
     if not d.edr_posture:
@@ -132,7 +133,7 @@ async def device_posture(device_id: uuid.UUID, u: User = Depends(require_permiss
 
 
 @router.get("/{device_id}/pentest")
-async def device_pentest(device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def device_pentest(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                          db: AsyncSession = Depends(get_session)):
     """The newest autonomous pentest's view of this asset (NodeZero): its rating, open services, attack paths,
     credentials and shares, with the weaknesses NodeZero still has open on it from any pentest."""

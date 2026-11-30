@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.alert_allow import AlertAllow
 from api.models.user import User
@@ -58,14 +58,14 @@ async def _audit(me: User, action: str, r: AlertAllow, detail: str, db: AsyncSes
 
 
 @router.get("")
-async def list_allows(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def list_allows(_: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     from api.core.alert_allow import view
     rows = (await db.execute(select(AlertAllow).order_by(AlertAllow.enabled.desc(), AlertAllow.expires_at.desc()))).scalars()
     return {"allows": [view(r) for r in rows]}
 
 
 @router.get("/suggest")
-async def suggest(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session),
+async def suggest(_: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session),
                   id: str = Query(..., min_length=14, max_length=300, pattern=r"^threat_alert_[^#\s]+(#\d{1,4})?$")):
     """What an entry for this alert would match on: its detection and source, and the host, process, file and hash
     its detail names, for the person to keep or clear."""
@@ -81,7 +81,7 @@ async def suggest(_: User = Depends(require_cyber_or_admin), db: AsyncSession = 
 
 
 @router.post("", status_code=201)
-async def add_allow(body: AllowBody, me: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def add_allow(body: AllowBody, me: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     from api.core.alert_allow import view
     r = AlertAllow(title=body.title, source=body.source, hostname=body.hostname, process=body.process, parent=body.parent, file=body.file,
                    sha256=body.sha256.lower() if body.sha256 else None, reason=body.reason, expires_at=_until(body.expires_on),
@@ -95,7 +95,7 @@ async def add_allow(body: AllowBody, me: User = Depends(require_cyber_or_admin),
 
 
 @router.put("/{allow_id}")
-async def change_allow(allow_id: uuid.UUID, body: AllowPatch, me: User = Depends(require_cyber_or_admin),
+async def change_allow(allow_id: uuid.UUID, body: AllowPatch, me: User = Depends(require("threat.alerts")),
                        db: AsyncSession = Depends(get_session)):
     from api.core.alert_allow import view
     r = (await db.execute(select(AlertAllow).where(AlertAllow.id == str(allow_id)))).scalar_one_or_none()
@@ -116,7 +116,7 @@ async def change_allow(allow_id: uuid.UUID, body: AllowPatch, me: User = Depends
 
 
 @router.delete("/{allow_id}")
-async def remove_allow(allow_id: uuid.UUID, me: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def remove_allow(allow_id: uuid.UUID, me: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     r = (await db.execute(select(AlertAllow).where(AlertAllow.id == str(allow_id)))).scalar_one_or_none()
     if r is None:
         raise HTTPException(404)

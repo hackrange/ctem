@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.middleware import get_current_user
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.identity import (
     IdentityRiskScore,
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api/v1/identity", tags=["identity"])
 
 @router.get("/threats")
 async def list_itdr_threats(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("identity.view")),
     db: AsyncSession = Depends(get_session),
     severity: str | None = None,
     status: ItdrAlertStatus | None = None,
@@ -71,7 +71,7 @@ async def list_itdr_threats(
 
 @router.get("/threats/summary")
 async def itdr_summary(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("identity.view")),
     db: AsyncSession = Depends(get_session),
 ):
     """Counts by severity and type for dashboard widgets."""
@@ -99,7 +99,7 @@ async def itdr_summary(
 
 @router.get("/posture")
 async def list_posture_findings(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("identity.view")),
     db: AsyncSession = Depends(get_session),
     severity: str | None = None,
     resolved: bool = False,
@@ -145,7 +145,7 @@ async def list_posture_findings(
 
 @router.get("/saas-apps")
 async def list_saas_apps(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("identity.view")),
     db: AsyncSession = Depends(get_session),
     app_type: Literal["all", "shadow_saas", "shadow_ai", "ai_agent"] = "all",
     sanctioned: bool | None = None,
@@ -199,7 +199,7 @@ async def list_saas_apps(
 
 @router.get("/saas-apps/summary")
 async def saas_summary(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("identity.view")),
     db: AsyncSession = Depends(get_session),
 ):
     """Counts for shadow SaaS, shadow AI, unsanctioned -- for the identity risk dashboard panel."""
@@ -224,7 +224,7 @@ async def saas_summary(
 
 @router.get("/scores")
 async def list_identity_scores(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("identity.view")),
     db: AsyncSession = Depends(get_session),
     min_score: float = 0,
     limit: int = Query(50, le=200),
@@ -312,7 +312,7 @@ def _raw_view(raw) -> dict:
 
 
 @router.get("/threats/{threat_id}")
-async def get_itdr_threat(threat_id: uuid.UUID, _: User = Depends(require_cyber_or_admin),
+async def get_itdr_threat(threat_id: uuid.UUID, _: User = Depends(require("identity.view")),
                           db: AsyncSession = Depends(get_session)):
     """One ITDR alert in full: where it came from (IP, country, network), what the identity provider decided and why,
     how many times it repeated, and the person if there is one."""
@@ -343,7 +343,7 @@ class TriageBody(BaseModel):
 
 
 @router.post("/threats/{threat_id}/triage")
-async def triage_itdr_threat(*, me: User = Depends(require_cyber_or_admin), threat_id: uuid.UUID, body: TriageBody,
+async def triage_itdr_threat(*, me: User = Depends(require("identity.triage")), threat_id: uuid.UUID, body: TriageBody,
                              request: Request, db: AsyncSession = Depends(get_session)):
     """Resolve an ITDR alert, mark it a false positive (a note says why), or reopen it. Kept on the alert, so a
     provider's next sync doesn't set it back to active, and audited."""

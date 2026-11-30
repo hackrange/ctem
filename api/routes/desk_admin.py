@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.accounts import ctem_account, find_login
 from api.core.db import get_session
 from api.models.idv import DeskEmbed, DeskSession
@@ -110,7 +110,7 @@ def _view(e: DeskEmbed, t: ApiToken | None, n: int) -> dict:
 
 
 @router.get("/embeds")
-async def list_embeds(_: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def list_embeds(_: User = Depends(require("idv.embeds")), db: AsyncSession = Depends(get_session)):
     rows = (await db.execute(select(DeskEmbed).order_by(DeskEmbed.revoked_at.is_not(None), DeskEmbed.created_at.desc()).limit(100))).scalars().all()
     toks = {t.id: t for t in (await db.execute(select(ApiToken).where(ApiToken.id.in_([e.token_id for e in rows if e.token_id])))).scalars()}
     counts = dict((await db.execute(select(DeskSession.embed_id, func.count()).where(DeskSession.embed_id.in_([e.id for e in rows]))
@@ -119,7 +119,7 @@ async def list_embeds(_: User = Depends(require_admin), db: AsyncSession = Depen
 
 
 @router.post("/embeds", status_code=201)
-async def create_embed(body: NewEmbed, me: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def create_embed(body: NewEmbed, me: User = Depends(require("idv.embeds")), db: AsyncSession = Depends(get_session)):
     from api.auth.account_seal import seal_token
     live = (await db.execute(select(func.count()).select_from(DeskEmbed).where(DeskEmbed.revoked_at.is_(None)))).scalar_one()
     if live >= 20:
@@ -144,7 +144,7 @@ async def create_embed(body: NewEmbed, me: User = Depends(require_admin), db: As
 
 
 @router.post("/embeds/{embed_id}/revoke")
-async def revoke_embed(embed_id: uuid.UUID, me: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def revoke_embed(embed_id: uuid.UUID, me: User = Depends(require("idv.embeds")), db: AsyncSession = Depends(get_session)):
     from api.auth.account_seal import seal_token
     e = (await db.execute(select(DeskEmbed).where(DeskEmbed.id == str(embed_id)).with_for_update())).scalar_one_or_none()
     if e is None:
@@ -165,7 +165,7 @@ async def revoke_embed(embed_id: uuid.UUID, me: User = Depends(require_admin), d
 
 
 @router.delete("/embeds/{embed_id}")
-async def delete_embed(embed_id: uuid.UUID, me: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def delete_embed(embed_id: uuid.UUID, me: User = Depends(require("idv.embeds")), db: AsyncSession = Depends(get_session)):
     """Remove a revoked embed for good: the embed, its (already off) token and its old panel sessions. A live one
     must be revoked first. The verifications it sent and the audit log stay, so what happened can still be traced."""
     from sqlalchemy import delete

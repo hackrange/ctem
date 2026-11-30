@@ -26,13 +26,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.idv import DeskEmbed, DeskSession, IdvRequest
 from api.models.user import User
 
 router = APIRouter(tags=["idv-desk"])
-requester = require_permission("idv", "desk")   # an embed's token
+requester = require("idv.desk")   # an embed's token
 LAUNCH = timedelta(minutes=2)
 LIFE = timedelta(minutes=30)
 MAX_LOOKUPS = 40

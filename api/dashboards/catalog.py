@@ -156,15 +156,13 @@ def allowed(m: Metric, ctx: Ctx) -> bool:
 async def context(db: AsyncSession, user, everything: bool = False) -> Ctx:
     """everything: a dashboard an admin or cyber set to show all the data (only for its published widgets)."""
     from api.auth.device_scope import access_key, device_scope
-    from api.auth.rbac import _load_user_permissions
+    from api.auth.role_grants import can
     from api.core import tag_roles
     await tag_roles.ensure(db)   # filters and the AI read this install's tag mapping
-    perms = await _load_user_permissions(user, db)
-    roles = set(user.role_names)
     scope = None if everything else await device_scope(user, db)
     return Ctx(db=db, user=user, scope=scope,
-               grc=any(p.startswith("grc:read:") for p in perms) or "admin" in roles,
-               threats=bool({"admin", "cyber"} & roles), decider=bool({"admin", "cyber"} & roles),
+               grc=can(user, "grc.view"),
+               threats=can(user, "threat.alerts"), decider=can(user, "exceptions.decide"),
                access="" if scope is None else await access_key(user, db))
 
 

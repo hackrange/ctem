@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.grc.checks import DIRECTORY, SCANNERS
 from api.models.device import Device, HIDDEN_BY_DEFAULT
@@ -39,7 +39,7 @@ async def _base(u: User, db: AsyncSession) -> list:
 
 
 @router.get("")
-async def list_locations(u: User = Depends(require_permission("devices", "read")), db: AsyncSession = Depends(get_session)):
+async def list_locations(u: User = Depends(require("devices.view")), db: AsyncSession = Depends(get_session)):
     where = await _base(u, db)
     scanner, edr = _has(SCANNERS), Device.edr_active.is_(True)   # a running EDR, as the score counts it
     directory, pentest = or_(_has(DIRECTORY), Device.ad_joined.is_(True)), Device.sources.like("%,horizon3,%")
@@ -60,7 +60,7 @@ async def list_locations(u: User = Depends(require_permission("devices", "read")
 
 
 @router.get("/subnets")
-async def location_subnets(u: User = Depends(require_permission("devices", "read")), db: AsyncSession = Depends(get_session),
+async def location_subnets(u: User = Depends(require("devices.view")), db: AsyncSession = Depends(get_session),
                            loc_state: str | None = _PLACE(), loc_city: str | None = _PLACE(), loc_office: str | None = _PLACE(),
                            loc_site: str | None = _PLACE()):
     """The internal subnets of one place (or of the unlocated assets, with no place given), with coverage."""

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core import integration_truncate as tr
 from api.core.db import get_session
 from api.models.integration import IntegrationConfig
@@ -31,7 +31,7 @@ async def _cfg(db, integration_id: uuid.UUID) -> IntegrationConfig:
 
 
 @router.get("/{integration_id}/truncate")
-async def truncate_preview(integration_id: uuid.UUID, _: User = Depends(require_admin),
+async def truncate_preview(integration_id: uuid.UUID, _: User = Depends(require("integrations.truncate")),
                            db: AsyncSession = Depends(get_session)):
     cfg = await _cfg(db, integration_id)
     if not tr.truncatable(cfg.vendor.value):
@@ -41,7 +41,7 @@ async def truncate_preview(integration_id: uuid.UUID, _: User = Depends(require_
 
 
 @router.post("/{integration_id}/truncate", status_code=202)
-async def truncate(integration_id: uuid.UUID, body: TruncateBody, u: User = Depends(require_admin),
+async def truncate(integration_id: uuid.UUID, body: TruncateBody, u: User = Depends(require("integrations.truncate")),
                    db: AsyncSession = Depends(get_session)):
     cfg = await _cfg(db, integration_id)
     if not tr.truncatable(cfg.vendor.value):

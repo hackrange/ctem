@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.auth.step_up import browser_only
 from api.core.config import get_settings
 from api.core.db import get_session
@@ -90,7 +90,7 @@ async def _score(db: AsyncSession, score_id: uuid.UUID) -> IdentityRiskScore:
 
 
 @router.get("/people/{score_id}")
-async def person(score_id: uuid.UUID, _: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def person(score_id: uuid.UUID, _: User = Depends(require("identity.view")), db: AsyncSession = Depends(get_session)):
     """Everything about one identity: who they are, their scores, the apps holding their weak, reused or leaked passwords,
     their ITDR alerts and posture findings, and the notice they would get."""
     from api.core import email
@@ -133,7 +133,7 @@ class NotifyBody(BaseModel):
 
 
 @router.post("/people/{score_id}/notify")
-async def notify(score_id: uuid.UUID, body: NotifyBody, request: Request, me: User = Depends(require_cyber_or_admin),
+async def notify(score_id: uuid.UUID, body: NotifyBody, request: Request, me: User = Depends(require("identity.triage")),
                  _b: None = Depends(browser_only), db: AsyncSession = Depends(get_session)):
     """Email the person the password-change notice. Cyber or Admin, from a browser, at most once a day per person."""
     from api.core import email
@@ -162,7 +162,7 @@ async def notify(score_id: uuid.UUID, body: NotifyBody, request: Request, me: Us
 
 
 @router.get("/saas-apps/{app_id}")
-async def app_detail(app_id: uuid.UUID, _: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def app_detail(app_id: uuid.UUID, _: User = Depends(require("identity.view")), db: AsyncSession = Depends(get_session)):
     a = await db.get(SaasAppRecord, str(app_id))
     if a is None:
         raise HTTPException(404, detail="Not found")
@@ -173,7 +173,7 @@ async def app_detail(app_id: uuid.UUID, _: User = Depends(require_cyber_or_admin
 
 
 @router.get("/posture/{finding_id}")
-async def posture_detail(finding_id: uuid.UUID, _: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def posture_detail(finding_id: uuid.UUID, _: User = Depends(require("identity.view")), db: AsyncSession = Depends(get_session)):
     f = await db.get(PostureFinding, str(finding_id))
     if f is None:
         raise HTTPException(404, detail="Not found")

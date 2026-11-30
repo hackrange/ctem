@@ -15,11 +15,12 @@ from sqlalchemy.orm import selectinload
 
 from api.auth.account_seal import seal_token
 from api.auth.middleware import _client_ip
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.accounts import ctem_account, find_login
 from api.core.db import get_session
 from api.models.settings import AuditLog
 from api.models.user import ApiToken, User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/tokens", tags=["tokens"])
 
@@ -28,7 +29,7 @@ _MAX_TOKENS_PER_USER = 20
 
 @router.get("")
 async def list_tokens(
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require("tokens.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     """List all active tokens for the current user. Never returns the token value."""
@@ -46,7 +47,7 @@ async def list_tokens(
 async def create_token(
     body: CreateTokenRequest,
     request: Request,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require("tokens.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     """
@@ -106,7 +107,7 @@ async def create_token(
 async def update_token_ips(
     token_id: str,
     body: UpdateIpsRequest,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require("tokens.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     """Replace the allowed IP list for a token."""
@@ -123,11 +124,11 @@ async def update_token_ips(
 @router.delete("/{token_id}", status_code=204)
 async def revoke_token(
     token_id: str,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require("tokens.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     """Revoke a token. Admins can revoke any token."""
-    if "admin" in current_user.role_names:
+    if can(current_user, "admin.users"):   # anyone's token, not only their own
         result = await db.execute(select(ApiToken).where(ApiToken.id == _parse_uuid(token_id)))
     else:
         result = await db.execute(
@@ -143,7 +144,7 @@ async def revoke_token(
 
 @router.get("/admin/all")
 async def admin_list_all_tokens(
-    _: User = Depends(require_admin),
+    _: User = Depends(require("tokens.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     """Admin: list all active tokens across all users."""

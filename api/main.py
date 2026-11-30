@@ -304,7 +304,7 @@ def _register_web_routes(app: FastAPI) -> None:
 
     # The sidebar shows only the pages this person can open (the same rules that 404 the page itself)
     def _can_see(user, slug: str) -> bool:
-        return bool(user) and can_access_page(slug, list(user.role_names), list(getattr(user, "allowed_page_tags", None) or []))
+        return bool(user) and can_access_page(slug, user)
     templates.env.globals["can_see"] = _can_see
     templates.env.globals["can_see_any"] = lambda user, slugs: any(_can_see(user, s) for s in slugs)
 
@@ -325,7 +325,7 @@ def _register_web_routes(app: FastAPI) -> None:
     def _render(template: str, slug: str):
         """Return a route handler with tag-aware page access control."""
         async def handler(request: Request, current_user=Depends(get_current_user), db=Depends(get_session)):
-            if not can_access_page(slug, current_user.role_names, current_user.allowed_page_tags):
+            if not can_access_page(slug, current_user):
                 from fastapi import HTTPException
                 raise HTTPException(status_code=404)
             from api.core.idv_send import approval_enabled

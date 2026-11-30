@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.rules import CuratedRule
 from api.models.settings import AuditLog
@@ -103,18 +103,18 @@ async def _get(db: AsyncSession, rule_id: uuid.UUID) -> CuratedRule:
 
 
 @router.get("/schema")
-async def schema(_: User = Depends(require_admin)):
+async def schema(_: User = Depends(require("threat.rules"))):
     return json_schema()
 
 
 @router.get("")
-async def list_rules(_: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def list_rules(_: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     rows = (await db.execute(select(CuratedRule).order_by(CuratedRule.check_type, CuratedRule.created_at))).scalars().all()
     return {"rules": [_out(r) for r in rows]}
 
 
 @router.post("", status_code=201)
-async def create_rule(document: dict = Body(..., embed=True), user: User = Depends(require_admin),
+async def create_rule(document: dict = Body(..., embed=True), user: User = Depends(require("threat.rules")),
                       db: AsyncSession = Depends(get_session)):
     doc = _validate(document)
     clash = await _conflict(db, doc, None)
@@ -131,7 +131,7 @@ async def create_rule(document: dict = Body(..., embed=True), user: User = Depen
 
 
 @router.put("/{rule_id}")
-async def update_rule(rule_id: uuid.UUID, document: dict = Body(..., embed=True), user: User = Depends(require_admin),
+async def update_rule(rule_id: uuid.UUID, document: dict = Body(..., embed=True), user: User = Depends(require("threat.rules")),
                       db: AsyncSession = Depends(get_session)):
     row = await _get(db, rule_id)
     old_check = row.check_type
@@ -148,7 +148,7 @@ async def update_rule(rule_id: uuid.UUID, document: dict = Body(..., embed=True)
 
 
 @router.put("/{rule_id}/enabled")
-async def set_enabled(rule_id: uuid.UUID, enabled: bool = Body(..., embed=True), user: User = Depends(require_admin),
+async def set_enabled(rule_id: uuid.UUID, enabled: bool = Body(..., embed=True), user: User = Depends(require("threat.rules")),
                       db: AsyncSession = Depends(get_session)):
     row = await _get(db, rule_id)
     if enabled and not row.enabled:
@@ -163,7 +163,7 @@ async def set_enabled(rule_id: uuid.UUID, enabled: bool = Body(..., embed=True),
 
 
 @router.delete("/{rule_id}", status_code=204)
-async def delete_rule(rule_id: uuid.UUID, user: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def delete_rule(rule_id: uuid.UUID, user: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     row = await _get(db, rule_id)
     check_type = row.check_type
     _audit(db, user, "rule.delete", row, f"{row.name} ({row.check_type}) v{row.version}")
@@ -173,7 +173,7 @@ async def delete_rule(rule_id: uuid.UUID, user: User = Depends(require_admin), d
 
 
 @router.post("/preview")
-async def preview(body: Preview, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def preview(body: Preview, _: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     """The check's result with the saved rules, then with this one, plus which devices it drops."""
     from sqlalchemy import func, not_
 
@@ -223,7 +223,7 @@ async def _preview_check(db: AsyncSession, doc: CheckDoc, rule_id) -> dict:
 
 
 @router.post("/validate")
-async def validate(body: Preview, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def validate(body: Preview, _: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     """{"valid", "errors"} in a 200 so the editor can show every problem; saving re-checks all of it."""
     try:
         doc = parse_document(body.document)
@@ -234,7 +234,7 @@ async def validate(body: Preview, _: User = Depends(require_admin), db: AsyncSes
 
 
 @router.post("/draft")
-async def ai_draft(body: Draft, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def ai_draft(body: Draft, _: User = Depends(require("threat.rules")), db: AsyncSession = Depends(get_session)):
     """With AI configured, plain English becomes a draft rule; the draft is validated before it's shown."""
     from api.rules.ai_draft import draft
     out = await draft(db, body.text)

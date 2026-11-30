@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.account_seal import seal_token
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.accounts import ctem_account, find_login
 from api.core.db import get_session
 from api.models.settings import AuditLog
@@ -80,7 +80,7 @@ async def _service_user(db: AsyncSession) -> User:
 
 @router.post("/fairtprm-token", status_code=201)
 async def issue_fairtprm_token(body: ServiceTokenRequest, request: Request,
-                               admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+                               admin: User = Depends(require("grc.settings")), db: AsyncSession = Depends(get_session)):
     user = await _service_user(db)
     for old in (await db.execute(select(ApiToken).where(ApiToken.user_id == str(user.id),
                                                          ApiToken.is_active == True))).scalars():  # noqa: E712
@@ -106,7 +106,7 @@ async def issue_fairtprm_token(body: ServiceTokenRequest, request: Request,
 
 
 @router.delete("/fairtprm-token", status_code=200)
-async def revoke_fairtprm_token(admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def revoke_fairtprm_token(admin: User = Depends(require("grc.settings")), db: AsyncSession = Depends(get_session)):
     user = await find_login(db, SERVICE_USER, ctem_account())
     n = 0
     if user is not None and user.is_service_account:

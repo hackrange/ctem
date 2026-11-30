@@ -11,10 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import _GLOBAL_SCOPE_ROLES, require_admin
+from api.auth.rbac import require
 from api.core import tag_roles, user_access
 from api.core.db import get_session
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/admin/users", tags=["admin"])
 
@@ -72,7 +73,7 @@ async def _preview(db, rules: list[dict]) -> dict:
 
 
 @router.get("/access/options")
-async def options(admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def options(admin: User = Depends(require("admin.users")), db: AsyncSession = Depends(get_session)):
     """The roles a rule can use, with the values in use for each (for suggestions as the admin types)."""
     from api.models.device import DeviceTag
     from api.models.tag import Tag
@@ -87,21 +88,21 @@ async def options(admin: User = Depends(require_admin), db: AsyncSession = Depen
 
 
 @router.get("/{user_id}/access")
-async def get_access(user_id: uuid.UUID, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def get_access(user_id: uuid.UUID, admin: User = Depends(require("admin.users")), db: AsyncSession = Depends(get_session)):
     u = await _user(db, user_id)
     rules = await user_access.rules(db, str(u.id))
-    return {"rules": rules, "sees_everything": bool(set(u.role_names) & _GLOBAL_SCOPE_ROLES),
+    return {"rules": rules, "sees_everything": can(u, "devices.all"),
             **await _preview(db, rules)}
 
 
 @router.post("/access/preview")
-async def preview(body: Rules, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def preview(body: Rules, admin: User = Depends(require("admin.users")), db: AsyncSession = Depends(get_session)):
     known = await _roles(db)
     return await _preview(db, [r.model_dump() for r in body.rules if r.role in known])
 
 
 @router.put("/{user_id}/access")
-async def set_access(user_id: uuid.UUID, body: Rules, admin: User = Depends(require_admin),
+async def set_access(user_id: uuid.UUID, body: Rules, admin: User = Depends(require("admin.users")),
                      db: AsyncSession = Depends(get_session)):
     """Replace this person's rules. An empty list removes them."""
     from api.models.user_access import UserAccessRule
@@ -126,5 +127,5 @@ async def set_access(user_id: uuid.UUID, body: Rules, admin: User = Depends(requ
     await db.commit()
     user_access.forget(str(u.id))
     rules = await user_access.rules(db, str(u.id))
-    return {"ok": True, "rules": rules, "sees_everything": bool(set(u.role_names) & _GLOBAL_SCOPE_ROLES),
+    return {"ok": True, "rules": rules, "sees_everything": can(u, "devices.all"),
             **await _preview(db, rules)}

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core import exception_rules as er
 from api.core import vuln_exceptions as vx
 from api.core.db import get_session
@@ -67,7 +67,7 @@ def _parse(doc: dict):
 
 
 @router.post("/preview")
-async def preview(body: RuleIn, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def preview(body: RuleIn, _: User = Depends(require("exceptions.rules")), db: AsyncSession = Depends(get_session)):
     rule, bad = _parse(body.rule)
     if bad:
         return bad
@@ -75,7 +75,7 @@ async def preview(body: RuleIn, _: User = Depends(require_admin), db: AsyncSessi
 
 
 @router.post("/draft")
-async def draft(body: DraftIn, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def draft(body: DraftIn, _: User = Depends(require("exceptions.rules")), db: AsyncSession = Depends(get_session)):
     from api.core.exception_rules_ai import draft as ai_draft
     out = await ai_draft(db, body.text)
     if out.get("document"):
@@ -87,7 +87,7 @@ async def draft(body: DraftIn, _: User = Depends(require_admin), db: AsyncSessio
 
 
 @router.post("")
-async def create(body: NewRuleException, u: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def create(body: NewRuleException, u: User = Depends(require("exceptions.rules")), db: AsyncSession = Depends(get_session)):
     rule, bad = _parse(body.rule)
     if bad:
         return bad

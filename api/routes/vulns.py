@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from api.auth.device_scope import device_scope
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.csv_export import csv_paged_response
 from api.core.db import get_session
 from api.core.device_scope_exempt import in_scope, is_exempt
@@ -139,7 +139,7 @@ def _sorted_vulns(stmt, cols, sort, order):
 
 @router.get("")
 async def list_vulns(
-    current_user: User = Depends(require_permission("vulns", "read")),
+    current_user: User = Depends(require("vulns.view")),
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, max_length=200),
     cve_id: str | None = Query(None, max_length=200),  # older callers; same as q
@@ -174,7 +174,7 @@ async def list_vulns(
 
 @router.get("/export")
 async def export_vulns(
-    current_user: User = Depends(require_permission("vulns", "read")),
+    current_user: User = Depends(require("vulns.view")),
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, max_length=200),
     is_kev: bool | None = None,
@@ -268,7 +268,7 @@ async def _vuln_or_404(vuln_id: uuid.UUID, db) -> Vulnerability:
 @router.get("/{vuln_id}/findings")
 async def list_vuln_findings(
     vuln_id: uuid.UUID,
-    current_user: User = Depends(require_permission("vulns", "read")),
+    current_user: User = Depends(require("vulns.view")),
     db: AsyncSession = Depends(get_session),
     status: str | None = Query(None, pattern=_STATUS_PATTERN),
     q: str | None = Query(None, max_length=200),
@@ -295,7 +295,7 @@ async def list_vuln_findings(
 @router.get("/{vuln_id}/findings/export")
 async def export_vuln_findings(
     vuln_id: uuid.UUID,
-    current_user: User = Depends(require_permission("vulns", "read")),
+    current_user: User = Depends(require("vulns.view")),
     db: AsyncSession = Depends(get_session),
     status: str | None = Query(None, pattern=_STATUS_PATTERN),
     q: str | None = Query(None, max_length=200),
@@ -332,7 +332,7 @@ _PRIVATE_DOMAINS = ("code", "web", "cloud")
 @router.get("/{vuln_id}")
 async def get_vuln(
     vuln_id: uuid.UUID,
-    current_user: User = Depends(require_permission("vulns", "read")),
+    current_user: User = Depends(require("vulns.view")),
     db: AsyncSession = Depends(get_session),
     tag: list[str] | None = _TAGS,
     _sla: None = Depends(sla.fresh),
@@ -359,7 +359,7 @@ async def get_vuln(
 async def update_finding_status(
     finding_id: uuid.UUID,
     body: UpdateFindingStatusRequest,
-    current_user: User = Depends(require_permission("findings", "write")),
+    current_user: User = Depends(require("vulns.update")),
     db: AsyncSession = Depends(get_session),
 ):
     """Update finding status (accept risk, remediate, false positive)."""

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core import sync_pause
 from api.core.db import get_session
 from api.models.settings import AuditLog
@@ -21,12 +21,12 @@ class PauseBody(BaseModel):
 
 
 @router.get("/sync-pause")
-async def get_pause(_: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def get_pause(_: User = Depends(require("integrations.manage")), db: AsyncSession = Depends(get_session)):
     return {"paused": await sync_pause.state(db), "durations": list(sync_pause.DURATIONS)}
 
 
 @router.put("/sync-pause")
-async def put_pause(body: PauseBody, u: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def put_pause(body: PauseBody, u: User = Depends(require("integrations.manage")), db: AsyncSession = Depends(get_session)):
     if body.paused and body.minutes is not None and body.minutes not in sync_pause.DURATIONS:
         raise HTTPException(400, detail="Choose 30 minutes, 1 hour, 4 hours or until resumed")
     if body.paused:

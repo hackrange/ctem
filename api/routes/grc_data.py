@@ -8,10 +8,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.grc import GrcCheckResult, GrcControl, GrcEvidence, GrcFramework, GrcMonitor, GrcRisk
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/grc", tags=["grc"])
 _WEAK = {"ineffective": "ineffective", "partially_effective": "only partially effective"}
@@ -44,7 +45,7 @@ async def _checks_by_control(db: AsyncSession) -> dict[str, list[str]]:
 
 
 @router.get("/frameworks")
-async def frameworks(_: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def frameworks(_: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     rows = (await db.execute(select(GrcFramework).where(GrcFramework.is_active == True)  # noqa: E712
                              .order_by(GrcFramework.code))).scalars().all()
     return {"frameworks": [{
@@ -55,7 +56,7 @@ async def frameworks(_: User = Depends(require_permission("grc", "read")), db: A
 
 
 @router.get("/controls")
-async def controls(_: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def controls(_: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     from api.core import control_cadence as cad
     from api.routes.grc_tests import latest_tests, testing_view
     feeds, latest = await _checks_by_control(db), await latest_results(db)
@@ -98,7 +99,7 @@ def drift(risk: GrcRisk, controls: dict[str, GrcControl], feeds: dict[str, list[
 
 @router.get("/risks")
 async def risks(status: str | None = None, drift_only: bool = False,
-                user: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+                user: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     from api.models.risk import ThirdPartyRisk
     if status is not None and status not in _RISK_STATUS:
         raise HTTPException(400, detail="Unknown status")
@@ -129,13 +130,12 @@ async def risks(status: str | None = None, drift_only: bool = False,
             "controls": [controls[c].control_ref or controls[c].title for c in r.control_ids or [] if c in controls],
             "drift": reasons,
         })
-    from api.auth.rbac import _load_user_permissions
-    can_edit = any(p.startswith("grc:write:") for p in await _load_user_permissions(user, db))
+    can_edit = can(user, "grc.edit")
     return {"risks": out, "total": len(out), "drifting": sum(1 for r in out if r["drift"]), "can_edit": can_edit}
 
 
 @router.get("/evidence-status")
-async def evidence_status(_: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def evidence_status(_: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     now = datetime.now(timezone.utc)
     soon = now + timedelta(days=30)
     rows = (await db.execute(select(GrcEvidence).order_by(GrcEvidence.valid_until))).scalars().all()
@@ -151,7 +151,7 @@ async def evidence_status(_: User = Depends(require_permission("grc", "read")), 
 
 
 @router.get("/overview")
-async def overview(_: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def overview(_: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     from api.integrations.fairtprm_grc import DASHBOARD_SETTING
     from api.rules.custom import PREFIX, all_checks
     from api.models.settings import AppSetting

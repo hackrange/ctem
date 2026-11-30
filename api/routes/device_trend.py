@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.risk import RiskScoreHistory
 from api.models.user import User
@@ -77,8 +77,8 @@ async def _older_days(db, device_id: str, start: date, end: date, out: dict) -> 
 @router.get("/{device_id}/trend")
 async def device_trend(
     device_id: uuid.UUID,
-    current_user: User = Depends(require_permission("devices", "read")),
-    _findings: User = Depends(require_permission("findings", "read")),   # inventory sees devices, not vulns
+    current_user: User = Depends(require("devices.view")),
+    _findings: User = Depends(require("vulns.view")),   # inventory sees devices, not vulns
     db: AsyncSession = Depends(get_session),
     days: int = Query(30, ge=7, le=365),
 ):

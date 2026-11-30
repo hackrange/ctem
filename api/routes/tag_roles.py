@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.middleware import get_current_user
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core import tag_roles as tr
 from api.core.db import get_session
 from api.models.settings import AuditLog
@@ -125,13 +125,13 @@ async def resolve(body: ResolveIn, _: User = Depends(get_current_user), db: Asyn
 
 
 @router.get("/suggestions")
-async def suggestions(_: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def suggestions(_: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     roles = await tr.ensure(db, fresh=True)
     return {"suggestions": await tr.suggestions(db, roles)}
 
 
 @router.post("/preview")
-async def preview(body: PreviewIn, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def preview(body: PreviewIn, _: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     try:
         rules = tr.clean_rules([r.model_dump() for r in body.rules])
     except ValueError as e:
@@ -142,7 +142,7 @@ async def preview(body: PreviewIn, _: User = Depends(require_admin), db: AsyncSe
 
 
 @router.put("/{key}")
-async def update_role(key: str, body: RoleIn, actor: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def update_role(key: str, body: RoleIn, actor: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     if not tr.valid_key(key):
         raise HTTPException(404)
     await tr.ensure(db)
@@ -164,7 +164,7 @@ async def update_role(key: str, body: RoleIn, actor: User = Depends(require_admi
 
 
 @router.post("")
-async def create_role(body: NewRole, actor: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def create_role(body: NewRole, actor: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     key = body.key.strip().lower()
     if not tr.valid_key(key):
         return _refuse("The key is 2 to 40 lowercase letters, digits or _ and starts with a letter.")
@@ -188,7 +188,7 @@ async def create_role(body: NewRole, actor: User = Depends(require_admin), db: A
 
 
 @router.delete("/{key}")
-async def delete_role(key: str, actor: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def delete_role(key: str, actor: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     if not tr.valid_key(key):
         raise HTTPException(404)
     r = (await db.execute(select(TagRole).where(TagRole.key == key))).scalar_one_or_none()

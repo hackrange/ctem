@@ -8,70 +8,34 @@ from typing import Any
 from fastapi import Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
-from api.core.db import get_session
-from api.models.user import Permission, Role, RolePermission, User
+from api.models.user import User
 from api.auth.middleware import get_current_user
 
-# Admin and Cyber bypass all tag-scope filters
-_GLOBAL_SCOPE_ROLES = {"admin", "cyber", "inventory"}  # inventory tracks every machine, but can't touch findings
 
+def require(key: str) -> Callable:
+    """Dependency: the current user holds this permission (api/auth/permissions.py), else 403."""
+    from api.auth.permissions import PERMS
+    from api.auth.role_grants import can
+    if key not in PERMS:
+        raise KeyError(f"unknown permission {key!r}")
 
-async def _load_user_permissions(user: User, db: AsyncSession) -> set[str]:
-    """Return set of 'resource:action:scope' strings for this user's roles."""
-    if not user.role_names:
-        return set()
-    result = await db.execute(
-        select(RolePermission)
-        .options(selectinload(RolePermission.permission))
-        .where(RolePermission.role_name.in_(user.role_names))
-    )
-    perms: set[str] = set()
-    for rp in result.scalars():
-        p = rp.permission
-        perms.add(f"{p.resource}:{p.action}:{p.scope}")
-    return perms
-
-
-def require_permission(resource: str, action: str) -> Callable:
-    """
-    Dependency factory. Returns a dependency that checks the current user
-    has the given resource+action permission. Scope (all/own/tag) is validated
-    at the route handler level where the object ID is available.
-    """
-    async def _check(
-        current_user: User = Depends(get_current_user),
-        db: AsyncSession = Depends(get_session),
-    ) -> User:
-        perms = await _load_user_permissions(current_user, db)
-        # Check any matching scope (all, own, tag)
-        matches = {p for p in perms if p.startswith(f"{resource}:{action}:")}
-        if not matches:
+    def _check(current_user: User = Depends(get_current_user)) -> User:
+        if not can(current_user, key):
             raise HTTPException(403, detail="Insufficient permissions")
         return current_user
+    _check.__name__ = f"require_{key.replace('.', '_')}"
     return _check
-
-
-def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    if "admin" not in current_user.role_names:
-        raise HTTPException(403, detail="Admin access required")
-    return current_user
-
-
-def require_cyber_or_admin(current_user: User = Depends(get_current_user)) -> User:
-    if not {"admin", "cyber"}.intersection(current_user.role_names):
-        raise HTTPException(403, detail="Cyber or Admin access required")
-    return current_user
 
 
 async def can_access_device(user: User, device: Any, db: AsyncSession) -> bool:
     """
     Object-level authorization for a device.
-    Admin/Cyber can see everything. Others must have a matching tag assignment.
+    Whoever holds devices.all sees everything. Others need an assignment or a matching tag.
     Returns False for no-access (caller should return 404, not 403, to prevent enumeration).
     """
-    if set(user.role_names).intersection(_GLOBAL_SCOPE_ROLES):
+    from api.auth.role_grants import can
+    if can(user, "devices.all"):   # every device, not only by tags or assignment
         return True
 
     # Assigned to this user by a person (the sign-in-detected owner is a hint, never a grant)
@@ -107,10 +71,11 @@ async def can_access_device(user: User, device: Any, db: AsyncSession) -> bool:
 
 async def get_accessible_device_tag_ids(user: User, db: AsyncSession) -> list[uuid.UUID] | None:
     """
-    Return tag IDs this user can see, or None if unrestricted (admin/cyber).
+    Return tag IDs this user can see, or None if unrestricted (devices.all).
     Used to build WHERE clauses for list endpoints.
     """
-    if set(user.role_names).intersection(_GLOBAL_SCOPE_ROLES):
+    from api.auth.role_grants import can
+    if can(user, "devices.all"):
         return None  # None = no filter, see everything
     from api.core import user_access
     if await user_access.sees_all(db, user):

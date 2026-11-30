@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin, require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
 
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/v1/grc", tags=["grc"])
 
 @router.get("/exceptions")
 async def list_exceptions(
-    _: User = Depends(require_permission("grc", "read")),
+    _: User = Depends(require("grc.view")),
     db: AsyncSession = Depends(get_session),
     include_expired: bool = False,
     limit: int = 50,
@@ -66,7 +66,7 @@ async def list_exceptions(
 @router.post("/exceptions")
 async def create_exception(
     body: ExceptionRequest,
-    current_user: User = Depends(require_cyber_or_admin),
+    current_user: User = Depends(require("grc.exceptions")),
     db: AsyncSession = Depends(get_session),
 ):
     from api.models.risk import RiskException
@@ -106,7 +106,7 @@ async def create_exception(
 @router.delete("/exceptions/{exception_id}")
 async def revoke_exception(
     exception_id: str,
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("grc.exceptions")),
     db: AsyncSession = Depends(get_session),
 ):
     from api.models.risk import RiskException
@@ -129,7 +129,7 @@ async def revoke_exception(
 
 @router.get("/compliance")
 async def get_compliance(
-    _: User = Depends(require_permission("grc", "read")),
+    _: User = Depends(require("grc.view")),
     db: AsyncSession = Depends(get_session),
 ):
     """Per-framework compliance as FairTPRM reports it (requirements implemented / total)."""

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core import ai_usage as au
 from api.core.db import get_session
 from api.models.settings import AIUsage, AppSetting, AuditLog
@@ -29,7 +29,7 @@ def _num(v) -> str | None:
 
 @router.get("")
 async def usage_report(
-    _: User = Depends(require_admin),
+    _: User = Depends(require("admin.settings")),
     db: AsyncSession = Depends(get_session),
     days: int = Query(30, ge=1, le=366),
 ):
@@ -128,7 +128,7 @@ class UsageSettings(BaseModel):
 @router.put("/settings")
 async def save_settings(
     body: UsageSettings,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require("admin.settings")),
     db: AsyncSession = Depends(get_session),
 ):
     values = body.model_dump()

@@ -18,30 +18,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from api.auth.middleware import get_current_user
-from api.auth.rbac import can_access_device, require_permission
+from api.auth.rbac import can_access_device, require
 from api.core import vuln_exceptions as vx
 from api.core.db import get_session
 from api.models.settings import AuditLog
 from api.models.user import User
 from api.models.vuln import ExceptionScope, ExceptionStatus, Finding, Vulnerability, VulnException
+from api.auth.role_grants import can
 
 log = logging.getLogger("open-ctem.exceptions")
 router = APIRouter(prefix="/api/v1/exceptions", tags=["exceptions"])
 proof_router = APIRouter(prefix="/api/v1/findings", tags=["findings"])
 
-_DECIDERS = {"admin", "cyber"}
-_REQUESTERS = _DECIDERS | {"it_user"}
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000, pattern=r"^[^\x00-\x08\x0b-\x1f<>]*$")]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^[^\x00-\x08\x0b-\x1f<>]*$")]
 TABS = ("pending", "active", "mine", "rejected", "ended", "all")
 
 
 def _decider(u: User) -> bool:
-    return bool(_DECIDERS.intersection(u.role_names))
+    return can(u, "exceptions.decide")
 
 
 def _requester(u: User = Depends(get_current_user)) -> User:
-    if not _REQUESTERS.intersection(u.role_names):
+    if not (can(u, "exceptions.request") or can(u, "exceptions.decide")):
         raise HTTPException(404)
     return u
 
@@ -372,7 +371,7 @@ async def summary(u: User = Depends(_requester), db: AsyncSession = Depends(get_
     if _decider(u):
         n = (await db.execute(select(func.count()).select_from(VulnException)
                               .where(VulnException.status == ExceptionStatus.pending))).scalar_one()
-        return {"pending": n, "can_decide": True, "is_admin": "admin" in u.role_names}
+        return {"pending": n, "can_decide": True, "is_admin": can(u, "exceptions.rules")}
     since = vx.now() - timedelta(days=7)
     mine = (await db.execute(select(VulnException.status, func.count()).where(
         VulnException.requested_by_id == str(u.id),
@@ -395,7 +394,7 @@ async def get_exception(exc_id: uuid.UUID, u: User = Depends(_requester), db: As
 
 
 @proof_router.get("/{finding_id}/proof")
-async def finding_proof(finding_id: uuid.UUID, u: User = Depends(require_permission("findings", "read")),
+async def finding_proof(finding_id: uuid.UUID, u: User = Depends(require("vulns.view")),
                         db: AsyncSession = Depends(get_session)):
     """The scanner's evidence for one finding (where and what it found), fetched live."""
     from api.core.finding_proof import fetch

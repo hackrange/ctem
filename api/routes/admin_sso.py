@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import sso_config
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.auth.sso_providers import PROVIDERS, catalog, issuer_for
 from api.core.db import get_session
 from api.models.settings import AuditLog
@@ -31,7 +31,7 @@ def _urls(request: Request) -> tuple[str | None, str, str]:
 
 
 @router.get("")
-async def get_sso(request: Request, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def get_sso(request: Request, _: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     from api.auth.sso_config import DEFAULT_MESSAGE, NO_ACCESS
     raw = await sso_config.load_raw(db)
     base, redirect_uri, signout_uri = _urls(request)
@@ -54,7 +54,7 @@ async def _app_name(db: AsyncSession) -> str:
 
 
 @router.put("")
-async def save_sso(body: dict, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def save_sso(body: dict, admin: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     existing = await sso_config.load_raw(db)
     try:
         clean = sso_config.validate(body, existing, set(await _roles(db)))
@@ -71,7 +71,7 @@ async def save_sso(body: dict, admin: User = Depends(require_admin), db: AsyncSe
 
 
 @router.post("/test")
-async def test_sso(body: dict, _: User = Depends(require_admin)):
+async def test_sso(body: dict, _: User = Depends(require("admin.settings"))):
     """Checks the IdP from the form's values without saving: discovery, issuer, endpoints, keys, PKCE."""
     from api.auth import oidc
     from api.auth.sso_config import OidcConfig

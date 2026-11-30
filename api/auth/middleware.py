@@ -68,6 +68,14 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: AsyncSession = Depends(get_session),
 ) -> User:
+    """The authenticated user (JWT or API token), with the permissions its roles hold attached for this request."""
+    from api.auth import role_grants
+    user = await _resolve_user(request, credentials, db)
+    await role_grants.attach(db, user)
+    return user
+
+
+async def _resolve_user(request: Request, credentials: HTTPAuthorizationCredentials | None, db: AsyncSession) -> User:
     """Extract and validate the authenticated user from JWT or API token."""
 
     token_str: str | None = None

@@ -14,12 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 log = logging.getLogger("open-ctem.integrations")
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core import integration_audit as audit
 from api.core import vendor_names
 from api.core.db import get_session
 from api.models.integration import IntegrationConfig, SyncJob, Vendor
 from api.models.user import User
+from api.auth.role_grants import can
 
 
 def _validate_base_url(url: str) -> None:
@@ -101,7 +102,7 @@ router = APIRouter(prefix="/api/v1/integrations", tags=["integrations"])
 
 @router.get("")
 async def list_integrations(
-    u: User = Depends(require_admin),
+    u: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(select(IntegrationConfig).order_by(IntegrationConfig.vendor))
@@ -110,7 +111,7 @@ async def list_integrations(
     spot = await states(db)   # a shipper-fed CrowdStrike's Spotlight switch, shown on its card
     return {"integrations": [{**_summary(i), "shipper_managed": str(i.id) in owned,
                               **({"spotlight": spot[str(i.id)]} if str(i.id) in spot else {})} for i in result.scalars()],
-            "can_truncate": "admin" in u.role_names}
+            "can_truncate": can(u, "integrations.truncate")}
 
 
 async def _shipper_owned(db) -> set[str]:
@@ -124,7 +125,7 @@ async def _shipper_owned(db) -> set[str]:
 
 @router.get("/vendors")
 async def list_vendors(
-    _: User = Depends(require_admin),
+    _: User = Depends(require("integrations.manage")),
 ):
     """All vendor slugs supported by this instance -- for the add-integration modal."""
     return {
@@ -170,7 +171,7 @@ class VendorModelsRequest(BaseModel):
 @router.post("/vendor-models")
 async def fetch_vendor_models(
     body: VendorModelsRequest,
-    _: User = Depends(require_admin),
+    _: User = Depends(require("integrations.manage")),
 ):
     """Fetch available model IDs directly from the AI provider using the supplied key."""
     vendor = body.vendor.lower()
@@ -215,7 +216,7 @@ async def fetch_vendor_models(
 async def create_integration(
     body: CreateIntegrationRequest,
     request: Request,
-    u: User = Depends(require_admin),
+    u: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     if body.config.get("base_url"):
@@ -245,7 +246,7 @@ async def create_integration(
 @router.get("/{integration_id}")
 async def get_integration(
     integration_id: uuid.UUID,
-    _: User = Depends(require_admin),
+    _: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.id == str(integration_id)))
@@ -268,7 +269,7 @@ async def update_integration(
     integration_id: uuid.UUID,
     body: UpdateIntegrationRequest,
     request: Request,
-    u: User = Depends(require_admin),
+    u: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.id == str(integration_id)))
@@ -324,7 +325,7 @@ async def update_integration(
 async def delete_integration(
     integration_id: uuid.UUID,
     request: Request,
-    u: User = Depends(require_admin),
+    u: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.id == str(integration_id)))
@@ -342,7 +343,7 @@ async def delete_integration(
 async def trigger_sync(
     integration_id: uuid.UUID,
     request: Request,
-    u: User = Depends(require_admin),
+    u: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.id == str(integration_id), IntegrationConfig.is_enabled == True))  # noqa: E712
@@ -366,7 +367,7 @@ async def trigger_sync(
 async def test_connection(
     integration_id: uuid.UUID,
     request: Request,
-    u: User = Depends(require_admin),
+    u: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     from datetime import datetime, timezone
@@ -406,7 +407,7 @@ async def test_connection(
 @router.get("/{integration_id}/jobs")
 async def list_sync_jobs(
     integration_id: uuid.UUID,
-    _: User = Depends(require_admin),
+    _: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     result = await db.execute(

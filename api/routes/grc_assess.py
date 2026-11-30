@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.grc import GrcAssessment, GrcAudit
 from api.models.user import User
@@ -44,7 +44,7 @@ async def _available(db: AsyncSession) -> bool:
 
 
 @router.get("/assessments")
-async def assessments(_: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def assessments(_: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     """Newest first; the latest completed one is the current maturity picture."""
     rows = (await db.execute(select(GrcAssessment))).scalars().all()
     rows = sorted(rows, key=_newest, reverse=True)
@@ -56,7 +56,7 @@ async def assessments(_: User = Depends(require_permission("grc", "read")), db: 
 
 
 @router.get("/assessments/{assessment_id}")
-async def assessment(assessment_id: uuid.UUID, _: User = Depends(require_permission("grc", "read")),
+async def assessment(assessment_id: uuid.UUID, _: User = Depends(require("grc.view")),
                      db: AsyncSession = Depends(get_session)):
     a = (await db.execute(select(GrcAssessment).where(GrcAssessment.id == str(assessment_id)))).scalar_one_or_none()
     if a is None:
@@ -66,7 +66,7 @@ async def assessment(assessment_id: uuid.UUID, _: User = Depends(require_permiss
 
 
 @router.get("/audits")
-async def audits(_: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def audits(_: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     rows = (await db.execute(select(GrcAudit))).scalars().all()
     rows = sorted(rows, key=lambda a: (a.status == "closed", -(a.planned_start.toordinal() if a.planned_start else 0)))
     out = []

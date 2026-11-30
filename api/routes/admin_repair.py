@@ -13,7 +13,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import account_seal, local, step_up
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.settings import AuditLog
 from api.models.user import User, UserRole
@@ -29,7 +29,7 @@ class Repair(BaseModel):
 
 
 @router.post("/users/{user_id}/repair")
-async def repair_account(user_id: uuid.UUID, body: Repair, request: Request, admin: User = Depends(require_admin),
+async def repair_account(user_id: uuid.UUID, body: Repair, request: Request, admin: User = Depends(require("admin.users")),
                          db: AsyncSession = Depends(get_session)):
     step_up.require(request, admin)
     from api.routes.admin import _require_roles_exist
@@ -66,7 +66,7 @@ async def repair_account(user_id: uuid.UUID, body: Repair, request: Request, adm
 @router.patch("/users/{user_id}/unlock")
 async def unlock_user(
     user_id: uuid.UUID,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require("admin.users")),
     db: AsyncSession = Depends(get_session),
 ):
     """Clear both Redis lockout and DB flag. Admin only."""

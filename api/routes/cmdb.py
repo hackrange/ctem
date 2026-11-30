@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from api.auth.middleware import get_current_user
-from api.auth.rbac import get_accessible_device_tag_ids, require_cyber_or_admin
+from api.auth.rbac import get_accessible_device_tag_ids, require
+from api.auth.role_grants import can
 from api.core.db import get_session
 from api.models.device import Device, DeviceTag, DeviceType, HIDDEN_BY_DEFAULT
 from api.models.user import User
@@ -28,13 +29,13 @@ _SORTS = {"hostname": Device.host_key, "device_type": Device.device_type, "os": 
 def _cmdb_reader(current_user: User = Depends(get_current_user)) -> User:
     """Whoever the CMDB page lets in may read the records their data access covers; push and export stay cyber/admin."""
     from api.core.page_access import can_access_page
-    if not can_access_page("/cmdb", list(current_user.role_names), list(current_user.allowed_page_tags or [])):
+    if not can_access_page("/cmdb", current_user):
         raise HTTPException(403, detail="Insufficient permissions")
     return current_user
 
 
 def _privileged(u: User) -> bool:
-    return bool({"admin", "cyber"} & set(u.role_names))
+    return can(u, "cmdb.manage")
 
 
 def _filtered(stmt, q: str | None, device_type):
@@ -112,7 +113,7 @@ async def list_cmdb(
 
 @router.post("/sync", status_code=202)
 async def sync_to_servicenow(
-    current_user: User = Depends(require_cyber_or_admin),
+    current_user: User = Depends(require("cmdb.manage")),
     db: AsyncSession = Depends(get_session),
 ):
     """
@@ -159,7 +160,7 @@ _CI_CLASS_MAP = {
 
 @router.get("/export")
 async def export_cmdb(
-    current_user: User = Depends(require_cyber_or_admin),
+    current_user: User = Depends(require("cmdb.manage")),
     db: AsyncSession = Depends(get_session),
     tag: str | None = Query(None, description="Filter by tag name"),
     device_type: DeviceType | None = None,

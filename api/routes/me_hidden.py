@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core import hidden
 from api.core.db import get_session
 from api.models.user import User
@@ -23,13 +23,13 @@ class HideBody(BaseModel):
 
 
 @router.get("")
-async def my_hidden(u: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def my_hidden(u: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     have = await hidden.load(db, str(u.id))
     return {k: sorted(v) for k, v in have.items()}
 
 
 @router.put("")
-async def hide(body: HideBody, u: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def hide(body: HideBody, u: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     try:
         have = await hidden.set_hidden(db, str(u.id), body.kind, body.id, body.hidden)
     except ValueError as e:

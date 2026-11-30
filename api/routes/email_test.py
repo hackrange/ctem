@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.integration import IntegrationConfig, Vendor
 from api.models.settings import AuditLog
@@ -22,7 +22,7 @@ class TestMail(BaseModel):
 
 
 @router.post("/{integration_id}/email-test")
-async def send_test(integration_id: uuid.UUID, body: TestMail, u: User = Depends(require_admin),
+async def send_test(integration_id: uuid.UUID, body: TestMail, u: User = Depends(require("integrations.manage")),
                     db: AsyncSession = Depends(get_session)):
     from api.core.email import EmailClient, EmailConfig
     cfg = await db.get(IntegrationConfig, str(integration_id))

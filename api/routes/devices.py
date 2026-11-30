@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 from api.auth.device_scope import device_scope
 from api.core import cloud_findings, sla
 from api.core import finding_age as age
-from api.auth.rbac import can_access_device, require_permission
+from api.auth.rbac import can_access_device, require
 from api.core.csv_export import csv_paged_response
 from api.core.db import get_session
 from api.core.device_scope_exempt import is_exempt
@@ -22,6 +22,7 @@ from api.models.user import User
 from api.models.vuln import Finding, FindingStatus, Vulnerability
 from api.routes import device_query as dq
 from api.scoring.compensating import reach_view
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/devices", tags=["devices"])
 log = logging.getLogger("open-ctem.devices")
@@ -84,7 +85,7 @@ _STALE = Query(None, ge=1, le=3650, description="AD computer objects with no log
 
 @router.get("")
 async def list_devices(
-    current_user: User = Depends(require_permission("devices", "read")),
+    current_user: User = Depends(require("devices.view")),
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, max_length=200),
     device_type: DeviceType | None = None,
@@ -108,7 +109,7 @@ async def list_devices(
 
 @router.get("/summary")
 async def device_summary(
-    current_user: User = Depends(require_permission("devices", "read")),
+    current_user: User = Depends(require("devices.view")),
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, max_length=200),
     device_type: DeviceType | None = None,
@@ -152,7 +153,7 @@ async def device_summary(
 
 @router.get("/export")
 async def export_devices(
-    current_user: User = Depends(require_permission("devices", "read")),
+    current_user: User = Depends(require("devices.view")),
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, max_length=200),
     device_type: DeviceType | None = None,
@@ -194,7 +195,7 @@ async def _visible_device(device_id: uuid.UUID, user, db) -> Device:
 @router.get("/{device_id}")
 async def get_device(
     device_id: uuid.UUID,
-    current_user: User = Depends(require_permission("devices", "read")),
+    current_user: User = Depends(require("devices.view")),
     db: AsyncSession = Depends(get_session),
 ):
     device = await _visible_device(device_id, current_user, db)
@@ -218,14 +219,14 @@ async def get_device(
         "detected_user_upn": device.owner.upn if device.owner is not None else None,
         "detected_user_title": device.owner.title if device.owner is not None else None,
         "out_of_scope": exempt_view(device),
-        "can_set_scope": bool({"admin", "cyber"}.intersection(current_user.role_names)),
+        "can_set_scope": can(current_user, "devices.scope"),
         # identity verification is personal: admins and cyber only, like the Identity tab
         "detected_user_idv_at": device.owner.idv_verified_at.isoformat()
-        if device.owner is not None and device.owner.idv_verified_at and {"admin", "cyber"} & set(current_user.role_names) else None,
+        if device.owner is not None and device.owner.idv_verified_at and can(current_user, "devices.people") else None,
         # for "Send re-verification link" next to it (same audience)
-        "detected_user_id": device.owner.id if device.owner is not None and {"idv_approvers", "idv_validation"} & set(current_user.role_names) else None,
+        "detected_user_id": device.owner.id if device.owner is not None and can(current_user, "idv.send") else None,
         # the detected user's manager, from the directory: personal, so admins and cyber only (like the Identity tab)
-        "detected_user_manager": await _manager(db, device.owner) if device.owner is not None and {"admin", "cyber"} & set(current_user.role_names) else None,
+        "detected_user_manager": await _manager(db, device.owner) if device.owner is not None and can(current_user, "devices.people") else None,
         "last_patch": patch_view(device.tanium),   # the newest patch Tanium saw installed
         "score_why": await _score_why(db, device.id),
         "related_owners": await _related_owners(db, device.id, current_user),
@@ -251,7 +252,7 @@ async def _related_owners(db, device_id: str, user) -> dict:
     via = tag_roles.values(app_tags, "application", roles)[0]
     others = [i for (i,) in (await db.execute(select(DeviceTag.device_id).join(Tag, Tag.id == DeviceTag.tag_id).where(
         Tag.name.in_(app_tags), DeviceTag.device_id != device_id).distinct().limit(500))).all()]
-    if others and not set(user.role_names) & {"admin", "cyber", "inventory"}:   # everyone else: per asset
+    if others and not can(user, "devices.all"):   # everyone else: per asset
         rows = (await db.execute(select(Device).options(selectinload(Device.tags))
                                  .where(Device.id.in_(others)))).scalars().all()
         others = [d.id for d in rows if await can_access_device(user, d, db)]
@@ -342,8 +343,8 @@ _STATUS_PATTERN = "^(active|all|" + "|".join(s.value for s in FindingStatus) + "
 @router.get("/{device_id}/findings")
 async def get_device_findings(
     device_id: uuid.UUID,
-    current_user: User = Depends(require_permission("devices", "read")),
-    _findings: User = Depends(require_permission("findings", "read")),  # inventory sees devices, not vulns
+    current_user: User = Depends(require("devices.view")),
+    _findings: User = Depends(require("vulns.view")),  # inventory sees devices, not vulns
     db: AsyncSession = Depends(get_session),
     status: str | None = Query(None, pattern=_STATUS_PATTERN),
     q: str | None = Query(None, max_length=200),
@@ -383,8 +384,8 @@ async def get_device_findings(
 @router.get("/{device_id}/findings/export")
 async def export_device_findings(
     device_id: uuid.UUID,
-    current_user: User = Depends(require_permission("devices", "read")),
-    _findings: User = Depends(require_permission("findings", "read")),  # inventory sees devices, not vulns
+    current_user: User = Depends(require("devices.view")),
+    _findings: User = Depends(require("vulns.view")),  # inventory sees devices, not vulns
     db: AsyncSession = Depends(get_session),
     status: str | None = Query(None, pattern=_STATUS_PATTERN),
     q: str | None = Query(None, max_length=200),

@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/devices", tags=["devices"])
 STALE_PATCH_DAYS = 30
@@ -31,7 +32,7 @@ def patch_view(t: dict | None) -> dict | None:
 
 
 @router.get("/{device_id}/tanium")
-async def device_tanium(device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def device_tanium(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                         db: AsyncSession = Depends(get_session)):
     from api.models.vuln import Finding, FindingStatus
     from api.routes.devices import _visible_device
@@ -39,7 +40,7 @@ async def device_tanium(device_id: uuid.UUID, u: User = Depends(require_permissi
     t = d.tanium or {}
     if not t:
         return {"available": False}
-    people = bool({"admin", "cyber"} & set(u.role_names))
+    people = can(u, "devices.people")
     open_n, merged_n = (await db.execute(select(
         func.count().filter(Finding.status.in_((FindingStatus.open, FindingStatus.in_progress))),
         func.count().filter(Finding.status == FindingStatus.merged, Finding.closed_at.is_(None)))

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.core.posture_exceptions import label
 from api.models.device import Device, DeviceType
@@ -66,14 +66,14 @@ async def _get(db: AsyncSession, exc_id: uuid.UUID) -> PostureException:
 
 
 @router.get("")
-async def list_exceptions(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def list_exceptions(_: User = Depends(require("posture.exceptions")), db: AsyncSession = Depends(get_session)):
     rows = (await db.execute(select(PostureException).order_by(PostureException.created_at.desc()))).scalars().all()
     tags = await _tags(db, (e.tag_id for e in rows))
     return {"exceptions": [_view(e, tags) for e in rows]}
 
 
 @router.post("", status_code=201)
-async def add_exception(body: ExceptionBody, me: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def add_exception(body: ExceptionBody, me: User = Depends(require("posture.exceptions")), db: AsyncSession = Depends(get_session)):
     """Exactly the target its scope needs: a device that exists, a tag that exists, or a device type."""
     e = PostureException(check=body.check, scope=body.scope, reason=body.reason, expires_at=_until(body.expires_on),
                          enabled=True, created_by=me.username)
@@ -98,7 +98,7 @@ async def add_exception(body: ExceptionBody, me: User = Depends(require_cyber_or
 
 
 @router.put("/{exc_id}")
-async def change_exception(exc_id: uuid.UUID, body: ExceptionPatch, me: User = Depends(require_cyber_or_admin),
+async def change_exception(exc_id: uuid.UUID, body: ExceptionPatch, me: User = Depends(require("posture.exceptions")),
                            db: AsyncSession = Depends(get_session)):
     e = await _get(db, exc_id)
     changed = []
@@ -116,7 +116,7 @@ async def change_exception(exc_id: uuid.UUID, body: ExceptionPatch, me: User = D
 
 
 @router.delete("/{exc_id}")
-async def remove_exception(exc_id: uuid.UUID, me: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def remove_exception(exc_id: uuid.UUID, me: User = Depends(require("posture.exceptions")), db: AsyncSession = Depends(get_session)):
     e = await _get(db, exc_id)
     await _audit(me, "posture_exception.delete", e, f"Removed posture exception '{e.check}'", db)
     await db.delete(e)

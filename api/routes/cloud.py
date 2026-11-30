@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.cloud import inventory as inv
 from api.core.csv_export import csv_paged_response
 from api.core.db import get_session
@@ -27,12 +27,12 @@ def _query(provider, account, region, show, q, sort, order):
 
 
 @router.get("/summary")
-async def cloud_summary(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def cloud_summary(_: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session)):
     return await inv.summary(db)
 
 
 @router.get("")
-async def cloud_list(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session),
+async def cloud_list(_: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session),
                      provider: str | None = _PROVIDER, account: str | None = Query(None, max_length=128),
                      region: str | None = Query(None, max_length=64), show: str | None = _SHOW,
                      q: str | None = Query(None, max_length=128),
@@ -45,7 +45,7 @@ async def cloud_list(_: User = Depends(require_cyber_or_admin), db: AsyncSession
 
 
 @router.get("/export")
-async def cloud_export(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session),
+async def cloud_export(_: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session),
                        provider: str | None = _PROVIDER, account: str | None = Query(None, max_length=128),
                        region: str | None = Query(None, max_length=64), show: str | None = _SHOW,
                        q: str | None = Query(None, max_length=128),

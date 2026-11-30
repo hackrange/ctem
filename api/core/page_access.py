@@ -1,18 +1,13 @@
 """
 Page-level access control.
 
-Each page has a set of tags and a minimum role requirement.
-Access is granted when ANY of these match for the requesting user:
-  - User has admin or cyber role (gets everything except admin-only pages)
-  - User's role is in the page's allowed_roles
-  - User has at least one tag that intersects the page's tags (ABAC)
+Each page needs a permission (api/auth/permissions.py): the same one its data's API needs, so whoever may read the
+data may open its page, and a custom role ticked for a section sees that section's page. A page may also list tags:
+a user given one of them (Admin > Users > Page tags) opens it without the permission, so business stakeholders or
+IT users can get a page without a full analyst role.
 
-Admin-only pages (Admin, Integrations, API tokens, SSO, shippers, API docs) are open to the admin
-role and nothing else: not cyber, not a page tag.
-
-Tags are free-form strings assigned to users by admins (e.g. "identity", "vuln", "grc").
-They let orgs give business stakeholders or IT users targeted access without
-granting a full analyst role.
+Admin-only pages (Admin, Integrations, API tokens, SSO, shippers, API docs) need their admin permission; no tag
+opens them.
 
 Returns 404 on denied -- no enumeration oracle (consistent with BOLA policy).
 """
@@ -20,85 +15,59 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# ── Page registry ─────────────────────────────────────────────────────────────
 
 @dataclass
 class PagePolicy:
     slug: str
+    perm: str                                   # the permission that opens it
     tags: list[str] = field(default_factory=list)
-    allowed_roles: list[str] = field(default_factory=list)
-    min_role: str | None = None  # kept for future strict ordering; unused today
-    admin_only: bool = False
+    admin_only: bool = False                    # no page tag opens it
 
 
 # slug -> policy
 _PAGES: dict[str, PagePolicy] = {p.slug: p for p in [
-    PagePolicy("/",                allowed_roles=["admin","cyber","it_user","business_stakeholder","read_only"],
-                                   tags=["dashboard"]),
-    PagePolicy("/devices",         allowed_roles=["admin","cyber","it_user","read_only"],
-                                   tags=["devices","cmdb"]),
-    # Discovered Users is personal data (phones, AD groups, passwords' state): the same roles its API allows
-    PagePolicy("/users",           allowed_roles=["admin","cyber"]),
-    PagePolicy("/software",        allowed_roles=["admin","cyber","it_user","read_only","inventory"],   # their own assets
-                                   tags=["devices","cmdb"]),
-    PagePolicy("/vulns",           allowed_roles=["admin","cyber","it_user","read_only"],   # IT users: their own assets
-                                   tags=["vuln","cve"]),
-    PagePolicy("/dashboards",      allowed_roles=["admin","cyber","grc","it_user","read_only","inventory","business_stakeholder"],
-                                   tags=["dashboard"]),
-    PagePolicy("/exceptions",      allowed_roles=["admin","cyber","it_user"],
-                                   tags=["vuln"]),
-    PagePolicy("/threat",          allowed_roles=["admin","cyber"],
-                                   tags=["threat","soc"]),
-    PagePolicy("/idv",             allowed_roles=["admin","cyber","idv_approvers"]),   # identity verification: personal data
-    PagePolicy("/identity",        allowed_roles=["admin","cyber"],
-                                   tags=["identity","itdr","saas"]),
-    PagePolicy("/ai",              allowed_roles=["admin","cyber"],
-                                   tags=["identity","saas","ai"]),
-    PagePolicy("/hunt",            allowed_roles=["admin","cyber"],
-                                   tags=["threat","hunt","soc"]),
-    PagePolicy("/hunt/telemetry",  allowed_roles=["admin","cyber"],
-                                   tags=["threat","hunt","soc"]),
-    PagePolicy("/sites",           allowed_roles=["admin","cyber"]),   # matches the API: where everything is
-    PagePolicy("/attack-paths",    allowed_roles=["admin","cyber"],
-                                   tags=["threat","vuln"]),
-    PagePolicy("/grc",             allowed_roles=["admin","cyber","business_stakeholder","read_only"],
-                                   tags=["grc","risk","compliance"]),
-    PagePolicy("/cloud",           allowed_roles=["admin","cyber"]),   # matches the API: the whole estate's exposure
-    PagePolicy("/cmdb",            allowed_roles=["admin","cyber","it_user","read_only"],
-                                   tags=["cmdb","devices"]),
-    PagePolicy("/settings/integrations", allowed_roles=["admin"], admin_only=True),
-    PagePolicy("/settings/sso",    allowed_roles=["admin"], admin_only=True),
-    PagePolicy("/settings/shippers", allowed_roles=["admin"], admin_only=True),
-    PagePolicy("/settings/tokens", allowed_roles=["admin"], admin_only=True),
-    PagePolicy("/admin",           allowed_roles=["admin"], admin_only=True),   # Maintenance too
-    PagePolicy("/api/docs",        allowed_roles=["admin"], admin_only=True),
+    PagePolicy("/",                "vulns.dashboard", tags=["dashboard"]),   # the risk overview
+    PagePolicy("/devices",         "devices.view", tags=["devices", "cmdb"]),
+    # Discovered Users is personal data (phones, AD groups, passwords' state): the same permission its API needs
+    PagePolicy("/users",           "identity.view"),
+    PagePolicy("/software",        "devices.view", tags=["devices", "cmdb"]),
+    PagePolicy("/vulns",           "vulns.view", tags=["vuln", "cve"]),
+    PagePolicy("/dashboards",      "dashboards.view", tags=["dashboard"]),
+    PagePolicy("/exceptions",      "exceptions.request", tags=["vuln"]),
+    PagePolicy("/threat",          "threat.alerts", tags=["threat", "soc"]),
+    PagePolicy("/idv",             "idv.view"),                      # identity verification: personal data
+    PagePolicy("/identity",        "identity.view", tags=["identity", "itdr", "saas"]),
+    PagePolicy("/ai",              "identity.view", tags=["identity", "saas", "ai"]),
+    PagePolicy("/hunt",            "hunt.run", tags=["threat", "hunt", "soc"]),
+    PagePolicy("/hunt/telemetry",  "hunt.run", tags=["threat", "hunt", "soc"]),
+    PagePolicy("/sites",           "devices.all"),                   # where everything is: whoever sees every device
+    PagePolicy("/attack-paths",    "attack_paths.view", tags=["threat", "vuln"]),
+    PagePolicy("/grc",             "grc.view", tags=["grc", "risk", "compliance"]),
+    PagePolicy("/cloud",           "cloud.view"),                    # the whole estate's exposure
+    PagePolicy("/cmdb",            "cmdb.view", tags=["cmdb", "devices"]),
+    PagePolicy("/settings/integrations", "integrations.manage", admin_only=True),
+    PagePolicy("/settings/sso",    "admin.settings", admin_only=True),
+    PagePolicy("/settings/shippers", "shippers.manage", admin_only=True),
+    PagePolicy("/settings/tokens", "tokens.manage", admin_only=True),
+    PagePolicy("/admin",           "admin.users", admin_only=True),  # Maintenance too
+    PagePolicy("/api/docs",        "api.docs", admin_only=True),
 ]}
 
-_ALWAYS_ALLOW = {"admin", "cyber"}
 
-
-def can_access_page(slug: str, user_roles: list[str], user_tags: list[str]) -> bool:
+def can_access_page(slug: str, user) -> bool:
     """
     Returns True if the user may view this page.
     Caller should 404 on False -- never 403 (no info leakage).
     """
+    from api.auth.role_grants import can
     policy = _PAGES.get(slug)
-    if policy is not None and policy.admin_only:
-        return "admin" in user_roles
-
-    if any(r in _ALWAYS_ALLOW for r in user_roles):
-        return True
-
     if policy is None:
         return True  # unknown pages are open (404 from template loader anyway)
-
-    if any(r in policy.allowed_roles for r in user_roles):
+    if can(user, policy.perm):
         return True
-
-    if any(t in policy.tags for t in (user_tags or [])):
-        return True
-
-    return False
+    if policy.admin_only:
+        return False
+    return any(t in policy.tags for t in (getattr(user, "allowed_page_tags", None) or []))
 
 
 def page_tags_for(slug: str) -> list[str]:
@@ -109,7 +78,5 @@ def page_tags_for(slug: str) -> list[str]:
 
 def all_pages() -> list[dict]:
     """Serializable list of all pages with their policies -- for the admin UI."""
-    return [
-        {"slug": p.slug, "tags": p.tags, "allowed_roles": p.allowed_roles}
-        for p in _PAGES.values()
-    ]
+    from api.auth.permissions import PERMS
+    return [{"slug": p.slug, "tags": p.tags, "perm": p.perm, "perm_label": PERMS[p.perm].label} for p in _PAGES.values()]

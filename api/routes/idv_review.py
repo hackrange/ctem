@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.integrations.persona_checks import APPROVE_REASONS, DECLINE_REASONS, EXPIRE_REASONS, REVOKE_REASONS
 from api.models.idv import IdvRequest
@@ -26,7 +26,7 @@ from api.routes.idv import view
 
 log = logging.getLogger("open-ctem.idv")
 router = APIRouter(prefix="/api/v1/idv", tags=["idv"])
-_approver = require_permission("idv", "approve")
+_approver = require("idv.approve")
 
 
 async def approver(me: User = Depends(_approver), db: AsyncSession = Depends(get_session)) -> User:

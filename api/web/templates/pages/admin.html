@@ -49,16 +49,17 @@
   </div>
 </div>
 
-<!-- Roles tab -->
+<!-- Roles tab (api/web/static/js/admin_roles.js) -->
 <div id="pane-roles" style="display:none">
-  <div style="display:flex;justify-content:flex-end;margin-bottom:12px">
-    <button class="btn btn--primary btn--sm" onclick="openCreateRoleModal()">+ Create Role</button>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
+    <p class="text-sm text-muted" style="margin:0">Built-in roles are fixed. Build a custom role from exactly the permissions it needs, or copy a built-in one and change it.</p>
+    <button type="button" class="btn btn--primary btn--sm" data-role-new>+ Create Role</button>
   </div>
   <div class="panel" style="padding:0">
     <table class="data-table">
-      <thead><tr><th>Role</th><th>Display Name</th><th>Type</th></tr></thead>
+      <thead><tr><th>Role</th><th>Type</th><th>Permissions</th><th>Members</th><th></th></tr></thead>
       <tbody id="roles-tbody">
-        <tr><td colspan="3" class="text-muted text-sm" style="text-align:center;padding:20px">Loading...</td></tr>
+        <tr><td colspan="5" class="text-muted text-sm" style="text-align:center;padding:20px">Loading...</td></tr>
       </tbody>
     </table>
   </div>
@@ -206,35 +207,6 @@
     <div class="modal-footer">
       <button class="btn btn--ghost btn--sm" onclick="closeAddUserModal()">Cancel</button>
       <button class="btn btn--primary btn--sm" onclick="createUser()">Create</button>
-    </div>
-  </div>
-</div>
-
-<!-- ── Create Role Modal ──────────────────────────────────────────────────── -->
-<div id="create-role-modal" class="modal-overlay" style="display:none">
-  <div class="modal-box" style="max-width:400px">
-    <div class="modal-header">
-      <h2 class="modal-title">Create Role</h2>
-      <button class="modal-close" onclick="closeCreateRoleModal()" aria-label="Close">&times;</button>
-    </div>
-    <div class="modal-body">
-      <div class="form-row">
-        <label class="field-label">Role Name <span style="color:var(--severity-critical)">*</span></label>
-        <input id="role-name" type="text" class="form-input" placeholder="e.g. soc_analyst" autocomplete="off">
-        <p class="text-muted text-sm" style="margin-top:4px">Lowercase letters, numbers, underscores only.</p>
-      </div>
-      <div class="form-row">
-        <label class="field-label">Display Name <span style="color:var(--severity-critical)">*</span></label>
-        <input id="role-display" type="text" class="form-input" placeholder="e.g. SOC Analyst">
-      </div>
-      <div class="form-row">
-        <label class="field-label">Description <span class="text-muted">(optional)</span></label>
-        <input id="role-desc" type="text" class="form-input">
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn--ghost btn--sm" onclick="closeCreateRoleModal()">Cancel</button>
-      <button class="btn btn--primary btn--sm" onclick="createRole()">Create</button>
     </div>
   </div>
 </div>

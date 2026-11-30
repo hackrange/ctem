@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import step_up
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.core.security import _client_ip
 from api.maintenance import agent_link
@@ -33,7 +33,7 @@ async def audit(db: AsyncSession, admin: User, request: Request, action: str, de
     await db.commit()
 
 
-def admin_browser(request: Request, admin: User = Depends(require_admin)) -> User:
+def admin_browser(request: Request, admin: User = Depends(require("admin.maintenance"))) -> User:
     step_up.browser_only(request)
     return admin
 
@@ -165,7 +165,7 @@ async def job_status(jid: str, admin: User = Depends(admin_browser)):
 
 
 @router.get("/database")
-async def database(admin: User = Depends(require_admin)):
+async def database(admin: User = Depends(require("admin.maintenance"))):
     """Table sizes, dead rows, last vacuum and analyze, and the last upkeep run (api/core/db_maintenance.py)."""
     from api.core.db_maintenance import status
     return await status()

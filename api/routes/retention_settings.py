@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core import retention
 from api.core.db import get_session
 from api.models.user import User
@@ -24,7 +24,7 @@ class RetentionBody(BaseModel):
 
 
 @router.get("")
-async def get_retention(admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def get_retention(admin: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import exists, func, select
@@ -51,7 +51,7 @@ async def get_retention(admin: User = Depends(require_admin), db: AsyncSession =
 
 
 @router.put("")
-async def set_retention(body: RetentionBody, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def set_retention(body: RetentionBody, admin: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     from api.routes.admin import _audit
     before = await retention.load(db)
     try:

@@ -101,20 +101,6 @@ async function loadAdminTokens() {
   } catch (_) {}
 }
 
-async function loadRoles() {
-  try {
-    const data = await fetchJson(`${API}/admin/roles`);
-    document.getElementById('roles-tbody').dataset.loaded = '1';
-    document.getElementById('roles-tbody').innerHTML = (data.roles || []).map(r => `
-      <tr>
-        <td style="font-weight:500"><button type="button" class="dt-link" style="background:none;border:0;padding:0;cursor:pointer" data-role-members="${esc(r.name)}" title="See who holds this role"><code>${esc(r.name)}</code></button></td>
-        <td>${esc(r.display_name)}</td>
-        <td>${r.is_builtin ? '<span class="chip chip--info">Built-in</span>' : '<span class="chip">Custom</span>'}</td>
-      </tr>
-    `).join('');
-  } catch (_) {}
-}
-
 let _auditEntries = [];
 async function loadAudit(append=false) {
   try {
@@ -435,34 +421,6 @@ async function revokeTokenAdmin(id) {
   if (!confirm('Revoke this token?')) return;
   await fetchJson(`${API}/tokens/${id}`, { method: 'DELETE' });
   loadAdminTokens();
-}
-
-function openCreateRoleModal() {
-  document.getElementById('role-name').value = '';
-  document.getElementById('role-display').value = '';
-  document.getElementById('role-desc').value = '';
-  document.getElementById('create-role-modal').style.display = 'flex';
-}
-function closeCreateRoleModal() { document.getElementById('create-role-modal').style.display = 'none'; }
-
-async function createRole() {
-  const name = document.getElementById('role-name').value.trim();
-  const displayName = document.getElementById('role-display').value.trim();
-  const description = document.getElementById('role-desc').value.trim();
-  if (!name || !displayName) { toast('Role name and display name are required', 'error'); return; }
-  if (!/^[a-z0-9_]+$/.test(name)) { toast('Role name: lowercase letters, numbers and underscores only', 'error'); return; }
-  try {
-    await fetchJson(`${API}/admin/roles`, {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ name, display_name: displayName, description: description || null }),
-    });
-    closeCreateRoleModal();
-    _availableRoles = [];
-    document.getElementById('roles-tbody').dataset.loaded = '';
-    loadRoles();
-    loadUsers();
-    toast(`Role "${displayName}" created`, 'success');
-  } catch (e) { toast(e.message, 'error'); }
 }
 
 document.addEventListener('DOMContentLoaded', loadUsers);

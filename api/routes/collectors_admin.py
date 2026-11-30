@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.collector import ingest, service
 from api.collector.installer import public_url, render_installer
 from api.collector.schemas import SecretsUpload
@@ -83,13 +83,13 @@ def _script(script: str, filename: str) -> Response:
 
 
 @router.get("")
-async def list_profiles(_: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def list_profiles(_: User = Depends(require("shippers.manage")), db: AsyncSession = Depends(get_session)):
     profs = (await db.execute(select(CollectorProfile).order_by(CollectorProfile.name))).scalars().all()
     return {"shippers": [await _view(db, p) for p in profs]}
 
 
 @router.post("", status_code=201)
-async def create_profile(body: ProfileCreate, user: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def create_profile(body: ProfileCreate, user: User = Depends(require("shippers.manage")), db: AsyncSession = Depends(get_session)):
     if (await db.execute(select(CollectorProfile).where(CollectorProfile.name == body.name))).scalars().first():
         raise HTTPException(409, detail="A shipper with that name exists")
     prof = CollectorProfile(name=body.name, schedule_minutes=service.check_schedule(body.schedule_minutes),
@@ -104,12 +104,12 @@ async def create_profile(body: ProfileCreate, user: User = Depends(require_admin
 
 
 @router.get("/{profile_id}")
-async def get_profile(profile_id: str, _: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def get_profile(profile_id: str, _: User = Depends(require("shippers.manage")), db: AsyncSession = Depends(get_session)):
     return await _view(db, await _profile(db, profile_id))
 
 
 @router.put("/{profile_id}")
-async def update_profile(profile_id: str, body: ProfileUpdate, user: User = Depends(require_admin),
+async def update_profile(profile_id: str, body: ProfileUpdate, user: User = Depends(require("shippers.manage")),
                          db: AsyncSession = Depends(get_session)):
     prof = await _profile(db, profile_id)
     if body.schedule_minutes is not None:
@@ -128,7 +128,7 @@ async def update_profile(profile_id: str, body: ProfileUpdate, user: User = Depe
 
 
 @router.put("/{profile_id}/secrets")
-async def set_secrets(profile_id: str, body: SecretsUpload, user: User = Depends(require_admin),
+async def set_secrets(profile_id: str, body: SecretsUpload, user: User = Depends(require("shippers.manage")),
                       db: AsyncSession = Depends(get_session)):
     """Envelopes sealed in the admin's browser. We check the shape and the key id, never the contents."""
     prof = await _profile(db, profile_id)
@@ -140,7 +140,7 @@ async def set_secrets(profile_id: str, body: SecretsUpload, user: User = Depends
 
 @router.post("/{profile_id}/installer")
 async def profile_installer(profile_id: str, body: InstallerRequest, request: Request,
-                            user: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+                            user: User = Depends(require("shippers.manage")), db: AsyncSession = Depends(get_session)):
     prof = await _profile(db, profile_id)
     url = public_url(request) or ""  # unknown means the box gets asked for it
     # One live code per profile; older downloads stop working
@@ -156,13 +156,13 @@ async def profile_installer(profile_id: str, body: InstallerRequest, request: Re
 
 
 @router.post("/installer")
-async def generic_installer(request: Request, _: User = Depends(require_admin)):
+async def generic_installer(request: Request, _: User = Depends(require("shippers.manage"))):
     """No code inside: the box signs in with an admin account and describes itself."""
     return _script(render_installer(public_url(request) or "", "", ""), "open-ctem-shipper.sh")
 
 
 @router.post("/{profile_id}/revoke")
-async def revoke_shipper(profile_id: str, user: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def revoke_shipper(profile_id: str, user: User = Depends(require("shippers.manage")), db: AsyncSession = Depends(get_session)):
     """Box lost or rebuilt: kill its token, keep the profile so a fresh install can pick it up."""
     prof = await _profile(db, profile_id)
     for t in (await db.execute(select(CollectorToken).where(
@@ -176,7 +176,7 @@ async def revoke_shipper(profile_id: str, user: User = Depends(require_admin), d
 
 
 @router.delete("/{profile_id}")
-async def delete_profile(profile_id: str, user: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def delete_profile(profile_id: str, user: User = Depends(require("shippers.manage")), db: AsyncSession = Depends(get_session)):
     prof = await _profile(db, profile_id)
     for model in (CollectorToken, CollectorSecret, CollectorEnrollment):
         await db.execute(delete(model).where(model.profile_id == prof.id))

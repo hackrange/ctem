@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.settings import AppSetting, AuditLog
 from api.models.user import User
@@ -71,7 +71,7 @@ def _view(cfg: dict) -> dict:
 
 
 @router.get("")
-async def get_model(_: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def get_model(_: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     risk_model.forget()
     return _view(await risk_model.load(db))
 
@@ -87,7 +87,7 @@ async def _changed(db: AsyncSession, admin: User, detail: str) -> dict:
 
 
 @router.put("")
-async def put_model(body: Settings, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def put_model(body: Settings, admin: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     from fastapi import HTTPException
     cfg = risk_model.merged(body.model_dump())
     if sum(body.weights.model_dump().values()) <= 0 or sum(body.impact.model_dump().values()) <= 0:
@@ -104,6 +104,6 @@ async def put_model(body: Settings, admin: User = Depends(require_admin), db: As
 
 
 @router.post("/reset")
-async def reset_model(admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def reset_model(admin: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     await db.execute(delete(AppSetting).where(AppSetting.key == risk_model.KEY))
     return await _changed(db, admin, "reset to defaults")

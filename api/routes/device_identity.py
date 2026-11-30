@@ -10,9 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/devices", tags=["devices"])
 _KEEP = ("platform", "os_version", "manufacturer", "model", "serial", "disk_encryption", "secure_hardware", "managed",
@@ -29,9 +30,9 @@ def _person(u: User, why: str) -> dict:
 
 
 @router.get("/{device_id}/identity")
-async def device_identity(device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def device_identity(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                           db: AsyncSession = Depends(get_session)):
-    if not {"admin", "cyber"} & set(u.role_names):
+    if not can(u, "devices.people"):
         raise HTTPException(404)
     from api.core.encryption import search_hash
     from api.routes import device_query as dq

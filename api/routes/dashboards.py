@@ -22,6 +22,7 @@ from api.dashboards.data_scope import _ask, _scope_change, _until, can_widen, sh
 from api.models.dashboard import Dashboard, Favorite, Visibility
 from api.models.settings import AuditLog
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/dashboards", tags=["dashboards"])
 fav_router = APIRouter(prefix="/api/v1/favorites", tags=["favorites"])
@@ -34,13 +35,13 @@ Desc = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000, 
 
 
 def _member(u: User = Depends(get_current_user)) -> User:
-    if not set(ROLES).intersection(u.role_names):   # e.g. no_access: brand-new SSO people
+    if not can(u, "dashboards.view"):   # e.g. no_access: brand-new SSO people
         raise HTTPException(404)
     return u
 
 
 def _admin(u: User) -> bool:
-    return "admin" in u.role_names
+    return can(u, "dashboards.manage")
 
 
 def shared_with(d: Dashboard, u: User) -> bool:

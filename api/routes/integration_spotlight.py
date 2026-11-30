@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.core.cs_spotlight import owner
 from api.core.db import get_session
 from api.models.settings import AuditLog
@@ -25,7 +25,7 @@ class SpotlightBody(BaseModel):
 
 
 @router.put("/{integration_id}/spotlight")
-async def set_spotlight(integration_id: uuid.UUID, body: SpotlightBody, u: User = Depends(require_admin),
+async def set_spotlight(integration_id: uuid.UUID, body: SpotlightBody, u: User = Depends(require("integrations.manage")),
                         db: AsyncSession = Depends(get_session)):
     from api.collector import service
     prof = await owner(db, str(integration_id))

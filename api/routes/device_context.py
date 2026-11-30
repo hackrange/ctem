@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.grc.checks import DIRECTORY, SCANNERS
 from api.models.device import Device, DeviceTag
@@ -47,7 +47,7 @@ def _place(d: Device) -> str | None:
 
 
 @router.get("/{device_id}/context")
-async def device_context(device_id: uuid.UUID, u: User = Depends(require_permission("devices", "read")),
+async def device_context(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                          db: AsyncSession = Depends(get_session)):
     from api.auth.device_scope import device_scope
     from api.core.location import subnet_of

@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
 
@@ -56,7 +56,7 @@ def _owner_of(task_id: str) -> str | None:
 
 
 @router.get("/status")
-async def hunt_status(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def hunt_status(_: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
     """Which sources the hunt can use right now, for the page header."""
     from api.hunt.ai import get_ai
     from api.hunt.engine import ALERT_VENDORS, _LABELS, _enabled
@@ -73,7 +73,7 @@ async def hunt_status(_: User = Depends(require_cyber_or_admin), db: AsyncSessio
 
 
 @router.post("/query")
-async def hunt_query(body: HuntQueryRequest, current_user: User = Depends(require_cyber_or_admin)):
+async def hunt_query(body: HuntQueryRequest, current_user: User = Depends(require("hunt.run"))):
     """Ask a plain question; poll /result for the story."""
     from api.core.tasks import hunt_investigate
     task = hunt_investigate.delay(body.query.strip(), body.time_range)
@@ -82,7 +82,7 @@ async def hunt_query(body: HuntQueryRequest, current_user: User = Depends(requir
 
 
 @router.post("/search")
-async def hunt_search(body: HuntSearchRequest, current_user: User = Depends(require_cyber_or_admin)):
+async def hunt_search(body: HuntSearchRequest, current_user: User = Depends(require("hunt.run"))):
     """Run one catalog or hand-edited SPL search, read-only."""
     from api.core.tasks import hunt_run_search
     from api.hunt.spl_guard import vet_spl
@@ -104,7 +104,7 @@ class HuntProfileRequest(BaseModel):
 
 
 @router.post("/profile")
-async def hunt_profile(body: HuntProfileRequest, current_user: User = Depends(require_cyber_or_admin)):
+async def hunt_profile(body: HuntProfileRequest, current_user: User = Depends(require("hunt.run"))):
     """Everything known about one user, computer, or IP."""
     from api.core.tasks import hunt_profile as task_fn
     from api.hunt.profile import check
@@ -119,7 +119,7 @@ async def hunt_profile(body: HuntProfileRequest, current_user: User = Depends(re
 
 
 @router.get("/result/{task_id}")
-async def hunt_result(task_id: str, current_user: User = Depends(require_cyber_or_admin)):
+async def hunt_result(task_id: str, current_user: User = Depends(require("hunt.run"))):
     if _owner_of(task_id) != str(current_user.id):
         raise HTTPException(404)
     from api.core.tasks import celery_app
@@ -140,7 +140,7 @@ class HuntTicketRequest(BaseModel):
 
 
 @router.post("/ticket")
-async def hunt_ticket(body: HuntTicketRequest, current_user: User = Depends(require_cyber_or_admin),
+async def hunt_ticket(body: HuntTicketRequest, current_user: User = Depends(require("hunt.run")),
                       db: AsyncSession = Depends(get_session)):
     """Open a ServiceNow ticket for one issue, by API or by email to the inbound address."""
     from api.hunt.handoff import create_ticket, load_issue
@@ -152,7 +152,7 @@ async def hunt_ticket(body: HuntTicketRequest, current_user: User = Depends(requ
 
 @router.get("/report/{source}/{index}", response_class=HTMLResponse, include_in_schema=False)
 async def hunt_report(source: str, index: int, request: Request,
-                      current_user: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+                      current_user: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
     """A printable incident report for one issue."""
     from datetime import datetime, timezone
     from api.hunt.handoff import load_issue
@@ -186,7 +186,7 @@ def _report_meta(source: str, index: int, user: User, brand: dict, issue: dict) 
 
 
 @router.get("/graph/{source}/{index}")
-async def hunt_graph(source: str, index: int, current_user: User = Depends(require_cyber_or_admin),
+async def hunt_graph(source: str, index: int, current_user: User = Depends(require("hunt.run")),
                      db: AsyncSession = Depends(get_session)):
     """One finding as an attack map with its steps (api/hunt/graph.py)."""
     from api.hunt.graph import build
@@ -198,7 +198,7 @@ async def hunt_graph(source: str, index: int, current_user: User = Depends(requi
 
 
 @router.get("/report/{source}/{index}/pdf", include_in_schema=False)
-async def hunt_report_pdf(source: str, index: int, current_user: User = Depends(require_cyber_or_admin),
+async def hunt_report_pdf(source: str, index: int, current_user: User = Depends(require("hunt.run")),
                           db: AsyncSession = Depends(get_session)):
     """The incident report as a PDF: logo, story line, attack map, evidence cards (api/hunt/report_pdf.py)."""
     import asyncio
@@ -219,7 +219,7 @@ async def hunt_report_pdf(source: str, index: int, current_user: User = Depends(
 
 
 @router.get("/watch")
-async def hunt_watch(me: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session),
+async def hunt_watch(me: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session),
                      show_hidden: bool = False):
     """What the hourly background hunt found, already filtered down to what matters, less what you hid."""
     from api.core import hidden
@@ -236,7 +236,7 @@ async def hunt_watch(me: User = Depends(require_cyber_or_admin), db: AsyncSessio
 
 
 @router.get("/splunk/catalog")
-async def get_spl_catalog(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def get_spl_catalog(_: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
     """Ready-made searches plus the ones the AI worked out and saved."""
     from api.hunt.memory import learned_searches
     from api.models.settings import AppSetting

@@ -11,7 +11,7 @@ from sqlalchemy import false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.accounts import directory_person
 from api.core.db import get_session
 from api.core.user_devices import NO_DEVICES, device_counts
@@ -85,7 +85,7 @@ def _sql_card(card: str):
 
 
 @router.get("/users/summary")
-async def directory_summary(_: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def directory_summary(_: User = Depends(require("identity.view")), db: AsyncSession = Depends(get_session)):
     """The cards' counts over every discovered person, not one page of them."""
     count = lambda *w: db.execute(select(func.count(User.id)).where(directory_person(), *w))  # noqa: E731
     enc = await _encrypted_cards(db)
@@ -97,7 +97,7 @@ async def directory_summary(_: User = Depends(require_cyber_or_admin), db: Async
 
 @router.get("/users")
 async def list_directory_users(
-    _: User = Depends(require_cyber_or_admin),
+    _: User = Depends(require("identity.view")),
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, max_length=256, description="Username or UPN search"),
     limit: int = Query(50, ge=1, le=200),
@@ -146,7 +146,7 @@ async def list_directory_users(
 
 
 @router.get("/users/{user_id}")
-async def directory_user(user_id: uuid.UUID, _: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def directory_user(user_id: uuid.UUID, _: User = Depends(require("identity.view")), db: AsyncSession = Depends(get_session)):
     """One discovered person in full: profile, where they work, AD account and password, groups, machines, risk."""
     from api.core.manager import manager_of
     from api.models.device import Device, DeviceAssignment

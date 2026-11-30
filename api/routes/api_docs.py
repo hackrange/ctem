@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from api.auth.rbac import require_admin
+from api.auth.rbac import require
 from api.models.user import User
 
 router = APIRouter(include_in_schema=False)
@@ -28,12 +28,12 @@ window.ui = SwaggerUIBundle({{ url: "/api/openapi.json", dom_id: "#swagger-ui", 
 
 
 @router.get("/api/openapi.json")
-async def openapi_json(request: Request, _: User = Depends(require_admin)):
+async def openapi_json(request: Request, _: User = Depends(require("api.docs"))):
     return JSONResponse(request.app.openapi())
 
 
 @router.get("/api/docs")
-async def api_docs(_: User = Depends(require_admin)):
+async def api_docs(_: User = Depends(require("api.docs"))):
     # Only this page may load from the CDN, and only the pinned Swagger UI files (also checked by their SRI hashes)
     from api.core.security import csp_with
     return HTMLResponse(_PAGE, headers={"Content-Security-Policy": csp_with(f"{_SWAGGER}/", f"{_SWAGGER}/")})

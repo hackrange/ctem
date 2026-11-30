@@ -14,12 +14,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_admin, require_permission
+from api.auth.rbac import require
 from api.core import control_cadence as cad
 from api.core.db import get_session
 from api.models.grc import GrcControl, GrcControlTest
 from api.models.settings import AuditLog
 from api.models.user import User
+from api.auth.role_grants import can
 
 router = APIRouter(prefix="/api/v1/grc", tags=["grc"])
 Long = Field(min_length=1, max_length=5000)
@@ -114,25 +115,23 @@ async def testing_view(db, c: GrcControl, rules: dict, last: GrcControlTest | No
 
 
 @router.get("/controls/{control_id}/tests")
-async def control_tests(control_id: uuid.UUID, u: User = Depends(require_permission("grc", "read")),
+async def control_tests(control_id: uuid.UUID, u: User = Depends(require("grc.view")),
                         db: AsyncSession = Depends(get_session)):
-    from api.auth.rbac import _load_user_permissions
     c = await _control(db, control_id)
     tests = (await db.execute(select(GrcControlTest).where(GrcControlTest.control_id == str(c.id))
                               .order_by(GrcControlTest.tested_at.desc()).limit(200))).scalars().all()
     rules = await cad.load(db)
-    perms = await _load_user_permissions(u, db)
     return {"control": {"id": str(c.id), "control_ref": c.control_ref, "title": c.title, "risk_level": c.risk_level,
                         "frequency": c.frequency, "effectiveness": c.effectiveness, "control_type": c.control_type,
                         "frameworks": c.frameworks or [], "from_fairtprm": c.source == "fairtprm"},
             "testing": await testing_view(db, c, rules, tests[0] if tests else None),
             "tests": [_row(t) for t in tests],
-            "can_test": "admin" in u.role_names or any(p.startswith("grc:write:") for p in perms),
-            "can_edit_rules": "admin" in u.role_names, "you": acting(u)}
+            "can_test": can(u, "grc.edit"),
+            "can_edit_rules": can(u, "grc.settings"), "you": acting(u)}
 
 
 @router.post("/controls/{control_id}/tests")
-async def record_test(control_id: uuid.UUID, body: TestBody, u: User = Depends(require_permission("grc", "write")),
+async def record_test(control_id: uuid.UUID, body: TestBody, u: User = Depends(require("grc.edit")),
                       db: AsyncSession = Depends(get_session)):
     from api.integrations.fairtprm_tests import send
     c = await _control(db, control_id)
@@ -160,7 +159,7 @@ async def record_test(control_id: uuid.UUID, body: TestBody, u: User = Depends(r
 
 
 @router.post("/control-tests/{test_id}/send")
-async def resend(test_id: uuid.UUID, u: User = Depends(require_permission("grc", "write")),
+async def resend(test_id: uuid.UUID, u: User = Depends(require("grc.edit")),
                  db: AsyncSession = Depends(get_session)):
     """Send a test to FairTPRM again (it was down, or its token was read-only). FairTPRM keeps one record per test."""
     from api.integrations.fairtprm_tests import send
@@ -174,16 +173,16 @@ async def resend(test_id: uuid.UUID, u: User = Depends(require_permission("grc",
 
 
 @router.get("/test-cadence")
-async def get_cadence(u: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def get_cadence(u: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     controls = (await db.execute(select(GrcControl).where(GrcControl.is_active == True)  # noqa: E712
                                  .order_by(GrcControl.control_ref))).scalars().all()
-    return {"rules": await cad.load(db), "defaults": cad.DEFAULTS, "limits": list(cad.LIMITS), "can_edit": "admin" in u.role_names,
+    return {"rules": await cad.load(db), "defaults": cad.DEFAULTS, "limits": list(cad.LIMITS), "can_edit": can(u, "grc.settings"),
             "controls": [{"id": str(c.id), "control_ref": c.control_ref, "title": c.title[:120], "risk_level": c.risk_level,
                           "frequency": c.frequency} for c in controls]}
 
 
 @router.put("/test-cadence")
-async def set_cadence(body: CadenceBody, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def set_cadence(body: CadenceBody, admin: User = Depends(require("grc.settings")), db: AsyncSession = Depends(get_session)):
     ids = {str(i) for (i,) in (await db.execute(select(GrcControl.id))).all()}
     unknown = [k for k in body.controls if k not in ids]
     if unknown:
@@ -211,21 +210,21 @@ class ScheduleBody(BaseModel):
 
 
 @router.get("/check-schedule")
-async def get_schedule(u: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def get_schedule(u: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     """How often the CTEM control checks run, with each check's interval and when it last ran."""
     from api.core import check_schedule as cs
     from api.routes.grc_data import latest_results
     from api.rules.custom import all_checks
     rules, latest = await cs.load(db), await latest_results(db)
     checks = await all_checks(db)
-    return {"rules": rules, "choices": list(cs.CHOICES), "can_edit": "admin" in u.role_names,
+    return {"rules": rules, "choices": list(cs.CHOICES), "can_edit": can(u, "grc.settings"),
             "checks": [{"check_type": t, "name": c.name, "hours": cs.hours_for(rules, t),
                         "last_run": latest[t].measured_at.isoformat() if t in latest else None}
                        for t, c in sorted(checks.items(), key=lambda kv: kv[1].name)]}
 
 
 @router.put("/check-schedule")
-async def set_schedule(body: ScheduleBody, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
+async def set_schedule(body: ScheduleBody, admin: User = Depends(require("grc.settings")), db: AsyncSession = Depends(get_session)):
     from api.core import check_schedule as cs
     from api.rules.custom import all_checks
     known = set(await all_checks(db))

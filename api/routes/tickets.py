@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from api.auth.rbac import can_access_device, require_permission
+from api.auth.rbac import can_access_device, require
 from api.core.db import get_session
 from api.models.user import User
 from api.models.vuln import Finding, TicketRef, Vulnerability
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api/v1/vulns/findings", tags=["tickets"])
 async def create_ticket(
     finding_id: uuid.UUID,
     body: CreateTicketRequest,
-    current_user: User = Depends(require_permission("findings", "write")),
+    current_user: User = Depends(require("vulns.update")),
     db: AsyncSession = Depends(get_session),
 ):
     finding = await _get_authorized_finding(finding_id, current_user, db)
@@ -58,7 +58,7 @@ async def create_ticket(
 @router.get("/{finding_id}/tickets")
 async def list_tickets(
     finding_id: uuid.UUID,
-    current_user: User = Depends(require_permission("vulns", "read")),
+    current_user: User = Depends(require("vulns.view")),
     db: AsyncSession = Depends(get_session),
 ):
     finding = await _get_authorized_finding(finding_id, current_user, db)

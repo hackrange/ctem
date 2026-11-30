@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_cyber_or_admin
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.user import User
 
@@ -25,7 +25,7 @@ class UpdateBody(BaseModel):
 
 
 @router.post("/alerts/update")
-async def update_alerts(body: UpdateBody, request: Request, me: User = Depends(require_cyber_or_admin),
+async def update_alerts(body: UpdateBody, request: Request, me: User = Depends(require("threat.alerts")),
                         db: AsyncSession = Depends(get_session)):
     """Change alerts in CrowdStrike. Direct integrations answer at once; a shipper sends it on its next check-in."""
     from api.core import cs_alert_actions as act
@@ -68,7 +68,7 @@ class ExplainBody(BaseModel):
 
 
 @router.post("/alerts/explain")
-async def explain_alert(body: ExplainBody, _: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session)):
+async def explain_alert(body: ExplainBody, _: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     """A light AI read of the alert and its story (api/core/threat_explain.py): names and MITRE data only."""
     from api.core import threat_explain
     from api.routes.threat import story_of
@@ -79,7 +79,7 @@ async def explain_alert(body: ExplainBody, _: User = Depends(require_cyber_or_ad
 
 
 @router.get("/alerts/pdf", include_in_schema=False)
-async def alert_pdf(me: User = Depends(require_cyber_or_admin), db: AsyncSession = Depends(get_session),
+async def alert_pdf(me: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session),
                     id: str = Query(..., min_length=14, max_length=300, pattern=r"^threat_alert_[^#\s]+(#\d{1,4})?$")):
     """The alert as a printable PDF (api/core/alert_pdf.py): everything on its page, inside the margins."""
     import asyncio

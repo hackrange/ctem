@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.grc import evidence
 from api.grc.checks import Check, evaluate
@@ -39,19 +39,19 @@ def _thresholds(request: Request) -> dict:
 
 
 @router.get("/checks")
-async def list_checks(_: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def list_checks(_: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     from api.rules.custom import all_checks
     return {"checks": [c.catalog() for c in (await all_checks(db)).values()]}
 
 
 @router.get("/evidence-key")
-async def evidence_key(_: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+async def evidence_key(_: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     """Public half of the key that signs evidence reports; FairTPRM pins the kid."""
     return evidence.public_info(await evidence.signing_key(db))
 
 
 @router.get("/checks/{check_type}")
-async def run_check(check_type: str, request: Request, _: User = Depends(require_permission("grc", "read")),
+async def run_check(check_type: str, request: Request, _: User = Depends(require("grc.view")),
                     db: AsyncSession = Depends(get_session)):
     check = await _check(db, check_type)
     try:
@@ -62,7 +62,7 @@ async def run_check(check_type: str, request: Request, _: User = Depends(require
 
 @router.get("/checks/{check_type}/report")
 async def check_report(check_type: str, request: Request, format: str = "csv", max_rows: int = _REPORT_MAX,
-                       user: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+                       user: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     """The detail behind a check, signed. Can list hostnames and account names, so every download is audited."""
     from api.core.config import get_settings
     from api.models.settings import AuditLog
@@ -91,7 +91,7 @@ async def check_report(check_type: str, request: Request, format: str = "csv", m
 
 
 @router.get("/checks/{check_type}/history")
-async def check_history(check_type: str, request: Request, _: User = Depends(require_permission("grc", "read")),
+async def check_history(check_type: str, request: Request, _: User = Depends(require("grc.view")),
                         db: AsyncSession = Depends(get_session)):
     check = await _check(db, check_type)
     q = request.query_params
@@ -150,7 +150,7 @@ async def check_items(check_type: str, q: str | None = Query(None, max_length=20
                       asset: str | None = Query(None, pattern="^[a-z]{2,20}$", description="Only rows on this kind of asset"),
                       sort: str | None = Query(None, max_length=40), order: str = Query("asc", pattern="^(asc|desc)$"),
                       limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=_REPORT_MAX),
-                      user: User = Depends(require_permission("grc", "read")), db: AsyncSession = Depends(get_session)):
+                      user: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
     """What a check found to fix (for EDR: the devices without healthy EDR), paged for the GRC page.
     Same data and permission as the report download; the first page of each view is audited."""
     from api.models.settings import AuditLog

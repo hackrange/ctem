@@ -20,6 +20,7 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, selectinload
 
 from api.models.user import User
+from api.auth.role_grants import can
 
 log = logging.getLogger("open-ctem.auth.impersonation")
 KEY = "acting_as"
@@ -68,7 +69,7 @@ async def resolve(request: Request, admin: User, db) -> User:
         return admin
     target = (await db.execute(select(User).where(User.id == str(v.get("uid"))).options(selectinload(User.roles)))).scalar_one_or_none()
     why = None
-    if "admin" not in admin.role_names:
+    if not can(admin, "admin.impersonate"):
         why = "the admin role was removed"
     elif not isinstance(v.get("until"), int) or v["until"] <= time.time():
         why = "the 30 minutes ran out"

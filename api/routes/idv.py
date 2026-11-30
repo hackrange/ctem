@@ -17,20 +17,17 @@ from api.auth.middleware import get_current_user
 from api.core.db import get_session
 from api.models.idv import IdvRequest
 from api.models.user import User
+from api.auth.role_grants import can
 
 log = logging.getLogger("open-ctem.idv")
 router = APIRouter(prefix="/api/v1/idv", tags=["idv"])
-VIEWERS = {"admin", "cyber", "idv_approvers"}
 RECENT_DAYS = 5   # the list's default window and the sidebar bubble's
 
 
 async def require_idv_viewer(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_session)) -> User:
-    """The IDV page holds personal data: cyber, admin, and whoever may decide (idv:approve, so a copy of the IDV
-    Approvers role sees what it decides)."""
-    from api.auth.rbac import _load_user_permissions
-    if VIEWERS.intersection(user.role_names):
-        return user
-    if any(p.startswith("idv:approve:") for p in await _load_user_permissions(user, db)):
+    """The IDV page holds personal data: whoever may view verifications, and whoever may decide them (so a role
+    holding idv.approve sees what it decides)."""
+    if can(user, "idv.view") or can(user, "idv.approve"):
         return user
     raise HTTPException(403, detail="Cyber, Admin or IDV Approver access required")
 
@@ -122,7 +119,6 @@ async def list_requests(tab: str = Query("pending", pattern="^(pending|approved|
 async def one_request(request_id: uuid.UUID, me: User = Depends(require_idv_viewer), db: AsyncSession = Depends(get_session)):
     """One request in full, for the review dialog: what the person presented, which checks failed, what each means
     and what to validate, how often the person verified before, and what this viewer may do."""
-    from api.auth.rbac import _load_user_permissions
     from api.integrations.persona_checks import APPROVE_REASONS, DECLINE_REASONS, EXPIRE_REASONS, REVOKE_REASONS, explain
     r = (await db.execute(select(IdvRequest).where(IdvRequest.id == str(request_id)))).scalar_one_or_none()
     if r is None:
@@ -143,7 +139,7 @@ async def one_request(request_id: uuid.UUID, me: User = Depends(require_idv_view
             if gov_id_passed(facts):
                 history["id_passed_before"] = True
         history["last_verified_at"] = _iso(history["last_verified_at"])
-    approver = any(p.startswith("idv:approve:") for p in await _load_user_permissions(me, db))
+    approver = can(me, "idv.approve")
     return {**view(r, person), "explain": explain(r.facts),
             "person_detail": {"first_name": person.first_name, "last_name": person.last_name, "title": person.title,
                               "department": person.department} if person is not None else None,

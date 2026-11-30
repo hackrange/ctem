@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.config import get_settings
 from api.core.db import get_session
 from api.models.integration import IntegrationConfig, Vendor
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/v1/vulns/findings", tags=["tickets"])
 
 @router.get("/ticket-options")
 async def ticket_options(
-    _: User = Depends(require_permission("vulns", "read")),
+    _: User = Depends(require("vulns.view")),
     db: AsyncSession = Depends(get_session),
 ):
     """Only offer delivery methods that are actually set up; copy-to-clipboard always works."""
@@ -34,7 +34,7 @@ async def ticket_options(
 @router.get("/{finding_id}/ticket/preview")
 async def ticket_preview(
     finding_id: uuid.UUID,
-    current_user: User = Depends(require_permission("vulns", "read")),
+    current_user: User = Depends(require("vulns.view")),
     db: AsyncSession = Depends(get_session),
     notes: str | None = Query(None, max_length=2000),
     assignment_group: str | None = Query(None, max_length=128),

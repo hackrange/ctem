@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.rbac import require_permission
+from api.auth.rbac import require
 from api.core.db import get_session
 from api.models.grc import GrcRisk
 from api.models.user import User
@@ -50,7 +50,7 @@ def acting_user(u: User) -> str:
 async def review_risk(
     risk_id: uuid.UUID,
     body: RiskReview,
-    current_user: User = Depends(require_permission("grc", "write")),
+    current_user: User = Depends(require("grc.edit")),
     db: AsyncSession = Depends(get_session),
 ):
     from api.integrations.fairtprm import FairTPRMConnector, FairTPRMError

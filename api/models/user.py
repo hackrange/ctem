@@ -20,6 +20,8 @@ class Role(Base):
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    grants_seal: Mapped[str | None] = mapped_column(String(64))   # HMAC over a custom role's keys (api/auth/role_grants.py)
+
     permissions: Mapped[list[RolePermission]] = relationship(back_populates="role", cascade="all, delete-orphan")
     users: Mapped[list[UserRole]] = relationship(back_populates="role", cascade="all, delete-orphan")
 
@@ -46,6 +48,14 @@ class RolePermission(Base):
 
     role: Mapped[Role] = relationship(back_populates="permissions")
     permission: Mapped[Permission] = relationship(back_populates="roles")
+
+
+class RoleGrant(Base):
+    """One permission (api/auth/permissions.py) a custom role holds. Built-in roles' come from code, never from here."""
+    __tablename__ = "role_grants"
+
+    role_name: Mapped[str] = mapped_column(ForeignKey("roles.name", ondelete="CASCADE"), primary_key=True)
+    perm_key: Mapped[str] = mapped_column(String(64), primary_key=True)
 
 
 ACCOUNT_SQL = "is_local OR oidc_sub IS NOT NULL"          # api.core.accounts.ctem_account()
