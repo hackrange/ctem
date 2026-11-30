@@ -246,6 +246,8 @@ async function loadDevice() {
   }
   assetKind = AssetDetail.kind(d);   // a repository or a site has its own facts and findings columns
   $('dev-sub').textContent = assetKind ? AssetDetail.label(assetKind) : [d.device_type, d.os].filter(Boolean).join(' / ');
+  if (!assetKind && d.type_evidence) $('dev-sub').appendChild(Object.assign(document.createElement('span'), { className: 'text-muted text-sm',
+    textContent: ` · identified by ${d.type_evidence} (${d.type_confidence || 'low'} confidence${d.agent_capable === false ? '; can\'t run an endpoint agent' : ''})` }));
   if (assetKind) {   // back to the list this came from, not to devices
     const back = { code: ['Repositories', 'repositories'], web: ['Web applications', 'sites'], cloud: ['Cloud resources', 'cloud'] }[assetKind];
     $('dev-back').innerHTML = `&larr; ${back[0]}`;

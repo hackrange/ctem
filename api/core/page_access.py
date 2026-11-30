@@ -48,6 +48,7 @@ _PAGES: dict[str, PagePolicy] = {p.slug: p for p in [
     PagePolicy("/settings/integrations", "integrations.manage", admin_only=True),
     PagePolicy("/settings/sso",    "admin.settings", admin_only=True),
     PagePolicy("/settings/shippers", "shippers.manage", admin_only=True),
+    PagePolicy("/settings/device-types", "integrations.manage", admin_only=True),
     PagePolicy("/settings/tokens", "tokens.manage", admin_only=True),
     PagePolicy("/admin",           "admin.users", admin_only=True),  # Maintenance too
     PagePolicy("/api/docs",        "api.docs", admin_only=True),

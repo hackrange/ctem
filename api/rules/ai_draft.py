@@ -51,7 +51,7 @@ _PRINTERS_OUT = {
     "schema": "open-ctem/curated-rule@1", "name": "EDR coverage: no printers or network devices",
     "description": "Printers, switches, routers and firewalls can't run the EDR agent.",
     "check": "ctem_edr_coverage",
-    "scope": {"exclude": {"device_types": ["network_device"],
+    "scope": {"exclude": {"device_types": ["network_device", "printer"],
                           "os_contains": ["printer", "ricoh", "xerox", "lexmark", "kyocera", "jetdirect",
                                           "fortigate", "cisco ios", "junos", "pan-os"]}},
 }
@@ -127,8 +127,9 @@ def _prompt(text: str, schema: dict) -> str:
           "check's defaults (list the defaults too to add to them). Example: 'admin sign-ins should also catch adm_ "
           "accounts, and leave out the JUMP servers' ->\n"
         + json.dumps(_ADMIN_JUMP)
-        + "\n\nScanners often type printers, firewalls and appliances as 'unknown' or even 'workstation', so to leave "
-          "a kind of device out, exclude it by device_types AND by os_contains words. Example: 'EDR coverage should "
+        + "\n\nCTEM types devices from evidence (printer, phone, camera, storage, network_device), but a device it "
+          "couldn't identify stays 'unknown', so to leave a kind of device out, exclude it by device_types AND by "
+          "os_contains words. Example: 'EDR coverage should "
           "not consider printers or network devices' ->\n"
         + json.dumps(_PRINTERS_OUT)
         + "\n\n'Contained' or 'isolated' means the EDR has cut the device off the network: use edr_contained, "

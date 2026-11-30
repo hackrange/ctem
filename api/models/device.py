@@ -20,6 +20,10 @@ class DeviceType(str, enum.Enum):
     code_repository = "code_repository"   # a source repository a SAST tool scans
     website = "website"                   # an external site a DAST tool scans
     cloud_resource = "cloud_resource"     # a bucket, role, security group... a CSPM tool checks
+    printer = "printer"
+    phone = "phone"                       # a handset or tablet: iOS, iPadOS, Android
+    camera = "camera"                     # an IP camera or video recorder
+    storage = "storage"                   # a NAS or SAN appliance
     unknown = "unknown"
 
 
@@ -49,6 +53,10 @@ class Device(Base, UUIDPrimaryKey, TimestampMixin):
     os: Mapped[str | None] = mapped_column(String(128))
     os_version: Mapped[str | None] = mapped_column(String(128))
     device_type: Mapped[DeviceType] = mapped_column(Enum(DeviceType), default=DeviceType.unknown, nullable=False)
+    # Why CTEM thinks it's that type, and whether it can run an endpoint agent (api/core/device_kind.py)
+    type_confidence: Mapped[str | None] = mapped_column(String(8))
+    type_evidence: Mapped[str | None] = mapped_column(String(300))
+    agent_capable: Mapped[bool | None] = mapped_column(Boolean)
 
     # Active Directory
     ad_dn: Mapped[str | None] = mapped_column(EncryptedString)

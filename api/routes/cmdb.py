@@ -154,6 +154,10 @@ _CI_CLASS_MAP = {
     "server": "cmdb_ci_server",
     "network_device": "cmdb_ci_netgear",
     "cloud_instance": "cmdb_ci_vm_instance",
+    "printer": "cmdb_ci_printer",
+    "phone": "cmdb_ci_handheld_computing",
+    "camera": "cmdb_ci_hardware",
+    "storage": "cmdb_ci_hardware",
     "unknown": "cmdb_ci_hardware",
 }
 

@@ -177,13 +177,13 @@ def post_sync_pipeline(since: str | None = None):
 
 
 def _pipeline(since: str | None) -> None:
-    # Enrichment first so the scores see fresh KEV/EPSS data
-    asyncio.run(_enrich())
+    from api.core.device_kind import run_all as classify
     from api.core.pipeline_gate import recalculate_changed
+    asyncio.run(_enrich())   # enrichment first so the scores see fresh KEV/EPSS data
+    asyncio.run(classify())   # then device types: they change how reachable findings are
     asyncio.run(recalculate_changed(since) if since else _recalculate_all())
-    # Then the dashboards, which cache filtered views for up to 30 minutes, show what the sync brought in
     from api.core.vuln_dashboard import forget_cached
-    asyncio.run(forget_cached())
+    asyncio.run(forget_cached())   # the dashboards cache filtered views for 30 minutes: show what the sync brought
     warm_vuln_dashboard.delay()   # the tabs' main views, rebuilt now rather than by the next visitor
     asyncio.run(_push_exceptions(None))   # exceptions covering findings the sync just brought in
 

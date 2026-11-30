@@ -11,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 SCHEMA_ID = "open-ctem/curated-rule@1"
 CUSTOM_SCHEMA_ID = "open-ctem/custom-check@1"   # a rule that defines a new check (api/rules/custom.py)
-DEVICE_TYPES = ("workstation", "server", "network_device", "cloud_instance", "unknown")
+DEVICE_TYPES = ("workstation", "server", "network_device", "printer", "phone", "camera", "storage", "cloud_instance",
+                "unknown")
 INVENTORY = ("in_use", "shipped", "lost", "stolen", "returned")
 CRITICALITY = ("Very High", "High", "Medium", "Low", "Very Low")
 
@@ -32,7 +33,7 @@ class Filters(BaseModel):
     """Every listed condition must hold (AND); values inside one list are alternatives (OR)."""
     model_config = ConfigDict(extra="forbid")
 
-    device_types: list[Literal[DEVICE_TYPES]] | None = Field(None, max_length=5)
+    device_types: list[Literal[DEVICE_TYPES]] | None = Field(None, max_length=12)
     os_contains: list[Text] | None = Field(None, max_length=20, description="case-insensitive text in the OS name")
     os_starts_with: list[Text] | None = Field(None, max_length=20,
                                               description="case-insensitive start of the OS name, e.g. 'VMware ESXi'")

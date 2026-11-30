@@ -348,6 +348,6 @@ def _device_type(asset: dict, DeviceType):
         return DeviceType.server
     if "router" in kind or "switch" in kind or "firewall" in kind:
         return DeviceType.network_device
-    if "workstation" in kind or "general" in kind:
+    if "workstation" in kind:
         return DeviceType.workstation
-    return DeviceType.unknown
+    return DeviceType.unknown   # "General" covers printers and phones too: api/core/device_kind.py decides

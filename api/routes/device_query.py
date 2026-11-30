@@ -423,6 +423,7 @@ def summary(d: Device) -> dict:
         "ip": d.ip,
         "os": d.os,
         "device_type": d.device_type.value,
+        "type_confidence": d.type_confidence, "type_evidence": d.type_evidence, "agent_capable": d.agent_capable,
         "risk_score": d.risk_score,
         "risk_grade": d.risk_grade.value if d.risk_grade else None,
         "open_findings": d.open_findings or 0,

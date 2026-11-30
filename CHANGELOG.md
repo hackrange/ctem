@@ -7,6 +7,18 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-11-30
+
+### Added
+- Device types printer, phone, camera and storage (NAS), in the inventory and CMDB filters and icons, curated rules, dashboards and the SLA breakdown.
+- CTEM decides what each device is from evidence after every sync, strongest first: an endpoint agent on it, Windows-only or print service ports a pentest or the network probe saw, the OS fingerprint, weaker port signatures, a directory computer account. It also records how sure it is and whether the device can run an endpoint agent, and shows that on the device page. Ports a firewall answers on for every address are ignored.
+- Integrations > Device types (admins): how the type is decided, devices by type, and agent tags, the tags a scanner puts on hosts running its agent, which then count as able to run the EDR agent. Changes are audited and reclassify right away.
+
+### Changed
+- A scanner's own asset type (such as "General") no longer makes a device a workstation, and hosts a vulnerability scanner finds first start as unknown until the evidence says what they are. Printers, phones and network gear that scanners had typed as workstations move to their real types, and devices nothing identifies become unknown.
+- A device with a directory computer account can't be retyped a printer by opening a print port, so it stays in EDR coverage.
+- Curated rules accept up to 12 device types in one list.
+
 ## [1.35.1] - 2026-11-30
 
 ### Fixed

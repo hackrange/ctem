@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% set active_nav = 'integrations' %}
+{% set integ_tab = 'device_types' %}
+
+{% block title %}Device types -- open-ctem{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Device types</h1>
+    <p class="page-header__sub">How CTEM decides what each device is, and which devices can run an endpoint agent</p>
+  </div>
+</div>
+{% include "partials/integration_tabs.html" %}
+<div class="panel" style="max-width:860px">
+  <div class="panel__header"><span class="panel__title">How a type is decided</span></div>
+  <div style="padding:14px;display:grid;gap:10px">
+    <p class="text-sm" style="margin:0">After every sync, each device's evidence is weighed, strongest first. A scanner's own
+      asset type is never enough to make something a workstation.</p>
+    <ol class="text-sm" style="margin:0;padding-left:20px;display:grid;gap:4px">
+      <li><b>An endpoint agent on it</b>: an EDR or endpoint management tool reports it, or it carries one of the agent tags below. It's a host that can run the EDR agent.</li>
+      <li><b>Strong port signatures</b> a pentest or the network probe saw: Windows-only services (RPC, RDP, WinRM), or print services (9100, 515) when the OS fingerprint is missing or weak.</li>
+      <li><b>The OS fingerprint</b>: network OS, printer, storage (NAS), camera, phone, management card, hypervisor, legacy Unix, Windows, macOS, Linux.</li>
+      <li><b>Weak port signatures</b>: Apple's device sync port (phone), video streaming (camera).</li>
+      <li><b>A directory computer account</b>.</li>
+    </ol>
+    <p class="text-sm text-muted" style="margin:0">Ports a firewall answers for on every address (common on both Windows hosts and
+      printers or network gear) are ignored. With nothing to go on, a device is <b>unknown</b> with low confidence: EDR coverage
+      lists those separately as unidentified. Each device's page shows the evidence behind its type.</p>
+  </div>
+</div>
+<div class="panel" style="max-width:860px;margin-top:16px">
+  <div class="panel__header"><span class="panel__title">Agent tags</span></div>
+  <form id="dt-form" style="padding:14px;display:grid;gap:10px">
+    <p class="text-sm" style="margin:0">A scanner or inventory tool may tag the hosts that run its agent. A device with any of
+      these tags counts as running an endpoint agent. Saving reclassifies devices and rescores the ones that change.</p>
+    <div id="dt-chips" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <input id="dt-add" class="input" list="dt-tags" maxlength="128" placeholder="Tag name" style="max-width:360px" aria-label="Agent tag">
+      <datalist id="dt-tags"></datalist>
+      <button type="button" class="btn btn--sm" id="dt-add-btn">Add</button>
+    </div>
+    <div><button type="submit" class="btn btn--primary">Save</button> <span id="dt-msg" class="text-sm" role="status"></span></div>
+  </form>
+</div>
+<div class="panel" style="max-width:860px;margin-top:16px">
+  <div class="panel__header"><span class="panel__title">Devices by type</span></div>
+  <div style="padding:14px"><table class="table text-sm" id="dt-summary"><thead><tr>
+    <th>Type</th><th>Confidence</th><th>Can run an agent</th><th style="text-align:right">Devices</th></tr></thead><tbody></tbody></table></div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ static('js/device_types.js') }}"></script>
+{% endblock %}

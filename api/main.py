@@ -134,6 +134,7 @@ def create_app() -> FastAPI:
     from api.routes.device_tanium import router as device_tanium_router
     from api.routes.locations import router as locations_router
     from api.routes.retention_settings import router as retention_router
+    from api.routes.device_types import router as device_types_router
     from api.routes.me_hidden import router as me_hidden_router
     from api.routes.threat_rules import router as threat_rules_router
     from api.routes.threat_actions import router as threat_actions_router
@@ -224,6 +225,7 @@ def create_app() -> FastAPI:
     app.include_router(device_tanium_router)
     app.include_router(locations_router)
     app.include_router(retention_router)
+    app.include_router(device_types_router)
     app.include_router(me_hidden_router)
     app.include_router(threat_rules_router)
     app.include_router(threat_actions_router)
@@ -399,6 +401,7 @@ def _register_web_routes(app: FastAPI) -> None:
     app.get("/settings/integrations", response_class=HTMLResponse, include_in_schema=False)(_render("pages/integrations.html", "/settings/integrations"))
     app.get("/settings/sso", response_class=HTMLResponse, include_in_schema=False)(_render("pages/sso.html", "/settings/sso"))
     app.get("/settings/shippers", response_class=HTMLResponse, include_in_schema=False)(_render("pages/shippers.html", "/settings/shippers"))
+    app.get("/settings/device-types", response_class=HTMLResponse, include_in_schema=False)(_render("pages/device_types.html", "/settings/device-types"))
     app.get("/settings/tokens", response_class=HTMLResponse, include_in_schema=False)(_render("pages/tokens.html", "/settings/tokens"))
 
     # ── Admin ─────────────────────────────────────────────────────────────────

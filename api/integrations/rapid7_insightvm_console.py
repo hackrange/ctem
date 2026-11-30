@@ -86,7 +86,7 @@ class ConsoleMixin:
                 continue
             dev = await find_device(db, hostname)
             if dev is None:
-                dev = await claim_device(db, hostname[:253], device_type=DeviceType.workstation, source="rapid7_insightvm")
+                dev = await claim_device(db, hostname[:253], device_type=DeviceType.unknown, source="rapid7_insightvm")
             add_source(dev, "rapid7_insightvm")
             remember_fqdn(dev, a.get("hostName"))
             reported = (a.get("os") or "") if isinstance(a.get("os"), str) else (a.get("os") or {}).get("name")
