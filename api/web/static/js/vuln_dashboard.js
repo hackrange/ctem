@@ -86,7 +86,7 @@
     ];
     $('vd-kpis').innerHTML = [
       ...head,
-      tile('Past SLA', k.past_sla, '/grc/checks/ctem_vuln_sla', 'vd-kpi--high', 'Critical and high open longer than their SLA'),
+      tile('Critical/high past SLA', k.past_sla, '/grc/checks/ctem_vuln_sla', 'vd-kpi--high', 'Critical and high open longer than their SLA'),
       tile(`${NOUN[kind][0]} affected`, k.devices, dl),
       tile('New (7 days)', k.new_7d, vl('')),
       tile('Fixed (7 days)', k.fixed_7d, vl(''), 'vd-kpi--low'),
@@ -279,7 +279,7 @@
       const row = (l, v) => `<div class="vd-col__row"><span>${esc(l)}</span><b>${esc(n(v))}</b></div>`;
       return `<section class="vd-col"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>${KIND_NAME[k]}</h2>
         <button type="button" class="btn btn--ghost btn--sm" data-open="${k}">Open tab</button></div>
-        ${row('Open findings', x.open)}${row('Critical', x.critical)}${row('Known exploited (KEV)', x.kev)}${row('Past SLA', x.past_sla)}
+        ${row('Open findings', x.open)}${row('Critical', x.critical)}${row('Known exploited (KEV)', x.kev)}${row('Critical/high past SLA', x.past_sla)}
         ${row({ infra: 'Hosts affected', code: 'Repositories affected', web: 'Sites affected', cloud: 'Resources affected' }[k], x.devices)}${spark(d.trend || {})}</section>`;
     };
     $('vd-all').innerHTML = col('infra', a) + col('code', b) + col('web', c) + col('cloud', d)

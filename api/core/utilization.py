@@ -177,22 +177,26 @@ async def rollup(db: AsyncSession, now: datetime) -> None:
     await db.commit()
 
 
+MIN_TREND = timedelta(days=3)   # less than this and a first import looks like the disk filling for good
+JUMP = 5   # a step this many times bigger than a typical one (an import, a restore) counts as a typical one
+
+
 def days_until_full(points: list[dict]) -> float | None:
-    """Least-squares trend of disk use over the points; None if flat, shrinking or too little history."""
+    """Days until the disk fills at its steady growth rate; None if flat, shrinking or under 3 days of history.
+    One-off jumps are capped, so a young install's first big sync doesn't read as the disk filling in a week."""
     pts = [(datetime.fromisoformat(p["t"]).timestamp(), p["disk_used"], p["disk_total"]) for p in points
            if p.get("disk_used") and p.get("disk_total")]
-    if len(pts) < 6 or pts[-1][0] - pts[0][0] < 6 * 3600:
+    if len(pts) < 6 or pts[-1][0] - pts[0][0] < MIN_TREND.total_seconds():
         return None
-    n = len(pts)
-    mx, my = sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
-    var = sum((p[0] - mx) ** 2 for p in pts)
-    if not var:
+    steps = [b[1] - a[1] for a, b in zip(pts, pts[1:])]
+    typical = sorted(abs(d) for d in steps)[len(steps) // 2]
+    cap = typical * JUMP
+    growth = sum(min(d, cap) for d in steps)
+    if growth <= 0:
         return None
-    slope = sum((p[0] - mx) * (p[1] - my) for p in pts) / var   # bytes per second
-    if slope <= 0:
-        return None
+    rate = growth / (pts[-1][0] - pts[0][0])   # bytes per second
     left = pts[-1][2] - pts[-1][1]
-    return round(left / slope / 86400, 1)
+    return round(left / rate / 86400, 1)
 
 
 async def history(db: AsyncSession, range_key: str) -> dict:

@@ -30,13 +30,43 @@ def state(rec) -> str:
     return "unsanctioned" if s in UNSANCTIONED else "unreviewed"
 
 
+PERSONAL = ("", "personal", "private", "none", "owner", "only me", "self")
+_SHARING_KEYS = ("sharedWith", "shared_with", "sharingLevel", "scope", "visibility", "audience", "level", "type")
+
+
+def sharing_label(v, _depth: int = 0) -> str | None:
+    """Grip sends sharingAttributes as an object (e.g. {"sharedWith": "organization"}); rows synced before 1.33.5
+    kept it as-is. One short word either way, or None when there's nothing to say."""
+    if _depth > 2:   # vendor data: never follow it down forever
+        return None
+    if isinstance(v, dict):
+        for k in _SHARING_KEYS:
+            if isinstance(v.get(k), (str, int, float)) and str(v[k]).strip():
+                return sharing_label(v[k], _depth + 1)
+        for k in ("isShared", "is_shared", "shared", "isPublic", "is_public", "public"):
+            if isinstance(v.get(k), bool):
+                return ("public" if "ublic" in k else "shared") if v[k] else "personal"
+        return None
+    if isinstance(v, list):
+        parts = [p for p in (sharing_label(x, _depth + 1) for x in v[:5]) if p]
+        return ", ".join(dict.fromkeys(parts))[:60] or None
+    if isinstance(v, bool):
+        return "shared" if v else "personal"
+    t = " ".join(str(v or "").split())[:40]
+    return t.lower() or None
+
+
+def is_shared(v) -> bool:
+    return (sharing_label(v) or "") not in PERSONAL
+
+
 def concerns(rec) -> list[str]:
     """What spreads an agent's risk beyond one person who answers for it."""
     d = rec.data_access_scopes if isinstance(rec.data_access_scopes, dict) else {}
     out = []
     if state(rec) == "unsanctioned":
         out.append("marked unsanctioned")
-    if str(d.get("sharing") or "").lower() not in ("", "personal", "private", "none"):
+    if is_shared(d.get("sharing")):
         out.append("shared with others")
     if d.get("is_connected_to_internet"):
         out.append("connected to the internet")
@@ -61,7 +91,7 @@ async def agents(db: AsyncSession) -> list[dict]:
         d = r.data_access_scopes if isinstance(r.data_access_scopes, dict) else {}
         h = d.get("owner_email_hash")
         out.append({"id": str(r.id), "name": r.app_name, "platform": d.get("platform"), "owner": d.get("owner_display"),
-                    "owner_identity_id": str(ids[h]) if h in ids else None, "sharing": d.get("sharing"),
+                    "owner_identity_id": str(ids[h]) if h in ids else None, "sharing": sharing_label(d.get("sharing")),
                     "internet": bool(d.get("is_connected_to_internet")), "state": state(r), "concerns": concerns(r),
                     "last_seen": _when(r.last_seen), "first_seen": _when(getattr(r, "created_at", None))})
     return out

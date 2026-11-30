@@ -91,7 +91,7 @@ async def _rows(ctx, area: str) -> list[tuple]:
         infra = Finding.domain == "infra"
         out.append(("Critical/high vulnerabilities", "Vulnerability scanners", await _findings(ctx, infra, crit_high), "critical", "/vulns?type=infra&min_cvss=7"))
         out.append(("Known exploited (KEV)", "Scanners + CISA KEV", await _findings(ctx, infra, kev), "critical", "/vulns?type=infra&is_kev=true"))
-        out.append(("Vulnerabilities past SLA", "Change SLAs", await _findings(ctx, infra, _past_sla()), "high", "/vulns?type=infra&past_sla=true"))
+        out.append(("Vulnerabilities past SLA (any severity)", "Change SLAs", await _findings(ctx, infra, _past_sla()), "high", "/vulns?type=infra&past_sla=true"))
         from api.dashboards.m_assets import OBSOLETE
         eol = or_(*(Vulnerability.title.ilike(x) for x in OBSOLETE))
         out.append(("End-of-life software (assets)", "Vulnerability scanners", await _findings(ctx, infra, eol, devices=True), "high", "/vulns?type=infra&q=obsolete"))
@@ -136,7 +136,7 @@ async def _rows(ctx, area: str) -> list[tuple]:
         else:
             exposed = Finding.device_id.in_(select(Device.id).where(Device.is_internet_exposed.is_(True)))
             out.append(("Findings on internet-facing sites", "Web scanners", await _findings(ctx, dom, exposed), "high", "/devices?asset=sites&internet=1&with_findings=1"))
-        out.append(("Past SLA", "Change SLAs", await _findings(ctx, dom, _past_sla()), "high", f"/vulns?type={area}&past_sla=true"))
+        out.append(("Past SLA (any severity)", "Change SLAs", await _findings(ctx, dom, _past_sla()), "high", f"/vulns?type={area}&past_sla=true"))
     elif area == "ownership":
         for key, label in (("technical_owner", "Assets without a technical owner"), ("executive_owner", "Assets without an executive owner"),
                            ("application", "Assets not mapped to an application")):

@@ -120,7 +120,7 @@ async def _t_time(ctx, p):
     days = {"7d": 7, "30d": 30, "90d": 90, "180d": 180}[p["range"]]
     today = _now().date()
     x = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
-    sevs = ("critical", "high", "medium", "low")
+    sevs = tuple(SEV_COLOR)   # every severity the by-severity widget counts, so the two agree
     grid = {s: dict.fromkeys(x, 0) for s in sevs}
     for a in alerts:
         d, s = (a.get("detected_at") or "")[:10], a.get("severity")

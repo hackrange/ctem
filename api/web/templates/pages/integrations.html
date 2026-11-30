@@ -216,7 +216,7 @@ async function testConnection(id, btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Testing...'; }
   try {
     const res = await fetchJson(`${API}/integrations/${encodeURIComponent(id)}/test`, { method: 'POST' });
-    alert(res.connected ? 'Connection successful!' : 'Connection failed -- check host, credentials, and network.');
+    alert(res.connected ? 'Connection successful!' : res.detail ? `Connection failed: ${res.detail}.` : 'Connection failed -- check host, credentials, and network.');
   } catch (e) {
     alert(`Test failed: ${e.message}`);
   } finally {

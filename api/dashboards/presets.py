@@ -86,7 +86,7 @@ PRESETS: dict[str, dict] = {
     "by_source": _p(VULN, "Open findings by source", "vuln.by_source", "pie", w=4, h=4),
     "top_vulns": _p(VULN, "Most widespread vulnerabilities", "vuln.top_vulns", "table", {"limit": 10}, w=6, h=5),
     "riskiest": _p(VULN, "Riskiest devices", "vuln.top_devices", "table", {"limit": 10}, w=6, h=5),
-    "past_sla": _p(VULN, "Past SLA", "vuln.kpi", "kpi", {"measure": "past_sla"}, style={"color": "orange", "warn_at": 1, "bad_at": 100}),
+    "past_sla": _p(VULN, "Critical/high past SLA", "vuln.kpi", "kpi", {"measure": "past_sla"}, style={"color": "orange", "warn_at": 1, "bad_at": 100}),
     # Operations
     "stale_ad": _p(OPS, "Stale AD computers (21+ days)", "directory.stale_computers", "kpi", {"days": 21}),
     "checks": _p(OPS, "Control checks by result", "grc.check_status", "donut", w=4, h=4),

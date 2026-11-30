@@ -202,14 +202,14 @@ async def _mttr_split(ctx, p):
 
 
 async def _accepted(ctx, p):
-    w = [Finding.status.in_(vd.OPEN), *vd.scoped(ctx.scope)]
+    from api.dashboards.snapshots import LIVE, accepted
+    w = [Finding.status.in_(LIVE), *vd.scoped(ctx.scope)]
     score = func.coalesce(Finding.composite_score, 0.0)
-    n, acc, allr = (await ctx.db.execute(select(func.count().filter(Finding.exception_id.is_not(None)),
-                                                func.sum(score).filter(Finding.exception_id.is_not(None)), func.sum(score))
-                                         .where(*w))).one()
+    n, acc, allr = (await ctx.db.execute(select(func.count().filter(accepted()), func.sum(score).filter(accepted()),
+                                                func.sum(score)).where(*w))).one()
     pct = round(100 * float(acc or 0) / float(allr), 2) if allr else None
     return {"value": pct, "unit": "%", "max": 100, "href": "/exceptions",
-            "note": f"of open risk is accepted through exceptions ({n:,} findings)"}
+            "note": f"of exposed risk is accepted through exceptions ({n:,} findings)"}
 
 
 async def _accepted_trend(ctx, p):

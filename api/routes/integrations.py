@@ -381,6 +381,7 @@ async def test_connection(
     cfg = result.scalar_one_or_none()
     if cfg is None:
         raise HTTPException(404)
+    connector = None
     try:
         from api.integrations.base import is_collector_fed
         if is_collector_fed(cfg):
@@ -391,12 +392,18 @@ async def test_connection(
     except Exception as exc:
         log.warning("test_connection failed for %s: %s", cfg.vendor.value, exc)
         ok = False
+    # A reason the connector chose to give (a fixed phrase, never a vendor's response text)
+    why = None if ok else getattr(connector, "test_detail", None)
     # Persist result so the card chip updates
     cfg.last_sync_at = datetime.now(timezone.utc)
     cfg.last_sync_status = SyncStatus.success if ok else SyncStatus.failed
-    audit.record(db, request, u, "integration.test", cfg, "connected" if ok else "not connected")
+    if why:
+        cfg.last_sync_error = f"Test: {why}"[:500]
+    elif ok and (cfg.last_sync_error or "").startswith("Test: "):
+        cfg.last_sync_error = None
+    audit.record(db, request, u, "integration.test", cfg, "connected" if ok else f"not connected{f' ({why})' if why else ''}")
     await db.commit()
-    return {"connected": ok}
+    return {"connected": ok, **({"detail": why} if why else {})}
 
 
 @router.get("/{integration_id}/jobs")

@@ -149,3 +149,53 @@ def type_from_os(os_name: str | None, current):
         return DeviceType.workstation
     return current
 
+
+_HEX = re.compile(r"[^0-9a-f]")
+
+
+def normalize_mac(v: str | None) -> str | None:
+    """One spelling for a MAC however a feed writes it (A4-BB-6D-52-EC-3B, a4bb.6d52.ec3b, A4:BB:...): lowercase and
+    colon-separated. Anything that isn't 12 hex digits is kept as sent (trimmed), so nothing a feed reports is lost."""
+    raw = str(v or "").strip()
+    if not raw:
+        return None
+    digits = _HEX.sub("", raw.lower())
+    if len(digits) == 12:
+        return ":".join(digits[i:i + 2] for i in range(0, 12, 2))
+    return raw[:17]
+
+
+_SERVER_CHASSIS = re.compile(r"rack|server|blade|multi-system|expansion|main system", re.I)
+_CLIENT_CHASSIS = re.compile(r"laptop|notebook|desktop|tower|all.in.one|tablet|portable|convertible|detachable|hand ?held|mini pc", re.I)
+_DESKTOP_LINUX = re.compile(r"\b(desktop|workstation|mint|elementary|pop!?_?os|manjaro|zorin|chrome ?os|kubuntu|xubuntu)\b", re.I)
+
+
+def kind_from_inventory(os_name: str | None, platform: str | None, chassis: str | None, virtual: bool | None):
+    """An endpoint agent's best guess at what a host is, for a host it sees first (it used to make every one a
+    workstation, so a Linux server stayed one for good). The OS name wins, then the chassis, then the platform:
+    Linux is a server unless it's a desktop distro or a laptop."""
+    from api.models.device import DeviceType
+    t = type_from_os(os_name, None)
+    if t is not None:
+        return t
+    if chassis and _SERVER_CHASSIS.search(chassis):
+        return DeviceType.server
+    if chassis and _CLIENT_CHASSIS.search(chassis):
+        return DeviceType.workstation
+    plat = (platform or "").lower()
+    if "linux" in plat or any(w in (os_name or "").lower() for w in ("linux", "ubuntu", "red hat", "rhel", "centos", "debian", "suse")):
+        return DeviceType.workstation if _DESKTOP_LINUX.search(os_name or "") else DeviceType.server
+    return DeviceType.workstation
+
+
+def server_evidence(os_name: str | None, platform: str | None, chassis: str | None, virtual: bool | None) -> bool:
+    """Strong enough to change a host already typed workstation: a server chassis, or a Linux VM no client chassis
+    or desktop distro speaks against. A client OS (Windows 10/11, macOS) never counts, or feeds would flip it."""
+    if _CLIENT_OS.search(os_name or ""):
+        return False
+    if chassis and _SERVER_CHASSIS.search(chassis):
+        return True
+    if chassis and _CLIENT_CHASSIS.search(chassis):
+        return False
+    return bool(virtual) and "linux" in (platform or "").lower() and not _DESKTOP_LINUX.search(os_name or "")
+

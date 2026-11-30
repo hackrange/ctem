@@ -7,7 +7,7 @@ from datetime import datetime
 from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from api.core.device_match import NOT_HOSTS, add_source, host_key
+from api.core.device_match import NOT_HOSTS, add_source, host_key, normalize_mac
 from api.core.encryption import EncryptedJSON, EncryptedString
 from api.models.base import Base, TimestampMixin, UUIDPrimaryKey
 
@@ -146,6 +146,8 @@ class Device(Base, UUIDPrimaryKey, TimestampMixin):
 def _set_host_key(_mapper, _conn, dev: Device) -> None:
     dev.host_key = None if dev.source in NOT_HOSTS else host_key(dev.hostname)
     add_source(dev, dev.source)
+    if dev.mac_address:   # one spelling, so the same NIC from two feeds matches (api/core/device_mac.py fixes old rows)
+        dev.mac_address = normalize_mac(dev.mac_address)
 
 
 class DeviceAssignment(Base, UUIDPrimaryKey, TimestampMixin):

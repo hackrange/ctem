@@ -2,7 +2,9 @@
 // device; the pivot table sorts by any column. Everything goes through esc().
 const APDetail = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const GRADE = { critical: 'chip--critical', high: 'chip--high', medium: 'chip--medium', low: 'chip--low' };
+  const GRADE = { F: 'chip--critical', D: 'chip--high', C: 'chip--medium', B: 'chip--low', A: 'chip--info' };   // by grade, not KEV count
+  const TYPE = { code_repository: 'code repository', cloud_resource: 'cloud resource' };
+  const typeName = t => TYPE[t] || String(t || '').replace(/_/g, ' ');
   let rows = [], key = null, dir = -1;
 
   function findings(top) {
@@ -29,12 +31,13 @@ const APDetail = (() => {
     tb.innerHTML = list.map((p, i) => `
       <tr class="ap-pivot" tabindex="0" data-i="${i}" aria-expanded="false">
         <td class="text-sm"><b>${esc(p.hostname || p.ip_address || '--')}</b>${p.ip_address && p.hostname ? `<br><span class="text-muted">${esc(p.ip_address)}</span>` : ''}</td>
-        <td class="text-sm text-muted">${esc(p.device_type || '--')}</td>
+        <td class="text-sm text-muted">${esc(typeName(p.device_type) || '--')}</td>
+        <td class="text-sm text-center"><b>${esc(p.chains ?? 0)}</b></td>
         <td class="text-sm text-center">${esc(p.reachable_findings)}</td>
         <td class="text-sm text-center">${p.kev_findings > 0 ? `<span class="chip chip--critical">${esc(p.kev_findings)}</span>` : '<span class="text-muted">0</span>'}</td>
-        <td>${p.risk_grade ? `<span class="chip ${GRADE[p.pivot_risk] || 'chip--info'}">${esc(p.risk_grade)}</span>` : '--'}</td>
+        <td>${p.risk_grade ? `<span class="chip ${GRADE[p.risk_grade] || 'chip--info'}">${esc(p.risk_grade)}</span>` : '--'}</td>
       </tr>
-      <tr class="ap-pivot-more-row" style="display:none"><td colspan="5" style="background:var(--surface)">
+      <tr class="ap-pivot-more-row" style="display:none"><td colspan="6" style="background:var(--surface)">
         ${findings(p.top)}<div style="margin-top:6px">${deviceLink(p.device_id, 'Open device')}</div></td></tr>`).join('');
     document.querySelectorAll('#pivot-table .ap-sort').forEach(th =>
       th.setAttribute('aria-sort', th.dataset.k === key ? (dir > 0 ? 'ascending' : 'descending') : 'none'));

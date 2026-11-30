@@ -21,11 +21,11 @@ COLORS = {"critical": "--severity-critical", "high": "--severity-high", "medium"
 SEV_LABEL = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low"}
 MEASURES = ("open", "critical", "high", "kev", "exploitable", "past_sla", "devices", "vulns", "new_7d", "fixed_7d", "excepted")
 MEASURE_LABEL = {"open": "Open findings", "critical": "Critical findings", "high": "High findings", "kev": "KEV findings",
-                 "exploitable": "Exploit available", "past_sla": "Past SLA", "devices": "Devices affected",
+                 "exploitable": "Exploit available", "past_sla": "Critical/high past SLA", "devices": "Devices affected",
                  "vulns": "Distinct vulnerabilities", "new_7d": "New in 7 days", "fixed_7d": "Fixed in 7 days",
                  "excepted": "Excepted findings"}
 MEASURE_HREF = {"open": "/vulns", "critical": "/vulns?min_cvss=9", "high": "/vulns?min_cvss=7", "kev": "/vulns?is_kev=true",
-                "past_sla": "/vulns?past_sla=true", "excepted": "/exceptions", "devices": "/devices?with_findings=1"}
+                "past_sla": "/vulns?past_sla=true&min_cvss=7", "excepted": "/exceptions", "devices": "/devices?with_findings=1"}
 
 
 def _sev_cond(sev: str):

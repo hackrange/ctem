@@ -261,6 +261,26 @@ async def _mttr(db, w, roll=None) -> dict:
     return out
 
 
+TOP_POOL = 40   # vulnerability rows read before folding one CVE's per-scanner rows together
+
+
+async def _by_cve(db, rows, w) -> list:
+    """Two scanners name one CVE as two vulnerability rows: one line per CVE, its devices counted once. The title
+    and link are the row that reaches the most devices."""
+    groups: dict = {}
+    for r in rows:
+        groups.setdefault(r[1] or r[0], []).append(r)
+    out = []
+    for g in groups.values():
+        best = max(g, key=lambda r: r[5] or 0)
+        n = best[5]
+        if len(g) > 1:   # a host both scanners see counts once
+            n = (await db.execute(select(func.count(func.distinct(Finding.device_id)))
+                                  .where(Finding.vuln_id.in_([r[0] for r in g]), Finding.status.in_(OPEN), *w))).scalar_one()
+        out.append((best[0], best[1], best[2], max((r[3] or 0) for r in g) or best[3], any(r[4] for r in g), n))
+    return sorted(out, key=lambda r: -(r[5] or 0))
+
+
 async def _breakdowns(db, w, kind: str = "all") -> dict:
     by_source = (await db.execute(select(Finding.source, func.count()).where(Finding.status.in_(OPEN), *w)
                                   .group_by(Finding.source).order_by(func.count().desc()).limit(10))).all()
@@ -274,11 +294,12 @@ async def _breakdowns(db, w, kind: str = "all") -> dict:
     if filtered:   # one finding per device and vulnerability, so counting findings counts devices
         n = func.count()
         top_v = (await db.execute(select(*cols, n).select_from(Finding).join(Vulnerability, Vulnerability.id == Finding.vuln_id)
-                                  .where(Finding.status.in_(OPEN), *w).group_by(*cols).order_by(n.desc()).limit(10))).all()
+                                  .where(Finding.status.in_(OPEN), *w).group_by(*cols).order_by(n.desc()).limit(TOP_POOL))).all()
     else:   # the scoring engine keeps this count up to date already (it skips contained devices too)
         vk = [Vulnerability.domain == kind] if kind != "all" else []
         top_v = (await db.execute(select(*cols, Vulnerability.affected_devices).where(Vulnerability.affected_devices > 0, *vk)
-                                  .order_by(Vulnerability.affected_devices.desc()).limit(10))).all()
+                                  .order_by(Vulnerability.affected_devices.desc()).limit(TOP_POOL))).all()
+    top_v = await _by_cve(db, top_v, w)
     dev_w = [Device.open_findings > 0]
     if not filtered and kind in ("code", "web"):
         dev_w.append(Device.id.in_(select(Finding.device_id).where(Finding.domain == kind)))
@@ -291,7 +312,7 @@ async def _breakdowns(db, w, kind: str = "all") -> dict:
     return {"by_source": [{"source": s, "open": n} for s, n in by_source],
             "by_type": [{"type": t.value if t else "unknown", "open": n} for t, n in by_type],
             "top_vulns": [{"id": str(i), "cve_id": c, "title": (t or "")[:200], "cvss": cv, "kev": bool(k), "devices": n}
-                          for i, c, t, cv, k, n in top_v],
+                          for i, c, t, cv, k, n in top_v[:10]],
             "top_devices": [{"id": str(i), "hostname": dq.short_name(h), "score": s, "grade": g.value if g else None,
                              "open": o, "kev": kv} for i, h, s, g, o, kv in top_d]}
 

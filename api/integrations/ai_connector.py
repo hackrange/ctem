@@ -62,6 +62,11 @@ def _limiter_for(vendor: str, config: dict) -> _RateLimiter:
     return _LIMITERS[key]
 
 
+_TEST_WHY = {401: "the API key was refused", 403: "the API key was refused",
+             400: "the model isn't available to this key", 404: "the model isn't available to this key",
+             429: "rate limited or out of credit; try again later"}
+
+
 class AIConnector(BaseConnector):
     """
     Thin wrapper around AI/LLM providers with rate limiting.
@@ -103,7 +108,14 @@ class AIConnector(BaseConnector):
                         headers=self._headers(),
                         timeout=10.0,
                     )
-            return resp.status_code in (200, 400, 401, 404)  # got a response = server is up
+            if vendor in ("anthropic", "openai"):   # a refused key used to pass as "the server is up"
+                self.test_detail = _TEST_WHY.get(resp.status_code, f"{vendor} answered HTTP {resp.status_code}") \
+                    if resp.status_code != 200 else None
+                return resp.status_code == 200
+            if resp.status_code in (401, 403):
+                self.test_detail = _TEST_WHY[401]
+                return False
+            return resp.status_code in (200, 400, 404)  # a custom server without /v1/models still answered
         except Exception as e:
             log.warning("AI connector test failed (%s): %s", self.vendor.value, e)
             return False

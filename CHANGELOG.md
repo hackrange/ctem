@@ -7,6 +7,24 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.33.5] - 2026-11-30
+
+### Fixed
+- **Accepted risk** (dashboard number and trend) was always 0%. It counted open findings with an exception, but an approved exception moves the findings it covers to Risk accepted, so nothing ever matched. It now counts findings an exception accepted, against everything still exposed (open plus accepted); false positives aren't counted as accepted risk. The trend's heavy numbers (assets by worst severity, accepted risk %) are recomputed every 4 hours instead of once a day, so a first run before any sync no longer leaves a 0 until the next day.
+- **Past SLA** meant two things under one label. The Vulnerability Dashboard tile and the vulnerability number widget count critical and high findings past their SLA (as the SLA check does) and now say **Critical/high past SLA**; their link opens that same list. The Security Overview rows count every severity against its own SLA and now say **(any severity)**.
+- Cloud resources a CSPM tool reports (buckets, roles, security groups) counted as on-prem in the cloud vs on-prem widgets (assets over time, MTTR, vulnerabilities vs risk, top vulnerabilities). They count as cloud now.
+- **Alerts over time** left out informational alerts while **Alerts by severity** counted them, so the two disagreed. Both have every severity now.
+- **Most widespread vulnerabilities** listed one CVE once per scanner, each with that tool's title and only its own device count. It's one line per CVE now, under the title of the row that reaches the most devices, with each device counted once however many scanners report it.
+- Attack Paths **Top pivot points** took the riskiest internet-facing devices and never looked at chains, so hosts with nothing reachable could top the list. It now counts the chains each host is in (with the same model the chain list uses), leaves out hosts with no reachable findings, and ranks by chains, then KEV, then risk. A new **Chains** column shows the count. The Grade chip is colored by grade instead of by KEV count, the Type column uses plain words, and the page loads the hosts' findings in one query instead of one per host.
+- The attack chain score is 0 to 10 (the average of the two hosts' worst CVSS) but was drawn as 0 to 100, so the worst chains looked green. The bar and chip use the 0 to 10 scale now. With **KEV only** checked and no chains found, the page no longer says "great posture".
+- A CVE with two vulnerability rows (two scanners) could keep a blank EPSS score on one of them forever, because the other row's score made the CVE look up to date. Every row of a CVE is filled and refreshed now.
+- Grip AI agents showed `[object Object]` under Reach, and every agent with any sharing setting (even personal) counted as "shared with others". Sharing is stored as one word now (organization, personal, ...), older rows are read the same way, and only sharing beyond the owner is a concern.
+- A Grip integration with a refused token, a wrong Base URL or a web page instead of data finished "Active" with zero records. The sync now fails and says why on the card. A module this tenant doesn't have is a warning on the card, and the rest of the sync goes on.
+- **Test** on an Anthropic or OpenAI integration said "Connection successful!" for a wrong or revoked key. It passes only when the provider answers, and otherwise says why: the key was refused, the model isn't available to this key, or rate limited.
+- Utilization warned the disk would fill "in about 8 days" on a young install, from 6 hours of history and a first big import. The projection now needs 3 days of history, and one-off jumps (an import, a restore) count as normal growth.
+- MAC addresses were stored as each tool spelled them (`A4:BB:6D:52:EC:3B`, `a4-bb-6d-52-ec-3b`), so one network card looked like two. Every write now stores them lowercase and colon-separated. Existing rows are rewritten by the hourly maintenance job, and search finds a MAC however it's typed.
+- Tanium made every new host a workstation, so a Linux server it saw first (Amazon Linux, Ubuntu, RHEL) stayed one. A new host's type now comes from its OS, chassis and platform: Linux is a server unless it's a desktop distro or a laptop. A host already typed workstation becomes a server when Tanium reports a server chassis or a Linux VM. A host matched to a cloud instance becomes a server too, unless its OS is a desktop one (a cloud desktop stays a workstation).
+
 ## [1.33.4] - 2026-11-30
 
 ### Changed

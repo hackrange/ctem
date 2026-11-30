@@ -57,10 +57,11 @@
       </div>
       <table class="data-table" id="pivot-table">
         <thead><tr><th class="ap-sort" data-k="host" tabindex="0">Host</th><th class="ap-sort" data-k="device_type" tabindex="0">Type</th>
+          <th class="ap-sort" data-k="chains" tabindex="0" title="Chains this host is in: fixing it cuts them">Chains</th>
           <th class="ap-sort" data-k="reachable_findings" tabindex="0">Reachable</th><th class="ap-sort" data-k="kev_findings" tabindex="0">KEV</th>
           <th class="ap-sort" data-k="risk_score" tabindex="0">Grade</th></tr></thead>
         <tbody id="pivot-tbody">
-          <tr><td colspan="5" class="text-muted text-sm" style="text-align:center;padding:24px">Loading...</td></tr>
+          <tr><td colspan="6" class="text-muted text-sm" style="text-align:center;padding:24px">Loading...</td></tr>
         </tbody>
       </table>
     </div>
@@ -93,8 +94,8 @@ async function fetchJson(url) {
 }
 
 function scoreColor(s) {
-  if (s >= 80) return 'var(--severity-critical,#e53935)';
-  if (s >= 60) return 'var(--severity-high,#f57c00)';
+  if (s >= 90) return 'var(--severity-critical,#e53935)';
+  if (s >= 70) return 'var(--severity-high,#f57c00)';
   if (s >= 40) return 'var(--severity-medium,#f9a825)';
   return 'var(--severity-low,#43a047)';
 }
@@ -119,14 +120,17 @@ async function loadChains() {
     document.getElementById('chains-subtitle').textContent = `${chains.length} shown`;
 
     if (!chains.length) {
-      list.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-muted)">No multi-hop chains detected -- great posture!</div>';
+      list.innerHTML = `<div style="padding:40px;text-align:center;color:var(--text-muted)">${kevOnly
+        ? 'No chains where a known exploited (KEV) finding is reachable on both hosts. Reachable KEV findings on hosts alone still need fixing.'
+        : 'No two hosts with reachable findings share a subnet.'}</div>`;
       return;
     }
 
     list.innerHTML = chains.map(c => {
       const src = c.source || {};
       const dst = c.destination || {};
-      const bar = `<div style="width:${c.chain_score}%;height:4px;background:${scoreColor(c.chain_score)};border-radius:2px;min-width:4px"></div>`;
+      const pct = Math.min(100, (c.chain_score || 0) * 10);   // the score is CVSS-scaled, 0 to 10
+      const bar = `<div style="width:${pct}%;height:4px;background:${scoreColor(pct)};border-radius:2px;min-width:4px"></div>`;
       return `
         <div class="ap-chain" role="button" tabindex="0" aria-expanded="false" style="padding:14px 16px;border-bottom:1px solid var(--border)">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
@@ -135,7 +139,7 @@ async function loadChains() {
               <span style="color:var(--text-muted);margin:0 6px">&#8594;</span>
               <span style="font-weight:600;font-size:.85rem">${esc(dst.hostname || dst.ip || dst.device_id?.substring(0,8))}</span>
             </div>
-            <span class="chip chip--${c.chain_score >= 70 ? 'critical' : c.chain_score >= 50 ? 'high' : 'medium'}">${c.chain_score?.toFixed(0) ?? '--'}</span>
+            <span class="chip chip--${c.chain_score >= 9 ? 'critical' : c.chain_score >= 7 ? 'high' : c.chain_score >= 4 ? 'medium' : 'low'}" title="Average of the two hosts' worst CVSS">${c.chain_score?.toFixed(1) ?? '--'}</span>
           </div>
           <div style="margin-bottom:6px">${bar}</div>
           <div class="text-muted text-sm">${esc(c.subnet || '')} &nbsp;&bull;&nbsp;
@@ -157,12 +161,12 @@ async function loadPivotPoints() {
     const pts = d.pivot_points || [];
     APDetail.pivots(pts);
     if (!pts.length) {
-      tb.innerHTML = '<tr><td colspan="5" class="text-muted text-sm" style="text-align:center;padding:24px">No internet-exposed hosts with reachable findings</td></tr>';
+      tb.innerHTML = '<tr><td colspan="6" class="text-muted text-sm" style="text-align:center;padding:24px">No hosts with reachable findings</td></tr>';
       return;
     }
     APDetail.draw();
   } catch (_) {
-    tb.innerHTML = '<tr><td colspan="5" class="text-muted text-sm" style="text-align:center;padding:24px">Error loading pivot points</td></tr>';
+    tb.innerHTML = '<tr><td colspan="6" class="text-muted text-sm" style="text-align:center;padding:24px">Error loading pivot points</td></tr>';
   }
 }
 

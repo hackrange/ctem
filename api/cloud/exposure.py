@@ -127,7 +127,7 @@ async def _match(db: AsyncSession, inst: Instance):
 
 async def store(db: AsyncSession, integration_id: str, instances: list[Instance], create_devices: bool = True) -> int:
     """Record every instance, match it to a device, set the device's exposure; forget instances that are gone."""
-    from api.core.device_match import add_source
+    from api.core.device_match import add_source, type_from_os
     from api.core.encryption import search_hash
     from api.models.cloud import CloudAsset
     from api.models.device import Device, DeviceType
@@ -153,6 +153,9 @@ async def store(db: AsyncSession, integration_id: str, instances: list[Instance]
             await db.flush()
         if dev is not None:
             add_source(dev, inst.provider)
+            if dev.device_type in (DeviceType.workstation, DeviceType.unknown, None) and \
+                    type_from_os(dev.os, DeviceType.server) == DeviceType.server:
+                dev.device_type = DeviceType.server   # a cloud VM isn't a laptop (a cloud desktop's Windows 11 still says so)
             dev.is_internet_exposed = exposed
             await _sync_cloud_tags(db, dev, inst, tag_cache)
         row.integration_id, row.account, row.region = integration_id, (inst.account or "")[:128] or None, (inst.region or "")[:64] or None

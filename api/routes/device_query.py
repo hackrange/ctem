@@ -13,7 +13,7 @@ from sqlalchemy.sql.functions import FunctionElement
 
 import api.models.tag  # noqa: F401  -- aliased() below configures mappers, so every related model must be loaded
 import api.models.vuln  # noqa: F401
-from api.core.device_match import SOURCE_CODES, source_list
+from api.core.device_match import SOURCE_CODES, normalize_mac, source_list
 from api.core.encryption import search_hash
 from api.models.device import Device, DeviceAssignment, DeviceTag, DeviceType, RiskGrade, HIDDEN_BY_DEFAULT, NON_HOST_TYPES
 from api.models.user import User
@@ -215,7 +215,7 @@ def build_query(scope, q: str | None, grade: str | None, device_type: DeviceType
             Device.id.in_(tagged_like),
             Device.hostname.ilike(like, escape="\\"),
             Device.fqdn.ilike(like, escape="\\"),
-            func.upper(Device.mac_address) == q.upper(),
+            func.lower(Device.mac_address) == (normalize_mac(q) or "").lower(),   # any spelling finds it
             Device.ip_hash.in_(hashes),
             Device.public_ip_hash.in_(hashes),   # the public address it reaches the internet from (EDR)
             Device.last_login_user_hash.in_(hashes),

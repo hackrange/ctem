@@ -11,9 +11,7 @@ Pagination: offset/limit 200, stop on empty page (short page != end of data).
 """
 from __future__ import annotations
 
-import hashlib
 import html
-import json
 import logging
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -21,14 +19,13 @@ from urllib.parse import urlparse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from api.core.ai_inventory import sharing_label
 from api.core.ssrf import safe_client
 from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
 
 log = logging.getLogger("open-ctem.grip")
 
-_PAGE = 200
-_MAX_PAGES = 1000
 
 
 @register(Vendor.grip)
@@ -58,6 +55,7 @@ class GripSecurityConnector(BaseConnector):
             # Old setting from when FairTPRM was expected to relay Grip; it never did, so ignore it
             log.warning("Grip: ignoring fairtprm_grip_passthrough; FairTPRM doesn't relay Grip data")
 
+        self._missing, self._read, self.warnings = [], 0, []
         from api.integrations import grip_extras
         ext_count, self._risky_by_person = await grip_extras.sync_extensions(self, db)
         counts = [
@@ -71,6 +69,8 @@ class GripSecurityConnector(BaseConnector):
             await self._sync_users(db),
         ]
         total = sum(counts)
+        from api.integrations.grip_pages import finish
+        finish(self, total)
         log.info("Grip sync complete: %d records across ITDR/posture/saas/ai/users", total)
         return total
 
@@ -263,7 +263,7 @@ class GripSecurityConnector(BaseConnector):
                 "owner_display": _mask_email(owner_mail) if owner_mail else None,
                 "is_connected_to_internet": agent.get("isConnectedToInternet"),
                 "saas_scopes": agent.get("saasScopes") or [],
-                "sharing": agent.get("sharingAttributes"),
+                "sharing": sharing_label(agent.get("sharingAttributes")),
                 # Grip's review state (New, Sanctioned, Unsanctioned...) and the platform it's built on (the host only)
                 "sanction_state": str(agent.get("sanctionState") or "")[:32] or None,
                 "platform": (urlparse(str(agent.get("siteUrl") or "")).hostname or "")[:120] or None,
@@ -339,37 +339,8 @@ class GripSecurityConnector(BaseConnector):
     # ── HTTP helpers ──────────────────────────────────────────────────────────
 
     async def _paginate(self, url: str) -> list[dict]:
-        seen_hashes: set[str] = set()
-        results: list[dict] = []
-        offset = 0
-
-        for _ in range(_MAX_PAGES):
-            async with safe_client() as client:
-                resp = await client.get(
-                    url, headers=self._headers(),
-                    params={"limit": _PAGE, "offset": offset},
-                )
-            if resp.status_code != 200:
-                log.warning("Grip %s returned %d", url, resp.status_code)
-                break
-
-            page = resp.json()
-            # Response is either a list or {"items": [...]} or {"data": [...]}
-            items = page if isinstance(page, list) else (page.get("items") or page.get("data") or [])
-
-            if not items:
-                break  # empty page = done (short page != end of data per Grip docs)
-
-            page_hash = hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
-            if page_hash in seen_hashes:
-                log.warning("Grip pagination loop detected at offset %d, stopping", offset)
-                break
-            seen_hashes.add(page_hash)
-
-            results.extend(items)
-            offset += len(items)
-
-        return results
+        from api.integrations.grip_pages import paginate
+        return await paginate(self, url)
 
     async def _get_json(self, url: str):
         """One GET (an item's detail); None if Grip refuses it."""

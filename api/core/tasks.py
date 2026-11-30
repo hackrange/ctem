@@ -487,10 +487,10 @@ async def _record_snapshots():
     from api.dashboards import snapshots
     from api.dashboards.m_directory import record_snapshots as rec
     async for db in get_session():
-        from api.core.device_ou import backfill
-        from api.core.finding_domain import fill
-        await backfill(db)   # OU keys for devices synced before they existed
-        await fill(db)       # Infrastructure / Code / Web app types on rows written before they existed
+        from api.core import device_mac, device_ou, finding_domain
+        await device_ou.backfill(db)   # OU keys for devices synced before they existed
+        await device_mac.backfill(db)  # MACs stored in a feed's own spelling before 1.33.5
+        await finding_domain.fill(db)  # Infrastructure / Code / Web app types on rows written before they existed
         await rec(db)
         await snapshots.record(db)
         from api.core.software_ingest import prune

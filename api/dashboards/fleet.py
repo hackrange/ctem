@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, or_, select, union
 
 from api.models.device import Device, DeviceType
 
@@ -57,8 +57,10 @@ def active(days: int = 30):
 
 
 def cloud_ids():
+    """Devices that live in a cloud: matched to a cloud inventory record, or a CSPM resource with no host behind it."""
     from api.models.cloud import CloudAsset
-    return select(CloudAsset.device_id).where(CloudAsset.device_id.is_not(None))
+    return union(select(CloudAsset.device_id).where(CloudAsset.device_id.is_not(None)),
+                 select(Device.id).where(Device.device_type == DeviceType.cloud_resource))
 
 
 def scoped(ctx) -> list:

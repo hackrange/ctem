@@ -144,14 +144,19 @@ class TaniumConnector(BaseConnector):
         return count
 
     async def _endpoint_page(self, db: AsyncSession, page: list[dict], enc: bool) -> tuple[int, list[str]]:
-        from api.core.device_match import add_source, find_devices, host_os, type_from_os
+        from api.core.device_match import add_source, find_devices, host_os, kind_from_inventory, server_evidence, type_from_os
         from api.core.encryption import search_hash
-        from api.models.device import Device, DeviceType
+        from api.models.device import DeviceType
         count = 0
         from api.core.device_claim import claim_devices
+
+        def facts(p):
+            os_ = p.get("os") or {}
+            return (_clean(os_.get("name")), _clean(os_.get("platform"), 32), _clean(p.get("chassisType"), 40), p.get("isVirtual"))
         names = [(p["name"], p.get("domainName") and f"{p['name']}.{p['domainName']}") for p in page]
+        kinds = {p["name"]: kind_from_inventory(*facts(p)) for p in page}
         hit = await find_devices(db, names)
-        new = [(n[:253], f, {"source": SOURCE, "device_type": DeviceType.workstation}) for n, f in names if n not in hit]
+        new = [(n[:253], f, {"source": SOURCE, "device_type": kinds[n]}) for n, f in names if n not in hit]
         if new:
             hit.update(await claim_devices(db, new))   # made once, even when another sync meets them too
         devs = []
@@ -162,6 +167,8 @@ class TaniumConnector(BaseConnector):
             add_source(dev, SOURCE)
             dev.os = host_os(dev.os, _clean((p.get("os") or {}).get("name")))
             dev.device_type = type_from_os(dev.os, dev.device_type)
+            if dev.device_type in (DeviceType.workstation, DeviceType.unknown, None) and server_evidence(*facts(p)):
+                dev.device_type = DeviceType.server   # a Linux VM Tanium met first was typed workstation before 1.33.5
             if not dev.ip and _clean(p.get("ipAddress"), 45):
                 dev.ip, dev.ip_hash = p["ipAddress"], search_hash(p["ipAddress"])
             macs = [m for m in p.get("macAddresses") or [] if _clean(m, 17)]

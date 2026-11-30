@@ -92,15 +92,20 @@ async def apply_epss(db: AsyncSession, scores: dict[str, float], asked: list[str
     if not scores and not asked:
         return 0
     now = datetime.now(timezone.utc)
-    have: dict[str, float | None] = {}
+    # Every row's value: two scanners can each have a row for one CVE, and a blank one must still get filled
+    have: dict[str, list[float | None]] = {}
     keys = list(scores)
     for i in range(0, len(keys), 1000):   # one bind per CVE: the driver refuses more than 32,767 in a query
-        have.update({(c or "").strip().upper(): e for c, e in (await db.execute(
-            select(Vulnerability.cve_id, Vulnerability.epss_score).where(Vulnerability.cve_id.in_(keys[i:i + 1000])))).all()})
-    moved = {c: s for c, s in scores.items() if have.get(c) is None or abs(have[c] - s) > 1e-9}
+        for c, e in (await db.execute(select(Vulnerability.cve_id, Vulnerability.epss_score)
+                                      .where(Vulnerability.cve_id.in_(keys[i:i + 1000])))).all():
+            have.setdefault((c or "").strip().upper(), []).append(e)
+
+    def off(c: str, s: float, by: float) -> bool:
+        return not have.get(c) or any(e is None or abs(e - s) > by for e in have[c])
+    moved = {c: s for c, s in scores.items() if off(c, s, 1e-9)}
     # FIRST nudges almost every score daily; rescore only for a move that shifts a finding's score
     # (half a percentage point = 0.15 of 100); smaller drift is written and picked up by the daily full rescore
-    big = {c: s for c, s in moved.items() if have.get(c) is None or abs(have[c] - s) >= EPSS_RESCORE_STEP}
+    big = {c: s for c, s in moved.items() if off(c, s, EPSS_RESCORE_STEP - 1e-12)}
     for batch, stamp in ((big, True), ({c: s for c, s in moved.items() if c not in big}, False)):
         if batch:
             vals = {"epss_score": bindparam("e"), "epss_updated_at": now, **({"score_inputs_at": now} if stamp else {})}
@@ -125,10 +130,12 @@ async def _epss_due(db: AsyncSession, cves: list[str]) -> list[str]:
 
     def aware(dt):   # SQLite hands timestamps back without a zone; they were written in UTC
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    recent = {(c or "").strip().upper() for c, at in (await db.execute(
-        select(Vulnerability.cve_id, Vulnerability.epss_updated_at).where(Vulnerability.epss_updated_at.isnot(None)))).all()
-        if aware(at) >= fresh}
-    return [c for c in cves if c not in recent]
+    stale = set()   # any row for the CVE never asked or asked before today (a new scanner's row counts too)
+    for c, at in (await db.execute(select(Vulnerability.cve_id, Vulnerability.epss_updated_at)
+                                      .where(Vulnerability.cve_id.isnot(None)))).all():
+        if at is None or aware(at) < fresh:
+            stale.add((c or "").strip().upper())
+    return [c for c in cves if c in stale]
 
 
 async def enrich(db: AsyncSession) -> dict:

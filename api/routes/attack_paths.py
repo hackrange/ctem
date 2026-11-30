@@ -72,36 +72,41 @@ async def list_attack_chains(
 async def list_pivot_points(
     _: User = Depends(require_cyber_or_admin),
     db: AsyncSession = Depends(get_session),
-    limit: int = Query(20, le=100),
+    limit: int = Query(20, ge=1, le=100),
 ):
     """
     Devices that appear in the most attack chains -- highest lateral movement risk.
-    Fixing these cuts the most paths simultaneously.
+    Fixing these cuts the most paths simultaneously. Same chain model as /chains: two hosts with reachable
+    findings in one /24, so a host is in (reachable hosts in its subnet - 1) chains.
     """
-    result = await db.execute(
-        select(Device)
-        .where(Device.is_internet_exposed == True)  # noqa: E712
-        .order_by(Device.risk_score.desc().nullslast())
-        .limit(limit)
-    )
-    devices = result.scalars().all()
-
-    # Enrich with open reachable finding count
-    pivot_data = []
+    from sqlalchemy import func
+    live = (Finding.status.in_([FindingStatus.open, FindingStatus.in_progress]), Finding.is_reachable == True,  # noqa: E712
+            in_scope_findings())
+    counts = {r[0]: (r[1], r[2] or 0) for r in (await db.execute(
+        select(Finding.device_id, func.count(), func.count().filter(Vulnerability.is_kev == True))  # noqa: E712
+        .join(Vulnerability, Vulnerability.id == Finding.vuln_id).where(*live, Finding.device_id.is_not(None))
+        .group_by(Finding.device_id))).all()}
+    reach = select(Finding.device_id).where(*live).distinct()   # a subquery: a big fleet has more ids than binds allow
+    devices = (await db.execute(select(Device.id, Device.hostname, Device.ip, Device.device_type, Device.risk_score,
+                                       Device.risk_grade, Device.is_internet_exposed).where(Device.id.in_(reach)))).all() \
+        if counts else []
+    devices = [d for d in devices if d.id in counts]
+    per_subnet: dict[str, int] = {}
     for d in devices:
-        f_result = await db.execute(
-            select(Finding)
-            .options(selectinload(Finding.vuln))
-            .where(
-                Finding.device_id == d.id,
-                Finding.status.in_([FindingStatus.open, FindingStatus.in_progress]),
-                Finding.is_reachable == True,  # noqa: E712
-                in_scope_findings(),
-            )
-        )
-        reachable_findings = f_result.scalars().all()
-        kev_count = sum(1 for f in reachable_findings if f.vuln and f.vuln.is_kev)
+        if (net := _subnet(d.ip)):
+            per_subnet[net] = per_subnet.get(net, 0) + 1
 
+    def chains(d) -> int:
+        return max(0, per_subnet.get(_subnet(d.ip), 1) - 1) if _subnet(d.ip) else 0
+    ranked = sorted(devices, key=lambda d: (chains(d), counts[d.id][1], d.risk_score or 0), reverse=True)[:limit]
+    tops: dict = {}
+    if ranked:   # the worst findings for just the hosts shown, in one query
+        for f in (await db.execute(select(Finding).options(selectinload(Finding.vuln))
+                                   .where(*live, Finding.device_id.in_([d.id for d in ranked])))).scalars().all():   # at most 100
+            tops.setdefault(f.device_id, []).append(f)
+    pivot_data = []
+    for d in ranked:
+        n, kev = counts[d.id]
         pivot_data.append({
             "device_id": str(d.id),
             "hostname": d.hostname,
@@ -109,15 +114,14 @@ async def list_pivot_points(
             "device_type": d.device_type.value if d.device_type else None,
             "risk_score": d.risk_score,
             "risk_grade": d.risk_grade,
-            "reachable_findings": len(reachable_findings),
-            "kev_findings": kev_count,
+            "chains": chains(d),
+            "reachable_findings": n,
+            "kev_findings": kev,
             "is_internet_exposed": d.is_internet_exposed,
-            "top": _top(reachable_findings),
-            "pivot_risk": "critical" if kev_count >= 2 else "high" if kev_count == 1 else "medium",
+            "top": _top(tops.get(d.id, [])),
+            "pivot_risk": "critical" if kev >= 2 else "high" if kev == 1 else "medium",
         })
-
-    pivot_data.sort(key=lambda p: (p["kev_findings"], p["risk_score"] or 0), reverse=True)
-    return {"pivot_points": pivot_data, "total": len(pivot_data)}
+    return {"pivot_points": pivot_data, "total": len(counts)}
 
 
 @router.get("/summary")
@@ -164,6 +168,10 @@ def _top(findings: list) -> list[dict]:
              "kev": bool(f.vuln and f.vuln.is_kev)} for f in worst[:TOP]]
 
 
+def _subnet(ip: str | None) -> str | None:
+    return ".".join(ip.split(".")[:3]) if ip and ip.count(".") == 3 else None
+
+
 BIG_SUBNET = 64   # past this many hosts in one /24, only its strongest hosts can make the top chains
 
 
@@ -182,8 +190,7 @@ def _build_chains(by_device: dict, all_findings: list, limit: int | None = None)
         if f.device and f.device_id:
             ip = f.device.ip
             device_ips[str(f.device_id)] = ip
-            if ip:
-                subnet = ".".join(ip.split(".")[:3])
+            if (subnet := _subnet(ip)):
                 subnet_map.setdefault(subnet, {})[str(f.device_id)] = None
 
     side: dict[str, dict] = {}
