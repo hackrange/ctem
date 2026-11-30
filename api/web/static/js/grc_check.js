@@ -4,7 +4,7 @@
   const API = `/api/v1/grc/checks/${encodeURIComponent(type)}`;
   const CHIP = { pass: 'chip--low', warning: 'chip--medium', fail: 'chip--critical', error: 'chip--high' };
   const LABEL = { device_type: 'Type', os: 'OS', cve_id: 'CVE', cvss: 'CVSS', kev: 'KEV', ad_last_logon: 'AD last logon', risk_grade: 'Risk grade' };
-  let asset = '', table = null;
+  let asset = '', table = null, group = new URLSearchParams(location.search).get('group') || '';
   // The SLA check's drill-down: the lists behind its numbers, filtered to findings past SLA
   const ASSET_LIST = { workstation: 'device_type=workstation', server: 'device_type=server', network: 'device_type=network_device',
                        cloud: 'asset=cloud', code: 'asset=repositories', web: 'asset=sites', unknown: 'device_type=unknown',
@@ -44,11 +44,31 @@
       if (table) table.reload(true);
     });
   }
+  // A check that sorts its rows into tabs (EDR: missing, can't run, unidentified); the first tab is the one to fix
+  function tabs(d) {
+    const g = (d.details || {}).groups;
+    if (!Array.isArray(g) || !g.length) { group = ''; return; }
+    if (!g.some(x => x.key === group)) group = g[0].key;
+    const nav = document.getElementById('ck-tabs');
+    nav.hidden = false;
+    nav.innerHTML = g.map(x => `<a href="?group=${encodeURIComponent(x.key)}" role="tab" data-group="${esc(x.key)}"
+      class="page-tabs__tab${x.key === group ? ' is-active' : ''}" aria-selected="${x.key === group}">${esc(x.label)} (${esc(n(x.count))})</a>`).join('');
+    nav.onclick = e => {
+      const a = e.target.closest('[data-group]');
+      if (!a) return;
+      e.preventDefault();
+      group = a.dataset.group;
+      tabs(d);
+      if (table) table.reload(true);
+    };
+  }
   const label = k => LABEL[k] || k.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
   const when = s => (s ? new Date(s).toLocaleString() : '--');
   const cell = v => (v === true ? 'yes' : v === false ? 'no' : v === null || v === undefined || v === '' ? '--' : String(v));
 
   document.getElementById('ck-csv').href = `${API}/report?format=csv`;
+
+  const todo = d => (Array.isArray((d.details || {}).groups) ? Number(d.details.groups[0].count || 0) : d.all_items);
 
   function header(d) {
     const c = d.check;
@@ -59,7 +79,7 @@
     document.getElementById('ck-result').innerHTML = `
       <span class="chip ${CHIP[d.result] || 'chip--info'}">${esc(d.result)}</span> ${esc(d.summary)}
       <div class="text-muted" style="margin-top:6px">Measured ${esc(when(d.measured_at))}.
-        ${esc(d.all_items.toLocaleString())} item${d.all_items === 1 ? '' : 's'} to remediate${d.truncated ? ' (list capped)' : ''}.
+        ${esc(todo(d).toLocaleString())} item${todo(d) === 1 ? '' : 's'} to remediate${d.truncated ? ' (list capped)' : ''}.
         ${rules ? `Scoped by curated rule: ${rules}.` : ''}</div>`;
   }
 
@@ -76,6 +96,7 @@
     }
     header(first);
     drill(first);
+    tabs(first);
     if (!first.columns.length) {
       document.getElementById('ck-table').innerHTML = '<p class="text-muted text-sm" style="padding:16px">This check has no item list.</p>';
       return;
@@ -90,7 +111,7 @@
       mount: document.getElementById('ck-table'), endpoint: `${API}/items`, listKey: 'items', columns,
       defaultSort: first.columns[0], defaultOrder: 'asc', pageSize: 50, syncUrl: true,
       emptyText: first.all_items ? 'No items match' : 'Nothing to remediate',
-      params: () => ({ q: document.getElementById('ck-search').value.trim(), ...(asset ? { asset } : {}) }),
+      params: () => ({ q: document.getElementById('ck-search').value.trim(), ...(asset ? { asset } : {}), ...(group ? { group } : {}) }),
       rowHref: r => (r.device_id ? `/devices/${encodeURIComponent(r.device_id)}` : ''),
       onLoad: header,
     });

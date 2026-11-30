@@ -7,6 +7,13 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.37.0] - 2026-11-30
+
+### Changed
+- EDR coverage counts only devices that can run an EDR agent, as decided by the device type evidence: a device with EDR counts as covered, a device that can run an agent and doesn't have one is a gap. Devices that can't run one (printers, network gear, phones, cameras, storage, legacy Unix) and devices CTEM can't identify yet are no longer in the percentage, and the summary says how many of each. A device not classified yet counts by its type, as before. Curated rules still scope the check on top. The check is version 2, since its percentage changed meaning.
+- The EDR coverage check page has three tabs instead of one list: Missing EDR (the gaps to fix), Can't run EDR and Unidentified, each with the evidence that decided it. The signed report lists all three with an EDR status column.
+- The EDR coverage dashboard widget and the "without EDR" device count use the same scope.
+
 ## [1.36.0] - 2026-11-30
 
 ### Added

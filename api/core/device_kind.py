@@ -168,6 +168,22 @@ def classify(*, current: DeviceType, os_name: str | None, sources: set[str], edr
                 "no agent, OS or port evidence", None)
 
 
+EDR_GROUPS = {"missing": "Missing EDR", "cant_run": "Can't run EDR", "unidentified": "Unidentified"}
+_EDR_HOSTS = (*HOST, DeviceType.cloud_instance)
+
+
+def edr_group():
+    """SQL label for a host without EDR: missing (it can run one), cant_run, or unidentified (low confidence)."""
+    from sqlalchemy import and_, case, or_
+
+    from api.models.device import Device
+    new = Device.type_confidence.is_(None)   # not classified yet: go by its type
+    return case((or_(Device.agent_capable.is_(True), and_(new, Device.device_type.in_(_EDR_HOSTS))), "missing"),
+                (or_(Device.agent_capable.is_(False),
+                     and_(new, Device.device_type.notin_((*_EDR_HOSTS, DeviceType.unknown)))), "cant_run"),
+                else_="unidentified")
+
+
 AGENT_TAGS_KEY = "devices.agent_tags"   # tags a scanner puts on hosts that run its agent (Settings > Devices)
 
 

@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.core import device_kind
 from api.grc.checks import (
     DIRECTORY, EDR, HARDENING, Check, Outcome, Threshold, grade_high, now, pct, register,
 )
@@ -36,18 +37,29 @@ async def _rows(db: AsyncSession, *where) -> list[dict]:
 
 
 async def _edr(db: AsyncSession, t: dict, detail: bool) -> Outcome:
-    active = _active(t["active_days"])
-    total = await _count(db, active)
-    covered = await _count(db, active, Device.edr_active == True)  # noqa: E712
+    """Coverage of hosts that can run EDR; printers, network gear and unidentified devices are listed, not counted."""
+    active, group = _active(t["active_days"]), device_kind.edr_group()
+    covered = await _count(db, active, Device.edr_active.is_(True))
+    gaps = dict((await db.execute(select(group, func.count()).where(active, Device.edr_active.isnot(True))
+                                  .group_by(group))).all())
+    missing, cant, unknown = (gaps.get(k, 0) for k in device_kind.EDR_GROUPS)
+    total = covered + missing
     if not total:
-        return Outcome("error", "no active devices in CTEM, so coverage can't be measured")
+        return Outcome("error", "no active devices that can run EDR, so coverage can't be measured")
     p = pct(covered, total)
+    groups = [{"key": k, "label": v, "count": gaps.get(k, 0)} for k, v in device_kind.EDR_GROUPS.items()]
     out = Outcome(grade_high(p, t["pass_at"], t["warn_at"]),
-                  f"{p}% of active devices have healthy EDR ({covered:,} of {total:,})",
-                  {"active_devices": total, "with_edr": covered, "without_edr": total - covered, "coverage_pct": p})
+                  f"{p}% of active devices that can run EDR have it ({covered:,} of {total:,}); "
+                  f"{cant:,} can't run EDR and {unknown:,} are unidentified",
+                  {"active_devices": total + cant + unknown, "in_scope": total, "with_edr": covered, "without_edr": missing,
+                   "cant_run_edr": cant, "unidentified": unknown, "coverage_pct": p, "groups": groups})
     if detail:
-        out.columns = ["hostname", "os", "device_type", "last_seen", "sources"]
-        out.rows = await _rows(db, active, Device.edr_active == False)  # noqa: E712
+        out.columns = ["hostname", "edr_status", "device_type", "os", "evidence", "last_seen", "sources"]
+        found = await db.execute(select(Device, group).where(active, Device.edr_active.isnot(True))
+                                 .order_by(Device.hostname).limit(MAX_ROWS))
+        out.rows = [{**_row(d), "group": g, "edr_status": device_kind.EDR_GROUPS[g],
+                     "evidence": f"{d.type_confidence or 'unclassified'}: {d.type_evidence or 'no evidence yet'}"}
+                    for d, g in found.all()]
     return out
 
 
@@ -118,7 +130,7 @@ async def _stale_ad(db: AsyncSession, t: dict, detail: bool) -> Outcome:
 
 
 register(Check(
-    "ctem_edr_coverage", "EDR coverage", "Share of active devices with a healthy EDR agent", 1, EDR,
+    "ctem_edr_coverage", "EDR coverage", "Share of active devices that can run EDR with a healthy EDR agent", 2, EDR,
     ("NIST CSF DE.CM-01", "CIS 10.1", "ISO 27001 A.8.7", "SOC 2 CC6.8"),
     {"pass_at": Threshold(98, 50, 100, "pass at or above this %"), "warn_at": Threshold(90, 0, 100, "warning at or above this %"),
      "active_days": _ACTIVE}, _edr, device_scoped=True))

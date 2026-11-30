@@ -148,6 +148,7 @@ async def _items(db: AsyncSession, check: Check) -> tuple[dict, list[dict], list
 @router.get("/checks/{check_type}/items")
 async def check_items(check_type: str, q: str | None = Query(None, max_length=200),
                       asset: str | None = Query(None, pattern="^[a-z]{2,20}$", description="Only rows on this kind of asset"),
+                      group: str | None = Query(None, pattern="^[a-z_]{2,20}$", description="Only rows in this tab"),
                       sort: str | None = Query(None, max_length=40), order: str = Query("asc", pattern="^(asc|desc)$"),
                       limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=_REPORT_MAX),
                       user: User = Depends(require("grc.view")), db: AsyncSession = Depends(get_session)):
@@ -163,6 +164,8 @@ async def check_items(check_type: str, q: str | None = Query(None, max_length=20
         rows = [r for r in rows if any(needle in str(r.get(c) or "").lower() for c in columns)]
     if asset:   # the SLA check's breakdown: one kind of asset
         rows = [r for r in rows if r.get("asset_kind") == asset]
+    if group:   # a check's tabs (EDR: missing, can't run, unidentified)
+        rows = [r for r in rows if r.get("group") == group]
     if sort and _ITEM_SORT.match(sort) and sort in columns:   # only the check's own columns
         rows = sorted(rows, key=lambda r: _sort_key(r.get(sort)), reverse=order == "desc")
     if offset == 0:
