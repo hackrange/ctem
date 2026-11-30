@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.35.1] - 2026-11-30
+
+### Fixed
+- A host whose DNS suffix differs from its Active Directory domain (a disjoint namespace) no longer shows up as two devices. The directory names it `host.<AD domain>`, while scanners and agents resolve `host.<DNS suffix>`, and CTEM kept those apart, so the scanner's copy showed as a host without EDR in EDR coverage. The machine domain the EDR reports now counts as one of the device's domains when matching. Duplicates made this way are folded once after upgrading, the same way as in 1.33.4 (syncing paused while it runs, Audit Log entry), and a merged device keeps the EDR's domain, site, OU, policies and host firewall and USB state.
+- Merging duplicate devices never folds a website or a code repository into a host, or two repositories whose names differ only in case. They're named like hosts but aren't one.
+
 ## [1.35.0] - 2026-11-30
 
 ### Added

@@ -42,6 +42,24 @@ def device_domain(dev) -> str | None:
     return _domain(dev.fqdn) or _domain(dev.hostname)
 
 
+def _dns_name(name: str | None) -> str | None:
+    """A DNS domain (ad.acme.example), not a NetBIOS one (ACME) or an address."""
+    name = (name or "").strip().lower().rstrip(".")
+    return name[:253] if "." in name and not _is_ip(name) else None
+
+
+def device_domains(dev) -> list[str]:
+    """Its name's domain and the EDR's machine domain, which differ when DNS and AD don't match (disjoint namespace)."""
+    out = [d for d in (device_domain(dev), _dns_name(getattr(dev, "edr_domain", None))) if d]
+    return list(dict.fromkeys(out))
+
+
+def fits_domain(ours: str | None, dev) -> bool:
+    """A name in domain `ours` can be this device: no domain on either side, or one of its domains is related."""
+    doms = device_domains(dev)
+    return not doms or any(same_domain(ours, d) for d in doms)
+
+
 def same_domain(a: str | None, b: str | None) -> bool:
     """ad.acme.example and acme.example are one namespace; acme.example and acme.cloud aren't."""
     if a is None or b is None:
@@ -56,7 +74,7 @@ def _pick(candidates: list, name: str, fqdn: str | None = None):
         if (dev.hostname or "").lower() in wanted or (dev.fqdn or "").lower() in wanted:
             return dev
     ours = _domain(fqdn) or _domain(name)
-    fits = [d for d in candidates if same_domain(ours, device_domain(d))]
+    fits = [d for d in candidates if fits_domain(ours, d)]
     return min(fits, key=lambda d: (not d.ad_joined, d.created_at is None, d.created_at), default=None)
 
 

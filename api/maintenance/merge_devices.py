@@ -11,23 +11,31 @@ from collections import Counter, defaultdict
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.core.device_match import NOT_HOSTS, add_source, device_domain, host_key, same_domain, source_list
-from api.models.device import DeviceType
+from api.core.device_match import (NOT_HOSTS, add_source, device_domain, device_domains, host_key, same_domain,
+                                   source_list)
+from api.models.device import NON_HOST_TYPES, DeviceType
 
 log = logging.getLogger("open-ctem.merge_devices")
 
 _BATCH = 500
 # Fields a duplicate may know that the survivor doesn't (pairs travel together)
 _FILL = [("fqdn",), ("ip", "ip_hash"), ("mac_address",), ("os",), ("os_version",), ("ad_dn",),
-         ("last_login_user", "last_login_user_hash"), ("recent_logins",), ("owner_user_id",), ("source_id",)]
+         ("last_login_user", "last_login_user_hash"), ("recent_logins",), ("owner_user_id",), ("source_id",),
+         ("edr_domain",), ("edr_site",), ("edr_ou",), ("edr_posture",), ("edr_prevention_policy",),
+         ("edr_firewall_policy",), ("edr_usb_policy",), ("firewall_enabled",), ("usb_storage_blocked",)]
 _NEWEST = ["last_seen", "ad_last_logon"]
+
+
+def _related(a, b) -> bool:
+    """Some domain of one fits some domain of the other (a name's, or the machine domain the EDR reports)."""
+    return any(same_domain(x, y) for x in device_domains(a) for y in device_domains(b))
 
 
 def _clusters(rows: list) -> list[list]:
     """Rows in related domains (ad.acme.example ~ acme.example) end up together."""
     out: list[list] = []
     for d in rows:
-        home = [c for c in out if any(same_domain(device_domain(d), device_domain(x)) for x in c)]
+        home = [c for c in out if any(_related(d, x) for x in c)]
         merged = [d] + [x for c in home for x in c]
         out = [c for c in out if c not in home] + [merged]
     return out
@@ -38,7 +46,7 @@ def _home_for_short(clusters: list[list], primary: str | None) -> list | None:
     ad = [c for c in clusters if any(d.ad_joined for d in c)]
     if len(ad) == 1:
         return ad[0]
-    main = [c for c in clusters if any(same_domain(device_domain(d), primary) for d in c)]
+    main = [c for c in clusters if any(same_domain(x, primary) for d in c for x in device_domains(d))]
     return main[0] if primary and len(main) == 1 else None
 
 
@@ -46,7 +54,8 @@ def plan(devices: list, finding_counts: dict) -> tuple[list[tuple], list[tuple]]
     """Return ([(survivor, [losers])], [(key, reason)]) without touching anything."""
     groups: dict[str, list] = defaultdict(list)
     for d in devices:
-        if d.source not in NOT_HOSTS and host_key(d.hostname):
+        # Repositories, websites and cloud resources are named like hosts but never are one
+        if d.source not in NOT_HOSTS and d.device_type not in NON_HOST_TYPES and host_key(d.hostname):
             groups[host_key(d.hostname)].append(d)
     tally = Counter(device_domain(d) for d in devices if device_domain(d))
     primary = tally.most_common(1)[0][0] if tally else None
@@ -54,8 +63,8 @@ def plan(devices: list, finding_counts: dict) -> tuple[list[tuple], list[tuple]]
     for key, rows in groups.items():
         if len(rows) < 2:
             continue
-        clusters = _clusters([d for d in rows if device_domain(d)])
-        bare = [d for d in rows if not device_domain(d)]
+        clusters = _clusters([d for d in rows if device_domains(d)])
+        bare = [d for d in rows if not device_domains(d)]
         if bare:
             home = clusters[0] if len(clusters) == 1 else _home_for_short(clusters, primary) if clusters else None
             if home is not None:
