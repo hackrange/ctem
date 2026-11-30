@@ -158,6 +158,7 @@ _CI_CLASS_MAP = {
     "phone": "cmdb_ci_handheld_computing",
     "camera": "cmdb_ci_hardware",
     "storage": "cmdb_ci_hardware",
+    "mainframe": "cmdb_ci_mainframe",
     "unknown": "cmdb_ci_hardware",
 }
 

@@ -68,13 +68,13 @@ def _sla_breach(t: dict):
 # What kind of asset a finding is on, for the SLA check's breakdown (each links to the matching list)
 ASSET_KINDS = (("workstation", "Workstations"), ("server", "Servers"), ("network", "Network devices"), ("cloud", "Cloud"),
                ("code", "Code"), ("web", "Web apps"), ("printer", "Printers"), ("phone", "Phones"), ("camera", "Cameras"),
-               ("storage", "Storage"), ("unknown", "Other"))
+               ("storage", "Storage"), ("mainframe", "Mainframes"), ("unknown", "Other"))
 _KIND = case((Device.device_type == DeviceType.workstation, "workstation"), (Device.device_type == DeviceType.server, "server"),
              (Device.device_type == DeviceType.network_device, "network"),
              (Device.device_type.in_((DeviceType.cloud_instance, DeviceType.cloud_resource)), "cloud"),
              (Device.device_type == DeviceType.code_repository, "code"), (Device.device_type == DeviceType.website, "web"),
              *((Device.device_type == t, t.value) for t in (DeviceType.printer, DeviceType.phone, DeviceType.camera,
-                                                           DeviceType.storage)),
+                                                           DeviceType.storage, DeviceType.mainframe)),
              else_="unknown")
 
 

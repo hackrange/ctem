@@ -36,7 +36,9 @@ _OS_RULES: tuple[tuple[str, tuple[str, ...], DeviceType, bool | None], ...] = (
     ("management card", ("ilo", "idrac", "ipmi", "integrated lights", "network management card", "apc "),
      DeviceType.unknown, False),
     ("hypervisor", ("esxi",), DeviceType.server, False),
-    ("legacy Unix", ("aix", "hp-ux", "openvms", "hp vms", "solaris", "sunos"), DeviceType.server, False),
+    ("mainframe OS", ("aix", "z/os", "os/390", "mvs", "z/vm", "os/400", "as/400", "i5/os", "iseries", "ibm i 7", "ibm i v"),
+     DeviceType.mainframe, False),
+    ("legacy Unix", ("hp-ux", "openvms", "hp vms", "solaris", "sunos"), DeviceType.server, False),
     ("embedded BSD", ("freebsd", "netbsd", "openbsd"), DeviceType.unknown, None),
     ("Windows Server", ("windows server", "windows 2", "domain controller"), DeviceType.server, True),
     ("Windows", ("windows",), DeviceType.workstation, True),
@@ -107,7 +109,8 @@ def _host_type(current: DeviceType, os_type: DeviceType | None) -> DeviceType:
 
 
 def classify(*, current: DeviceType, os_name: str | None, sources: set[str], edr_vendor: str | None,
-             local_findings: bool, ports: set[int], ad_joined: bool = False, agent_tag: str | None = None) -> Kind | None:
+             local_findings: bool, ports: set[int], ad_joined: bool = False, agent_tag: str | None = None,
+             stale_ports: bool = False) -> Kind | None:
     """None for types another feed owns; otherwise the best-supported kind."""
     if current in OWNED:
         return None
@@ -129,6 +132,8 @@ def classify(*, current: DeviceType, os_name: str | None, sources: set[str], edr
 
     only = len(ports & _WINDOWS_ONLY)
     windows = only >= 2 if rule and rule[2] is False else (only >= 2 or (135 in ports and bool(ports & _SMB)))
+    if windows and stale_ports and os_type == DeviceType.phone:   # the address changed hands (DHCP) since the pentest
+        windows = False
     if windows:
         why = f"Windows ports open ({', '.join(map(str, sorted(ports & _WINDOWS_PORTS)))})"
         if rule and os_type not in HOST:
@@ -182,6 +187,21 @@ def edr_group():
                 (or_(Device.agent_capable.is_(False),
                      and_(new, Device.device_type.notin_((*_EDR_HOSTS, DeviceType.unknown)))), "cant_run"),
                 else_="unidentified")
+
+
+def _stale_pentest(d) -> bool:
+    """Ports only a pentest saw, a week or more before a scanner last saw the address."""
+    from datetime import datetime, timedelta
+    try:
+        tested = datetime.fromisoformat(str((d.pentest or {}).get("tested_at") or ""))
+    except ValueError:
+        return False
+    seen = d.last_seen
+    if not seen or d.alive_ports:
+        return False
+    if seen.tzinfo is None or tested.tzinfo is None:
+        seen, tested = seen.replace(tzinfo=None), tested.replace(tzinfo=None)
+    return tested < seen - timedelta(days=7)
 
 
 AGENT_TAGS_KEY = "devices.agent_tags"   # tags a scanner puts on hosts that run its agent (Settings > Devices)
@@ -241,7 +261,7 @@ async def run(db, apply: bool = True, only: list[str] | None = None) -> dict:
             continue
         k = classify(current=d.device_type, os_name=d.os, sources=set(source_list(d)), edr_vendor=d.edr_vendor,
                      local_findings=d.id in local, ports=seen[d.id] - noise, ad_joined=bool(d.ad_joined),
-                     agent_tag=tagged.get(d.id))
+                     agent_tag=tagged.get(d.id), stale_ports=_stale_pentest(d))
         if k is None:
             continue
         if k.device_type != d.device_type:

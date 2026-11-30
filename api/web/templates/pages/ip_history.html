@@ -15,7 +15,9 @@
 
 <div class="panel" style="margin-bottom:16px">
   <form id="ih-form" class="panel__body" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-    <label class="text-sm">IP address<input id="ih-ip" class="form-input text-mono" maxlength="45" placeholder="10.4.2.17 or 203.0.113.5" style="width:220px;display:block"></label>
+    <label class="text-sm">IP, hostname, MAC, account or UPN<input id="ih-ip" class="form-input text-mono" maxlength="255"
+      placeholder="10.4.2.17, LAPTOP-123, 4c:5e:0c:12:34:56, jdoe, jdoe@acme.example" style="width:320px;display:block"
+      title="An IP address; a hostname (short or full); a MAC in any format (aa:bb, aa-bb, aabb), whole or part; a sAMAccountName (DOMAIN\ optional); or a UPN"></label>
     <label class="text-sm">Match<select id="ih-scope" class="filter-select" style="display:block"><option value="exact">This address</option>
       <option value="net">Anything in its /24 (IPv6 /64)</option></select></label>
     <label class="text-sm">At (<span data-zone-label>GMT</span>)<input id="ih-at" type="datetime-local" class="form-input" style="display:block"></label>
@@ -31,7 +33,7 @@
 
 <div class="panel" style="padding:0">
   <div class="panel__header"><span class="panel__title" id="ih-title">Results</span><span id="ih-since" class="text-sm text-muted"></span></div>
-  <div id="ih-results" class="panel__body text-sm text-muted">Search by an IP address. You can also open an asset's or a person's history from a result.</div>
+  <div id="ih-results" class="panel__body text-sm text-muted">Search by an IP address, hostname, MAC address, account or UPN. You can also open an asset's or a person's history from a result.</div>
 </div>
 {% endblock %}
 

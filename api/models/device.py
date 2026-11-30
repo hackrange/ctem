@@ -24,6 +24,7 @@ class DeviceType(str, enum.Enum):
     phone = "phone"                       # a handset or tablet: iOS, iPadOS, Android
     camera = "camera"                     # an IP camera or video recorder
     storage = "storage"                   # a NAS or SAN appliance
+    mainframe = "mainframe"               # IBM big iron: z/OS, IBM i (AS/400) and AIX on Power
     unknown = "unknown"
 
 

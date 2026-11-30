@@ -20,7 +20,7 @@ TYPE_LABEL = {"any": "All types", "compute": "Workstations and servers", "networ
               "workstation": "Workstations", "server": "Servers", "unknown": "Other devices",
               "code_repository": "Code (SAST)", "website": "Web applications (DAST)", "cloud_instance": "Cloud instances",
               "cloud_resource": "Cloud resources (CSPM)", "printer": "Printers", "phone": "Phones", "camera": "Cameras",
-              "storage": "Storage (NAS)"}
+              "storage": "Storage (NAS)", "mainframe": "Mainframes"}
 MISSING = ("none", "edr", "scanner", "either")
 MISSING_LABEL = {"none": "Everything", "edr": "Without EDR", "scanner": "Without a vulnerability scanner",
                  "either": "Without EDR or a scanner"}

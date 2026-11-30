@@ -127,7 +127,7 @@ def _prompt(text: str, schema: dict) -> str:
           "check's defaults (list the defaults too to add to them). Example: 'admin sign-ins should also catch adm_ "
           "accounts, and leave out the JUMP servers' ->\n"
         + json.dumps(_ADMIN_JUMP)
-        + "\n\nCTEM types devices from evidence (printer, phone, camera, storage, network_device), but a device it "
+        + "\n\nCTEM types devices from evidence (printer, phone, camera, storage, mainframe, network_device), but a device it "
           "couldn't identify stays 'unknown', so to leave a kind of device out, exclude it by device_types AND by "
           "os_contains words. Example: 'EDR coverage should "
           "not consider printers or network devices' ->\n"

@@ -46,7 +46,7 @@
   }
   const labels = () => document.querySelectorAll('[data-zone-label]').forEach(e => { e.textContent = zoneName(); });
 
-  $('ih-ip').value = url.get('ip') || '';
+  $('ih-ip').value = url.get('q') || url.get('ip') || '';
   $('ih-scope').value = url.get('scope') === 'net' ? 'net' : 'exact';
   for (const k of ['at', 'from', 'to']) $(`ih-${k}`).value = toWall(url.get(k));
   labels();
@@ -63,14 +63,14 @@
   async function search() {
     const q = new URLSearchParams();
     const ip = $('ih-ip').value.trim();
-    if (ip) q.set('ip', ip);
+    if (ip) q.set('q', ip);   // the server works out whether it's an address, a name, a MAC or an account
     if ($('ih-scope').value === 'net') q.set('scope', 'net');
     for (const k of ['at', 'from', 'to']) { const v = toGmt($(`ih-${k}`).value); if (v) q.set(k, v); }
     if (asset) q.set('device', asset);
     if (person) q.set('user', person);
     history.replaceState(null, '', `?${q}${tz !== GMT ? `&tz=${encodeURIComponent(tz)}` : ''}`);
     const box = $('ih-results');
-    if (!ip && !asset && !person) { box.textContent = 'Search by an IP address.'; return; }
+    if (!ip && !asset && !person) { box.textContent = 'Search by an IP address, hostname, MAC address, account or UPN.'; return; }
     box.textContent = 'Searching...';
     try {
       const r = await fetch(`/api/v1/ip-history?${q}&limit=500`, { headers: { Accept: 'application/json' } });
@@ -78,9 +78,11 @@
       if (!r.ok) { box.textContent = typeof d.detail === 'string' ? d.detail : 'That search did not work.'; return; }
       filterNote(d);
       $('ih-since').textContent = d.history_since ? `History kept since ${show(d.history_since)}` : 'No history recorded yet';
-      $('ih-title').textContent = `Results (${d.total.toLocaleString()})`;
+      const m = d.matched;
+      $('ih-title').textContent = `Results (${d.total.toLocaleString()})` + (m ? ` · matched ${m.assets.toLocaleString()} asset${m.assets === 1 ? '' : 's'}`
+        + `${m.mac ? ' by MAC or name' : ''} and ${m.people.toLocaleString()} ${m.people === 1 ? 'person' : 'people'}` : '');
       if (!d.sightings.length) {
-        box.textContent = d.history_since ? 'Nothing held that address in that time.' : 'No history recorded yet: it starts with the first hourly run.';
+        box.textContent = d.history_since ? (m ? 'No address history for that name in that time.' : 'Nothing held that address in that time.') : 'No history recorded yet: it starts with the first hourly run.';
         return;
       }
       box.classList.remove('text-muted');

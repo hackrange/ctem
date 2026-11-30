@@ -11,8 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 SCHEMA_ID = "open-ctem/curated-rule@1"
 CUSTOM_SCHEMA_ID = "open-ctem/custom-check@1"   # a rule that defines a new check (api/rules/custom.py)
-DEVICE_TYPES = ("workstation", "server", "network_device", "printer", "phone", "camera", "storage", "cloud_instance",
-                "unknown")
+DEVICE_TYPES = ("workstation", "server", "network_device", "printer", "phone", "camera", "storage", "mainframe",
+                "cloud_instance", "unknown")
 INVENTORY = ("in_use", "shipped", "lost", "stolen", "returned")
 CRITICALITY = ("Very High", "High", "Medium", "Low", "Very Low")
 

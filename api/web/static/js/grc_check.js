@@ -9,7 +9,7 @@
   const ASSET_LIST = { workstation: 'device_type=workstation', server: 'device_type=server', network: 'device_type=network_device',
                        cloud: 'asset=cloud', code: 'asset=repositories', web: 'asset=sites', unknown: 'device_type=unknown',
                        printer: 'device_type=printer', phone: 'device_type=phone', camera: 'device_type=camera',
-                       storage: 'device_type=storage' };
+                       storage: 'device_type=storage', mainframe: 'device_type=mainframe' };
   const n = v => Number(v || 0).toLocaleString();
 
   function drill(d) {

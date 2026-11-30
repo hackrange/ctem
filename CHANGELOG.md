@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.38.0] - 2026-11-30
+
+### Added
+- Device type mainframe, for IBM z/OS and z/VM, IBM i (AS/400, OS/400) and AIX, in the inventory and CMDB filters and icons, curated rules, dashboards and the SLA breakdown. These can't run an EDR agent, so EDR coverage lists them under Can't run EDR. AIX was a legacy Unix server before.
+- Threat Hunt > IP Address Usage History searches by hostname (short or full, including the name an asset had then), MAC address in any format (`aa:bb:cc:dd:ee:ff`, `aa-bb-...`, `aabb.ccdd.eeff`, bare hex), whole or part, sAMAccountName (with or without `DOMAIN\`) or UPN, as well as by IP address, from the same box. Results say how many assets and people the search matched.
+
+### Fixed
+- A device whose newer OS fingerprint says phone (Apple iOS, Android) is a phone even when a pentest at least a week older saw Windows ports on the same address: the address changed hands. Ports the network probe still sees, and print ports, count as before.
+
 ## [1.37.0] - 2026-11-30
 
 ### Changed

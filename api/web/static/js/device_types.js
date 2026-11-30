@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   let tags = [];
   const LABEL = { workstation: 'Workstation', server: 'Server', network_device: 'Network device', printer: 'Printer',
-                  phone: 'Phone', camera: 'Camera', storage: 'Storage (NAS)', unknown: 'Unknown' };
+                  phone: 'Phone', camera: 'Camera', storage: 'Storage (NAS)', mainframe: 'Mainframe', unknown: 'Unknown' };
   function cell(row, text, right) {
     const td = row.insertCell();
     td.textContent = text;

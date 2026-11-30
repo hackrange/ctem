@@ -1,12 +1,14 @@
 """Threat Hunt > IP Address Usage History (admin, cyber): who held an address, and when (GMT).
 
 Search by an address (exactly, or anything in its /24, IPv6 /64), optionally at a moment or within a window, or by
-an asset or a person to see every address they held. Each answer says how the address was tied to the asset and how
+an asset or a person to see every address they held. One box takes any of these: an address, a hostname (as it is
+now or was then), a MAC in any spelling, a sAMAccountName (DOMAIN\\ optional) or a UPN. Each answer says how the address was tied to the asset and how
 the person was tied to it. Times are GMT; the page shows them in another time zone on request. Every search is
 audited. The address is encrypted at rest; it is found by its keyed hash, never by text."""
 from __future__ import annotations
 
 import ipaddress
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -20,7 +22,17 @@ from api.models.ip_history import IpSighting
 from api.models.user import User
 
 router = APIRouter(prefix="/api/v1/ip-history", tags=["hunt"])
-SLACK = timedelta(hours=1)   # sightings are hourly: a moment within an hour of a span's ends counts as inside it
+SLACK = timedelta(hours=1)
+_TERM = r"^[^\x00-\x1f<>%*]+$"
+_MAC = re.compile(r"^[0-9a-f]{2}([:.\- ]?[0-9a-f]{2})+$")   # any spelling: 99:00, 99-00, 9900, 9900.aabb
+_MAX_IDS = 200
+
+
+def _ip(v: str):
+    try:
+        return ipaddress.ip_address(v)
+    except ValueError:
+        return None
 
 
 def _when(v: str | None, what: str) -> datetime | None:
@@ -40,8 +52,53 @@ def _iso(d: datetime | None) -> str | None:
     return d.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _esc(v: str) -> str:
+    return v.replace("\\", "\\\\").replace("_", "\\_").replace("%", "\\%")
+
+
+def _mac(t: str) -> str:
+    """The hex digits of a MAC, whole or part, in any spelling; "" when it isn't one. Letters only ("cafe") only
+    when it's all 12, so a word isn't read as a MAC."""
+    digits = "".join(c for c in t if c in "0123456789abcdef")
+    if not _MAC.match(t) or len(digits) < 4:
+        return ""
+    return digits if len(digits) == 12 or any(c.isdigit() or c in ":.- " for c in t) else ""
+
+
+async def _resolve(db: AsyncSession, term: str) -> tuple[list, dict]:
+    """Assets and people a hostname, MAC, sAMAccountName or UPN names: conditions on sightings, and what matched."""
+    from sqlalchemy import false, or_
+
+    from api.core.encryption import search_hash
+    from api.models.device import Device
+    t = term.strip().lower()
+    name = t.rsplit("\\", 1)[-1]   # ACME\\jdoe -> jdoe
+    shortname = f"{_esc(name)}.%" if "." not in name else None   # a short name finds its FQDN
+    by_short = (lambda col: func.lower(col).like(shortname, escape="\\")) if shortname else (lambda col: false())
+    devices = select(Device.id).where(or_(func.lower(Device.hostname) == name, func.lower(Device.fqdn) == name,
+                                          by_short(Device.hostname), by_short(Device.fqdn)))
+    mac = _mac(t)
+    dev_ids = [str(i) for i in (await db.execute(devices.limit(_MAX_IDS))).scalars()]
+    if mac:   # whole or part, starting on a byte boundary
+        bare = func.replace(func.lower(Device.mac_address), ":", "")
+        found = (await db.execute(select(Device.id, bare).where(bare.like(f"%{mac}%")).limit(5000))).all()
+        dev_ids += [str(i) for i, m in found if any(m.startswith(mac, j) for j in range(0, len(m or ""), 2))]
+        dev_ids = list(dict.fromkeys(dev_ids))[:_MAX_IDS]
+    key = search_hash(name)
+    people = select(User.id).where(or_(func.lower(User.username) == name, User.upn_hash == key, User.upn_local_hash == key))
+    user_ids = [str(i) for i in (await db.execute(people.limit(_MAX_IDS))).scalars()]
+    conds = [func.lower(IpSighting.hostname) == name, by_short(IpSighting.hostname)]   # the name it had then
+    if dev_ids:
+        conds.append(IpSighting.device_id.in_(dev_ids))
+    if user_ids:
+        conds.append(IpSighting.user_id.in_(user_ids))
+    return conds, {"assets": len(dev_ids), "people": len(user_ids), "mac": bool(mac)}
+
+
 @router.get("")
 async def search(ip: str | None = Query(None, max_length=45, pattern=r"^[0-9A-Fa-f:.]+$"),
+                 q: str | None = Query(None, min_length=2, max_length=255, pattern=_TERM,
+                                       description="An address, hostname, MAC, sAMAccountName or UPN"),
                  scope: str = Query("exact", pattern="^(exact|net)$"),
                  at: str | None = Query(None, max_length=40), since: str | None = Query(None, alias="from", max_length=40),
                  until: str | None = Query(None, alias="to", max_length=40),
@@ -51,7 +108,14 @@ async def search(ip: str | None = Query(None, max_length=45, pattern=r"^[0-9A-Fa
     from api.core.encryption import search_hash
     from api.core.ip_history import net
     from api.models.settings import AuditLog
-    where, what = [], []
+    where, what, matched = [], [], None
+    if q and q.strip() and _ip(q.strip()) is not None:
+        ip, q = q.strip(), None
+    if q and q.strip():
+        from sqlalchemy import or_
+        conds, matched = await _resolve(db, q)
+        where.append(or_(*conds))
+        what.append(f"name {q.strip()[:120]}")
     if ip:
         try:
             a = ipaddress.ip_address(ip.strip())
@@ -66,7 +130,7 @@ async def search(ip: str | None = Query(None, max_length=45, pattern=r"^[0-9A-Fa
         where.append(IpSighting.user_id == str(user))
         what.append(f"person {user}")
     if not where:
-        raise HTTPException(400, detail="Search by an IP address, an asset or a person")
+        raise HTTPException(400, detail="Search by an IP address, hostname, MAC address, account or UPN")
     moment, start, end = _when(at, "at"), _when(since, "from"), _when(until, "to")
     if moment:
         where += [IpSighting.first_seen <= moment + SLACK, IpSighting.last_seen >= moment - SLACK]
@@ -94,4 +158,4 @@ async def search(ip: str | None = Query(None, max_length=45, pattern=r"^[0-9A-Fa
                     "person": {"id": r.user_id, "name_then": r.username, "name_now": (p.display_name or p.username) if p else None,
                                "upn": p.upn if p else None},
                     "address_how": r.address_how, "person_how": r.person_how})
-    return {"sightings": out, "total": total, "limit": limit, "offset": offset, "history_since": _iso(oldest)}
+    return {"sightings": out, "total": total, "limit": limit, "offset": offset, "history_since": _iso(oldest), "matched": matched}
