@@ -33,6 +33,10 @@
     <option value="B">B: Low</option>
     <option value="A">A: Minimal</option>
   </select>
+  <select id="filter-type" onchange="applyFilters()" title="Device type" aria-label="Device type"><option value="">All types</option>
+    <option value="server">Server</option><option value="workstation">Workstation</option><option value="network_device">Network device</option>
+    <option value="printer">Printer</option><option value="phone">Phone</option><option value="camera">Camera</option><option value="storage">Storage (NAS)</option>
+    <option value="mainframe">Mainframe</option><option value="cloud_instance">Cloud instance</option><option value="unknown">Unknown</option></select>
   <button class="btn btn--ghost btn--sm" onclick="clearFilters()">Clear</button>
 </div>
 <!-- Code tab only: which organization and repository (a second row: the first is full of tag filters) -->
@@ -220,8 +224,10 @@ function boolIcon(v) {
 function filterParams(kind) {
   // Owner/app/env filters are tag names; grade is its own filter; the tab picks hosts, repositories or sites
   const p = new URLSearchParams();
-  Object.entries(activeFilters).forEach(([k, v]) => p.append(k === 'grade' ? 'grade' : 'tag', v));
   const k = kind || OverviewTypes.kind();
+  Object.entries(activeFilters).forEach(([f, v]) => {   // a device type only narrows hosts (Infrastructure)
+    if (f !== 'device_type') p.append(f === 'grade' ? 'grade' : 'tag', v); else if (k === 'infra') p.set('device_type', v);
+  });
   const t = OverviewTypes.T[k];
   if (t) p.set('asset', t.asset);
   if (k === 'code' && OverviewTypes.kind() === 'code') {   // the Code tab's own organization and repository (not in All)
@@ -385,8 +391,6 @@ async function loadKEV() {
   } catch (e) { /* the panel keeps its loading text */ }
 }
 
-
-
 // One dropdown per tag role marked as a filter in Admin > Tag mapping; each option is a tag in use,
 // shown by its value (the tag without the role's prefix).
 let TAG_SELECTS = [];
@@ -430,15 +434,15 @@ function applyFilters() {
   activeFilters = {};
   // Owner, application and environment choices follow you into the device pages (this tab only)
   TagFocus.set(TAG_SELECTS.map(id => document.getElementById(id)?.value).filter(Boolean));
-  [...TAG_SELECTS, 'filter-grade'].forEach(id => {
+  [...TAG_SELECTS, 'filter-grade', 'filter-type'].forEach(id => {
     const v = document.getElementById(id)?.value;
-    if (v) activeFilters[id === 'filter-grade' ? 'grade' : id] = v;
+    if (v) activeFilters[{ 'filter-grade': 'grade', 'filter-type': 'device_type' }[id] || id] = v;
   });
   loadSummary();
 }
 
 function clearFilters() {
-  [...TAG_SELECTS, 'filter-grade'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  [...TAG_SELECTS, 'filter-grade', 'filter-type'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   CODE.org = CODE.repo = '';
   codeRepoOptions();
   activeFilters = {};
@@ -468,7 +472,9 @@ function scoreColor(s) {
 document.addEventListener('DOMContentLoaded', () => {
   OverviewTypes.apply();
   // A new tab: its own filter values, then its data
+  const typeShown = () => { document.getElementById('filter-type').hidden = !['infra', 'all'].includes(OverviewTypes.kind()); };   // hosts only
   const go = k => OverviewTypes.pick(k, async () => {
+    typeShown();
     loadKEV();
     loadCodeFilters();
     if (!(await loadTagFilters())) loadSummary();   // a kept filter reloads the summary itself
@@ -482,6 +488,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (r && r.org && !CODE.org) { CODE.org = r.org; codeRepoOptions(); }   // a repository picked first fills in its organization
     loadSummary();
   });
+  typeShown();
   loadCodeFilters();
   loadTagFilters();
   loadSummary();

@@ -32,7 +32,9 @@ _SYSTEM = ("You help a security team build dashboards in open-ctem from a fixed 
 _STYLE = ('Every widget may have "style": {"color": one of ' + ", ".join(cat.COLORS) + '}. A single-number widget (viz kpi) '
           'may also set "warn_at" and "bad_at" numbers (amber and red) and "higher_is_worse" true|false. "opacity" 20-99 '
           'makes fills see-through for a modern look. A value widget with a max (risk, percentages) can be a "gauge". Single-number '
-          "widgets already open the matching list when clicked; tables link each row.")
+          "widgets already open the matching list when clicked; tables link each row. For a number a control check "
+          "measures (EDR coverage, host hardening...) use grc.check_value for the current figure and grc.check_trend for "
+          "its history: they match the check's GRC page, curated rules included.")
 _EXAMPLE = ('Example: "stale AD objects for the infrastructure team: cards for 90, 30 and 21 days and a trend" -> '
             '{"name": "AD stale objects", "description": "Stale AD computer objects by age, with the trend.", "widgets": ['
             '{"metric": "directory.stale_computers", "viz": "kpi", "title": "No logon in 90+ days", "params": {"days": 90}, '

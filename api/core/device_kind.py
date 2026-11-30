@@ -132,7 +132,7 @@ def classify(*, current: DeviceType, os_name: str | None, sources: set[str], edr
 
     only = len(ports & _WINDOWS_ONLY)
     windows = only >= 2 if rule and rule[2] is False else (only >= 2 or (135 in ports and bool(ports & _SMB)))
-    if windows and stale_ports and os_type == DeviceType.phone:   # the address changed hands (DHCP) since the pentest
+    if windows and stale_ports and rule and rule[2] is False:   # a newer appliance fingerprint: the address changed hands
         windows = False
     if windows:
         why = f"Windows ports open ({', '.join(map(str, sorted(ports & _WINDOWS_PORTS)))})"
@@ -286,4 +286,10 @@ async def run_all() -> None:
             await run(db)
         except Exception:  # noqa: BLE001
             log.exception("device classification failed")
+            await db.rollback()
+        try:   # the EDR scope tags follow the types just decided
+            from api.core.edr_tags import run as edr_tags
+            await edr_tags(db)
+        except Exception:  # noqa: BLE001
+            log.exception("EDR scope tags failed")
             await db.rollback()

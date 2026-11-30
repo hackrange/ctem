@@ -31,6 +31,10 @@ COLORS = {"blue": "#3b82f6", "green": "#22c55e", "red": "#ef4444", "orange": "#f
           "purple": "#a855f7", "teal": "#14b8a6", "gray": "#64748b"}
 # Dashboard themes: a palette for non-severity colors and a card style. Severity colors never change meaning.
 THEMES = ("default", "ocean", "sunset", "forest", "violet", "slate", "neon")
+# Metrics that answer as a percentage: also listed under "Percentages" when adding a widget
+PERCENT = frozenset({"devices.edr_coverage", "grc.check_value", "grc.check_trend", "coverage.trend", "grc.compliance",
+                     "grc.frameworks", "assets.reporting", "assets.obsolete_os", "risk.remediated_pct", "risk.accepted",
+                     "tprm.score_quarter"})
 GRID_COLS = 12
 MAX_WIDGETS = 40
 CACHE_SECONDS = 900
@@ -138,7 +142,7 @@ class Metric:
     def spec(self) -> dict:
         return {"id": self.id, "label": self.label, "category": self.category, "shape": self.shape,
                 "viz": list(self.vizzes()), "description": self.description, "filterable": self.filterable,
-                "number": bool(self.as_number), "params": [p.spec() for p in self.params]}
+                "number": bool(self.as_number), "percent": self.id in PERCENT, "params": [p.spec() for p in self.params]}
 
 
 REGISTRY: dict[str, Metric] = {}

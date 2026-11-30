@@ -111,7 +111,8 @@ metric(Metric("devices.count", "Device count", C, "value",
               (Param("status", "Which devices", STATUS, labels=STATUS_LABEL), DTYPE), _count,
               "How many devices: all, contained, hidden in the EDR, not in scope, without EDR, stale, exposed."))
 metric(Metric("devices.edr_coverage", "EDR coverage", C, "value", (), _edr,
-              "Share of recently seen devices that can run EDR with a working sensor."))
+              "Share of recently seen devices that can run EDR with a working sensor, counted live. The EDR coverage "
+              "control check applies its curated rules on top: use grc.check_value to match its GRC page."))
 metric(Metric("devices.by_type", "Devices by type", C, "parts", (), _by_type))
 metric(Metric("devices.by_grade", "Devices by risk grade", C, "parts", (DTYPE,), _by_grade))
 metric(Metric("devices.inventory_status", "Inventory status", C, "parts", (DTYPE,), _inventory,

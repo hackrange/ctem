@@ -251,4 +251,6 @@ metric(Metric("assets.risk_scatter", "Asset risk map", A, "points", (Param("limi
               _scatter, "Each dot is a device: open findings across, risk score up, size is KEV findings."))
 metric(Metric("coverage.tagged", "Assets tagged by", CV, "parts", (Param("by", "Tagged by", COVER, labels=COVER_LABEL), SEEN),
               _coverage, "How many assets carry a criticality, owner, application, location... tag. Uses Admin > Tag mapping."))
-metric(Metric("coverage.trend", "EDR and scanner coverage over time", CV, "series", (RANGE, BUCKET), _coverage_trend, filterable=False))
+metric(Metric("coverage.trend", "EDR and scanner coverage over time", CV, "series", (RANGE, BUCKET), _coverage_trend,
+              "Workstations and servers with EDR and with a scanner, from a daily fleet snapshot. To trend the EDR coverage "
+              "control check as its GRC page shows it, use grc.check_trend.", filterable=False))

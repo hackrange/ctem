@@ -77,6 +77,61 @@ async def _check_table(ctx, p):
             "hrefs": [f"/grc/checks/{t}" for t, _, _ in rows]}
 
 
+def _pct(r) -> float | None:
+    """A check result's headline percentage (coverage_pct, ...); None for checks that don't measure one."""
+    for k, v in (r.details if isinstance(r.details, dict) else {}).items():
+        if k.endswith("_pct") and isinstance(v, int | float) and not isinstance(v, bool):
+            return float(v)
+    return None
+
+
+async def _results(ctx, check: str, since=None) -> tuple[str | None, list]:
+    """The check's name and its recorded runs (oldest first), or (None, []) for an unknown check."""
+    from api.models.grc import GrcCheckResult
+    from api.rules.custom import all_checks
+    c = (await all_checks(ctx.db)).get(check)
+    if c is None:
+        return None, []
+    q = select(GrcCheckResult).where(GrcCheckResult.check_type == check)
+    q = q.where(GrcCheckResult.measured_at >= since) if since else q.order_by(GrcCheckResult.measured_at.desc()).limit(1)
+    rows = (await ctx.db.execute(q.order_by(GrcCheckResult.measured_at))).scalars().all()
+    return c.name, list(rows)
+
+
+async def _check_value(ctx, p):
+    """The check's latest recorded percentage: the same number as its page, curated rules included."""
+    name, rows = await _results(ctx, p["check"])
+    href = f"/grc/checks/{p['check']}"
+    if name is None:
+        return {"error": "No control check by that id (GRC lists them)."}
+    if not rows:
+        return {"value": None, "note": f"{name}: not run yet", "href": href}
+    v = _pct(rows[-1])
+    return {"value": v, "unit": "%" if v is not None else None, "max": 100,
+            "better": "up", "note": rows[-1].summary[:160], "href": href}
+
+
+async def _check_trend(ctx, p):
+    """The check's recorded percentage over time (the last run of each day), from its own history."""
+    from api.dashboards import fleet
+    since = _now() - timedelta(days=fleet.RANGE_DAYS[p["range"]])
+    name, rows = await _results(ctx, p["check"], since)
+    if name is None:
+        return {"error": "No control check by that id (GRC lists them)."}
+    days: dict[str, tuple] = {}
+    for r in rows:
+        if (v := _pct(r)) is not None:
+            days[r.measured_at.date().isoformat()] = (v, r.check_version)
+    x = sorted(days)
+    labels, (data,) = fleet.resample(x, [[days[d][0] for d in x]], p["bucket"], ["last"])
+    notes = [f"Recorded since {x[0]}." if x else "No recorded runs in this range."]
+    changed = [d for a, d in zip(x, x[1:]) if days[d][1] != days[a][1]]
+    if changed:
+        notes.append(f"The check changed how it measures on {changed[-1]} (version {days[changed[-1]][1]}); earlier points used the old method.")
+    return {"x": labels, "y_unit": "%", "series": [{"name": name, "data": data, "color": "--accent"}], "note": " ".join(notes),
+            "href": f"/grc/checks/{p['check']}"}
+
+
 async def _frameworks(ctx, p):
     from api.models.grc import GrcAssessment
     from api.routes.grc_assess import _newest
@@ -152,6 +207,17 @@ metric(Metric("grc.check_status", "Control checks by result", G, "parts", (), _c
 metric(Metric("grc.checks", "Control check results", G, "table",
               (Param("only", "Show", ("all", "problems"), labels={"all": "Every check", "problems": "Only warnings and failures"}),),
               _check_table, needs="grc", filterable=False))
+CHECK = Param("check", "Control check", default="ctem_edr_coverage", pattern=r"^[a-z][a-z0-9_]{2,63}$",
+              hint="the check's id, as in its GRC page address (ctem_edr_coverage)")
+TREND = Param("range", "Range", ("365d", "30d", "90d", "180d"),
+              labels={"30d": "30 days", "90d": "90 days", "180d": "180 days", "365d": "1 year"})
+TBUCKET = Param("bucket", "Group by", ("week", "day", "month"), labels={"day": "Daily", "week": "Weekly", "month": "Monthly"})
+metric(Metric("grc.check_value", "Control check percentage", G, "value", (CHECK,), _check_value,
+              "A control check's latest result as a percentage (EDR coverage: hosts that can run EDR and have it), the same "
+              "number as its GRC page with its curated rules.", needs="grc", filterable=False))
+metric(Metric("grc.check_trend", "Control check over time", G, "series", (CHECK, TREND, TBUCKET), _check_trend,
+              "A control check's percentage over time from its recorded runs, the same numbers as its GRC page.",
+              needs="grc", filterable=False))
 metric(Metric("grc.frameworks", "Compliance by framework", G, "parts", (), _frameworks,
               "From the latest FairTPRM assessment.", needs="grc", filterable=False))
 metric(Metric("threats.count", "Alert count", T, "value", (RANGE, OPEN), _t_count, needs="threats", filterable=False))

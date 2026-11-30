@@ -7,6 +7,20 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.39.0] - 2026-11-30
+
+### Added
+- Security Overview has a device type filter (server, workstation, network device, printer, phone, camera, storage, mainframe, cloud instance, unknown) beside the risk grade. It narrows the Infrastructure counts, top risk list and exposure table, and the cards open the device list with the same type.
+- Dashboard widgets "Control check percentage" and "Control check over time" show a control check's own recorded numbers (for EDR coverage: devices that can run EDR and have it), so a dashboard matches the check's GRC page, curated rules included. The trend notes when the check changed how it measures. Describing a dashboard ("EDR coverage card and a one-year trend") now picks these.
+- Add a widget lists every percentage widget under Percentages in the Data menu, whatever section it lives in.
+- CTEM keeps two tags in step with the EDR coverage check after every sync: `ctem:edr-in-scope` on every device it counts (has EDR, or can run it and doesn't) and `ctem:edr-missing` on its Missing EDR list, with the check's curated rules. Use them in device filters, dashboard filters, curated rules and exports. Other tags are never touched.
+
+### Changed
+- The "EDR coverage" and "EDR and scanner coverage over time" widgets say what they count (live, and a daily fleet snapshot of workstations and servers) and that they don't apply a check's curated rules.
+
+### Fixed
+- A newer OS fingerprint for a device that can't run an agent (printer, network gear, storage, camera, mainframe) beats Windows ports from a pentest a week or more older, as a phone's did in 1.38.0: the address changed hands.
+
 ## [1.38.0] - 2026-11-30
 
 ### Added

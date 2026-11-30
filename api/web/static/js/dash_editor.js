@@ -15,7 +15,8 @@
   function open(opts) {
     const cat = opts.catalog;
     const byId = Object.fromEntries(cat.map(m => [m.id, m]));
-    const cats = [...new Set(cat.map(m => m.category))];
+    const PCT = 'Percentages';   // every metric that answers as a %, whatever its own category
+    const cats = [...new Set(cat.map(m => m.category)), ...(cat.some(m => m.percent) ? [PCT] : [])];
     const w = opts.widget ? JSON.parse(JSON.stringify(opts.widget)) : null;
     const d = DashRender.dialog('dw-editor', w && !opts.isNew ? 'Edit widget' : 'Add a widget', 820);
     d.body.innerHTML = `<div class="dw-edit">
@@ -53,7 +54,8 @@
     let titleTouched = !!w;
 
     function fillMetrics(sel) {
-      const list = cat.filter(m => m.category === $('dwe-cat').value);
+      const pick = $('dwe-cat').value;
+      const list = cat.filter(m => (pick === PCT ? m.percent : m.category === pick));
       $('dwe-metric').innerHTML = list.map(m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
       if (sel) $('dwe-metric').value = sel;
       fillMetric();
