@@ -14,7 +14,8 @@
   text-decoration: none;
 }
 
-.btn:hover    { opacity: 0.85; }
+.btn:hover:not(:disabled) { opacity: 0.85; }
+.btn:disabled, .btn[disabled] { opacity: 0.45; cursor: not-allowed; }
 .btn--primary { background: var(--accent); color: #000; }
 .btn--ghost   { background: transparent; border-color: var(--border2); color: var(--fg); }
 .btn--danger  { background: var(--severity-critical); color: #fff; }
@@ -256,7 +257,7 @@
 }
 .dt-page:hover:not([disabled]):not(.is-current) { background: var(--surface2); border-color: var(--border); }
 .dt-page:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-dim); border-color: var(--accent); }
-.dt-page.is-current { background: var(--accent); color: #000; cursor: default; }
+.dt-page.is-current, .dt-page.is-current[disabled] { background: var(--accent); color: #0A1324; cursor: default; }
 .dt-page[disabled] { color: var(--dim); cursor: default; }
 .dt-page--arrow { font-size: 16px; }
 .dt-gap { min-width: 20px; text-align: center; color: var(--dim); }

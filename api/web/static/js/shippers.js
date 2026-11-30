@@ -81,8 +81,11 @@ function ago(iso) {
 function sourceBlock(p, kind, m) {
   const def = SOURCES[kind];
   const s = m.settings || {};
-  const where = (kind === 'crowdstrike' ? `cloud ${s.cloud}` : `${s.host}${s.port ? ':' + s.port : ''}`)
-    + ` · every ${s.schedule_minutes || p.schedule_minutes} min`;
+  // Network discovery has no host and runs on its cron (the server default when blank)
+  const where = kind === 'netprobe'
+    ? `sweep ${s.sweep_subnets === 'off' ? 'off (known addresses only)' : 'on'} · cron ${s.cron || '0 2 * * *'} UTC`
+    : (kind === 'crowdstrike' ? `cloud ${s.cloud}` : `${s.host}${s.port ? ':' + s.port : ''}`)
+      + ` · every ${s.schedule_minutes || p.schedule_minutes} min`;
   const appr = m.approval === 'approved' ? chip('destination approved', 'low')
     : m.approval === 'pending' ? chip('waiting for approve on the box', 'medium') : chip('not enrolled yet', 'info');
   const secrets = Object.entries(def.secrets).map(([field, label]) => {

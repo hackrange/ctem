@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.rbac import require_permission
 from api.core.db import get_session
-from api.grc.checks import DIRECTORY, EDR, SCANNERS
+from api.grc.checks import DIRECTORY, SCANNERS
 from api.models.device import Device, HIDDEN_BY_DEFAULT
 from api.models.user import User
 
@@ -41,7 +41,7 @@ async def _base(u: User, db: AsyncSession) -> list:
 @router.get("")
 async def list_locations(u: User = Depends(require_permission("devices", "read")), db: AsyncSession = Depends(get_session)):
     where = await _base(u, db)
-    scanner, edr = _has(SCANNERS), or_(_has(EDR), Device.edr_vendor.is_not(None))
+    scanner, edr = _has(SCANNERS), Device.edr_active.is_(True)   # a running EDR, as the score counts it
     directory, pentest = or_(_has(DIRECTORY), Device.ad_joined.is_(True)), Device.sources.like("%,horizon3,%")
     keys = (Device.loc_state, Device.loc_city, Device.loc_office, Device.loc_site)
     rows = (await db.execute(select(*keys, func.count(), _n(scanner), _n(edr), _n(directory), _n(pentest),

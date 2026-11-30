@@ -10,7 +10,7 @@ import re
 
 # Bump with every change to the rules below: the hourly maintenance job then regroups what's stored once
 # (api/maintenance/renormalize_software.py), carrying review decisions and exceptions to the new titles
-RULES_VERSION = 6
+RULES_VERSION = 7
 
 _SUFFIX = re.compile(r"[,\s]+(inc|incorporated|corp|corporation|co|company|llc|l\.l\.c|ltd|limited|gmbh|ag|s\.a|sa|bv|"
                      r"b\.v|plc|pty|srl|s\.r\.l|s\.r\.o|sro|spol|oy|ab|as|kk|nv|n\.v|pte|sas|spa|s\.p\.a|ltda|sl|s\.l|a\.s)\.?$", re.I)
@@ -21,7 +21,8 @@ _ALIASES = {"microsoft corporation": "Microsoft", "google llc": "Google", "googl
             "the apache software foundation": "Apache", "apache software foundation": "Apache",
             "hewlett-packard": "HP", "hewlett packard": "HP", "hewlett-packard development company": "HP",
             "hewlett packard enterprise": "HPE", "hp inc": "HP", "adobe inc": "Adobe", "citrix systems": "Citrix",
-            "dell inc": "Dell", "dell technologies": "Dell", "lenovo group": "Lenovo"}
+            "dell inc": "Dell", "dell technologies": "Dell", "lenovo group": "Lenovo",
+            "shining light productions": "OpenSSL", "openssl win64 installer team": "OpenSSL"}   # the Windows OpenSSL builds
 # Words that don't identify a vendor in a product name ("Reolink" does for "Shenzhen Reolink Technology")
 _GENERIC = {"the", "software", "technology", "technologies", "systems", "solutions", "group", "international",
             "development", "computer", "corporation", "labs", "studio", "studios", "digital", "network", "networks",
@@ -36,7 +37,7 @@ _VERSION = re.compile(r"\s*\(\s*v?\d+(?:[._]\d+)+[^()]*\)\s*$|(?:\s+|-|_)v?\d+(?
 # Editions and channels of the same product (Office Professional Plus and Office are one title)
 _EDITION = re.compile(r"\s+(?:esr|lts|x64 edition|update(?: \d+)?|professional plus|professional|standard|enterprise|"
                       r"business|home and business|home and student|ultimate|community edition|community|premium|"
-                      r"pro plus|stable|beta|insider|preview|release)\s*$", re.I)
+                      r"pro plus|stable|beta|insider|preview|release|light)\s*$", re.I)
 _SPACE = re.compile(r"\s{2,}")
 
 # System: what comes with the operating system rather than software someone chose to install
@@ -70,14 +71,42 @@ _VENDOR_PKG = re.compile(
 _OS_PKG_NAMES = {"gpg-pubkey"}
 
 
+# A distribution's name as the vendor ("Ubuntu", "libwrap0"): the same package another tool reports under "Linux",
+# so both land on one "Linux <package>" title. Only a package name (no spaces): "Red Hat OpenShift" is a product.
+_DISTROS = {"red hat", "canonical", "debian", "ubuntu", "centos", "suse", "opensuse", "fedora", "rocky", "almalinux",
+            "amazon linux", "oracle linux", "the centos project", "debian project", "gentoo", "alpine"}
+PACKAGE_VENDORS = sorted({PACKAGES, *_DISTROS})   # titles a name sent without its vendor never lands on
+_PKG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_~-]*(?::[a-z0-9_]*)?$")
+_DEB_ARCH = re.compile(r":[a-z0-9_]*$")   # Debian's architecture qualifier ("libc6:amd64"), Tanium sends it
+
+
+def distro_package(vendor_raw: str | None, product: str | None) -> bool:
+    name = (product or "").strip()   # a distribution names its packages in lowercase; "OpenShift" is a product
+    return (vendor_raw or "").strip().lower() in _DISTROS and name == name.lower() and bool(_PKG_NAME.match(name))
+
+
+def package_title(name: str) -> str:
+    """"Linux <package>": the package name without its architecture or version, never cut inside the name
+    ("gcc-13-x86-64-linux-gnu" stays whole), led by "Linux" even when the name says linux ("linux-image")."""
+    n = _DEB_ARCH.sub("", name.strip())
+    for _ in range(3):
+        cut = _VERSION.sub("", n).strip("-_.")
+        if cut == n or not cut:
+            break
+        n = cut
+    return f"Linux {n}"[:200]
+
+
 def os_package(vendor_raw: str | None, product: str | None, version: str | None) -> bool:
     """A Linux distribution's own package, so a system component rather than third-party software."""
-    if (vendor_raw or "").strip().lower() != PACKAGES:
+    raw = (vendor_raw or "").strip().lower()
+    if raw != PACKAGES and not distro_package(vendor_raw, product):
         return False
     name = (product or "").strip()
     if _VENDOR_PKG.match(name):
         return False
-    return name.lower() in _OS_PKG_NAMES or bool(_DISTRO.search(version or ""))
+    # the distribution named itself as vendor; a "Linux" one is known by the release tag in its version
+    return raw != PACKAGES or name.lower() in _OS_PKG_NAMES or bool(_DISTRO.search(version or ""))
 
 
 def vendor(raw: str | None) -> str:
@@ -146,6 +175,16 @@ def system(vendor_name: str, title_name: str, kind: str | None = None, cpe: str 
 def normalize(vendor_raw: str | None, product: str | None, family: str | None = None, kind: str | None = None,
               cpe: str | None = None) -> dict | None:
     """{key, vendor, title, system} for one reported piece of software, or None when there's no usable name."""
+    raw = (vendor_raw or "").strip().lower()
+    name = (family or product or "").strip()
+    tail = name[len(raw) + 1:].strip()
+    if raw in PACKAGE_VENDORS and name.lower().startswith(raw + " ") and _PKG_NAME.match(tail) and (raw == PACKAGES or tail == tail.lower()):
+        name = tail   # a stored title ("Ubuntu libwrap0") regrouped by its own name
+    if (raw == PACKAGES or distro_package(vendor_raw, name)) and _PKG_NAME.match(name):
+        t = package_title(name)
+        own = raw != PACKAGES and not _VENDOR_PKG.match(name)   # a distribution's own package is the OS
+        return {"key": key("Linux", t), "vendor": "Linux", "title": t,
+                "system": own or system("Linux", t, kind, cpe)}
     v = vendor(vendor_raw)
     t = title(family or product, v) or title(product, v)
     if not t:

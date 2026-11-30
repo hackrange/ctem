@@ -214,21 +214,23 @@ async def ingest_batch(integration_id: str, request: Request, db: AsyncSession =
     if await running(str(cfg.id)):
         raise HTTPException(409, detail="This source's data is being truncated; send again on the next run")
     from api.core import sync_pause
-    if await sync_pause.paused(db):
-        raise HTTPException(409, detail=sync_pause.MESSAGE)
-    try:
-        count = await ingest.apply_batch(db, batch, str(cfg.id))
-        if getattr(batch, "spotlight_mode", None) == "full":
-            await ingest.mark_full_spotlight(db, cfg, str(batch.run_id))
-        job = await ingest.track_run(db, cfg, str(batch.run_id), count, batch.final, batch.warnings)
-        await db.commit()
-    except HTTPException:
-        await db.rollback()
-        raise
-    except Exception:
-        await db.rollback()
-        log.exception("collector ingest failed for integration %s", integration_id)
-        raise HTTPException(500, detail="Ingest failed") from None
+    from api.core.ingest_inflight import holding
+    async with holding(str(cfg.id)):   # set before the pause check: maintenance that pauses syncing waits for it
+        if await sync_pause.paused(db):
+            raise HTTPException(409, detail=sync_pause.MESSAGE)
+        try:
+            count = await ingest.apply_batch(db, batch, str(cfg.id))
+            if getattr(batch, "spotlight_mode", None) == "full":
+                await ingest.mark_full_spotlight(db, cfg, str(batch.run_id))
+            job = await ingest.track_run(db, cfg, str(batch.run_id), count, batch.final, batch.warnings)
+            await db.commit()
+        except HTTPException:
+            await db.rollback()
+            raise
+        except Exception:
+            await db.rollback()
+            log.exception("collector ingest failed for integration %s", integration_id)
+            raise HTTPException(500, detail="Ingest failed") from None
     return {"accepted": count, "run_id": str(batch.run_id), "records": job.records_imported, "final": batch.final}
 
 

@@ -27,6 +27,8 @@ _WORD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()/+:-]{1,58}[A-Za-z0-9)]$")
 _PERSONAL = re.compile(r"[\\@]|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9a-f]{12,}\b", re.I)   # DOMAIN\user, mail, IPs, ids
 DAYS = {"24h": 1, "7d": 7, "30d": 30, "all": 3650}
 MAX_ISSUES = 20
+_SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}
+_CONF_RANK = {"high": 0, "medium": 1, "low": 2}
 
 
 def _clean_list(v, pattern, n, upper=False) -> list[str]:
@@ -169,7 +171,7 @@ async def run(db, splunk, time_range: str, first_lookup: int) -> tuple[list[dict
         from api.core.alert_allow import accepted
         gone = await accepted(db, alerts, count=True)
         alerts = [a for a in alerts if a["id"] not in gone]
-    issues, lookups, explained, now = [], [], set(), datetime.now(timezone.utc)
+    found_issues, now = [], datetime.now(timezone.utc)
     for rule in rules:
         try:
             if rule.kind == "alert":
@@ -188,7 +190,6 @@ async def run(db, splunk, time_range: str, first_lookup: int) -> tuple[list[dict
                          "parent": a.get("parent"), "file": a.get("file"), "sha256": a.get("sha256"), "technique": a.get("technique_id"),
                          "alert_page": f"/threat/alert?id={quote(a['id'], safe='')}", "crowdstrike": links.get(a["id"])}
                         for a in hits[:100]]
-                explained |= {a["id"] for a in hits}
             elif rule.kind == "splunk" and splunk is not None:
                 from api.hunt.spl_guard import TIME_RANGES, vet_spl
                 found = await splunk.run_search(vet_spl(rule.match["spl"]), earliest=TIME_RANGES.get(time_range, "-7d"))
@@ -202,21 +203,30 @@ async def run(db, splunk, time_range: str, first_lookup: int) -> tuple[list[dict
         except Exception:
             log.warning("curated rule %s failed", rule.id, exc_info=True)
             continue
-        n = first_lookup + len(lookups)
         cols = [c for c in (rows[0].keys() if rows else []) if any(r.get(c) not in (None, "") for r in rows)][:18]
-        lookups.append({"source": "ctem", "source_label": "Curated rule", "title": f"Curated rule: {rule.name}",
-                        "why": "A Threat Curated Rule; no AI tokens spent", "columns": cols,
-                        "rows": [{c: r.get(c) for c in cols} for r in rows], "count": len(rows), "table": "curated", "filters": {}})
-        issue = _issue(rule, hits, n)
+        lookup = {"source": "ctem", "source_label": "Curated rule", "title": f"Curated rule: {rule.name}",
+                  "why": "A Threat Curated Rule; no AI tokens spent", "columns": cols,
+                  "rows": [{c: r.get(c) for c in cols} for r in rows], "count": len(rows), "table": "curated", "filters": {}}
+        issue = _issue(rule, hits, 0)
         if rule.kind == "alert":   # how this time looks against what CTEM already knows (api/hunt/context.py)
             from api.hunt.context import explain, weigh
             ctx = weigh(hits, every, since_at)
             issue["confidence"], issue["context"] = ctx["confidence"], ctx["notes"]
             issue["what_happened"] = (issue["what_happened"] + explain(ctx))[:1500]
-        issues.append(issue)
+        ids = {a["id"] for a in hits} if rule.kind == "alert" else set()
+        found_issues.append((issue, lookup, ids, len(hits)))
         rule.hits, rule.last_hit_at = (rule.hits or 0) + 1, now
-        if len(issues) >= MAX_ISSUES:
-            break
+    # every rule runs; the cap applies to the ranked output so a late high-value rule is never starved
+    found_issues.sort(key=lambda f: (_SEV_RANK.get(f[0]["severity"], 9), _CONF_RANK.get(f[0]["confidence"], 9), -f[3]))
+    issues, lookups, explained = [], [], set()
+    for issue, lookup, ids, _ in found_issues[:MAX_ISSUES]:
+        n = first_lookup + len(lookups)
+        issue["lookups"] = [n]
+        for t in issue["timeline"]:
+            t["lookup"] = n
+        issues.append(issue)
+        lookups.append(lookup)
+        explained |= ids
     await db.commit()
     return issues, lookups, explained
 

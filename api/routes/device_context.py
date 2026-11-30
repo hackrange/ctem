@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from api.auth.rbac import require_permission
 from api.core.db import get_session
-from api.grc.checks import DIRECTORY, EDR, SCANNERS
+from api.grc.checks import DIRECTORY, SCANNERS
 from api.models.device import Device, DeviceTag
 from api.models.user import User
 
@@ -23,9 +23,9 @@ MAX_NEIGHBORS = 100
 
 
 def coverage(d: Device) -> dict:
-    """Which kinds of tool see this asset."""
+    """Which kinds of tool see this asset. EDR means a running EDR sensor, as the score and Details count it."""
     src = {s for s in (d.sources or "").split(",") if s}
-    return {"scanner": bool(src & set(SCANNERS)), "edr": bool(src & set(EDR)) or bool(d.edr_vendor),
+    return {"scanner": bool(src & set(SCANNERS)), "edr": bool(d.edr_active),
             "directory": bool(src & set(DIRECTORY)) or bool(d.ad_joined), "pentest": "horizon3" in src,
             "cloud": bool(src & set(CLOUD)), "probe": "netprobe" in src}
 

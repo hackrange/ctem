@@ -16,6 +16,7 @@ log = logging.getLogger("open-ctem.integrations")
 
 from api.auth.rbac import require_admin
 from api.core import integration_audit as audit
+from api.core import vendor_names
 from api.core.db import get_session
 from api.models.integration import IntegrationConfig, SyncJob, Vendor
 from api.models.user import User
@@ -96,10 +97,6 @@ def _check_vendor_config(vendor: Vendor, config: dict) -> None:
         raise HTTPException(400, str(exc)) from exc
 
 router = APIRouter(prefix="/api/v1/integrations", tags=["integrations"])
-_VENDOR_LABELS = {"email": "Email (SMTP or Microsoft 365)", "github_code_review": "GitHub Code Review (SAST and DAST)", "aws": "AWS (cloud exposure)", "azure": "Azure (cloud exposure)", "oci": "Oracle Cloud OCI (cloud exposure)",
-                  "okta": "Okta (identity provider, read only)", "persona": "Persona (identity verification)",
-                  "twilio": "Twilio (SMS for identity verification)",
-                  "tanium": "Tanium (endpoints, patches, vulnerabilities; read only)"}
 
 
 @router.get("")
@@ -132,8 +129,8 @@ async def list_vendors(
     """All vendor slugs supported by this instance -- for the add-integration modal."""
     return {
         "vendors": [
-            {"slug": v.value, "label": _VENDOR_LABELS.get(v.value, v.value.replace("_", " ").title())}
-            for v in Vendor
+            {"slug": v.value, "label": vendor_names.MENU.get(v.value) or vendor_names.name(v.value)}
+            for v in Vendor if v.value not in vendor_names.HIDDEN
         ]
     }
 

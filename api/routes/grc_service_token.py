@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.account_seal import seal_token
 from api.auth.rbac import require_admin
+from api.core.accounts import ctem_account, find_login
 from api.core.db import get_session
 from api.models.settings import AuditLog
 from api.models.user import ApiToken, User, UserRole
@@ -48,7 +49,7 @@ class ServiceTokenRequest(BaseModel):
 
 
 async def _service_user(db: AsyncSession) -> User:
-    user = (await db.execute(select(User).where(User.username == SERVICE_USER))).scalar_one_or_none()
+    user = await find_login(db, SERVICE_USER, ctem_account())
     if user is None:
         # No password: this account can only ever act through its API token
         user = User(username=SERVICE_USER, display_name="FairTPRM continuous monitors", is_local=True,
@@ -106,9 +107,9 @@ async def issue_fairtprm_token(body: ServiceTokenRequest, request: Request,
 
 @router.delete("/fairtprm-token", status_code=200)
 async def revoke_fairtprm_token(admin: User = Depends(require_admin), db: AsyncSession = Depends(get_session)):
-    user = (await db.execute(select(User).where(User.username == SERVICE_USER))).scalar_one_or_none()
+    user = await find_login(db, SERVICE_USER, ctem_account())
     n = 0
-    if user is not None:
+    if user is not None and user.is_service_account:
         for t in (await db.execute(select(ApiToken).where(ApiToken.user_id == str(user.id),
                                                            ApiToken.is_active == True))).scalars():  # noqa: E712
             t.is_active, n = False, n + 1

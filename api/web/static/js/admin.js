@@ -195,7 +195,7 @@ function handleLogoUpload(input, field = 'brand-logo') {
     const dataUrl = e.target.result;
     document.getElementById(field).value = dataUrl;
     _setLogoPreview(dataUrl, field);
-    toast('Logo ready. Click Save to use it.', 'success');
+    toast('Logo ready. Click Save Branding to use it.', 'success');
   };
   reader.readAsDataURL(file);
 }
@@ -213,7 +213,7 @@ function handleFaviconUpload(input) {
     if (ico && !/^data:image\/(x-icon|vnd\.microsoft\.icon);/.test(dataUrl)) dataUrl = dataUrl.replace(/^data:[^;,]*;/, 'data:image/x-icon;');
     document.getElementById('brand-favicon').value = dataUrl;
     _setLogoPreview(dataUrl, 'brand-favicon');
-    toast('Favicon ready. Click Save to use it.', 'success');
+    toast('Favicon ready. Click Save Branding to use it.', 'success');
   };
   reader.readAsDataURL(file);
 }
@@ -236,7 +236,7 @@ async function saveBranding() {
   const payload = {
     title: document.getElementById('brand-title').value.trim() || null,
     accent_color: document.getElementById('brand-color-hex').value.trim() || document.getElementById('brand-color').value,
-    logo_url: document.getElementById('brand-logo').value.trim() || null,
+    logo_url: document.getElementById('brand-logo').value.trim() || '',
     login_logo_url: document.getElementById('brand-login-logo').value.trim() || '',
     favicon_url: document.getElementById('brand-favicon').value.trim() || '',
     org_name: document.getElementById('brand-org').value.trim() || null,
@@ -248,6 +248,7 @@ async function saveBranding() {
 }
 
 async function resetBranding() {
+  if (!confirm('Reset branding to the defaults? The title, color, logos, favicon and organization name are removed.')) return;
   try {
     await fetchJson(`${API}/admin/branding`, { method: 'DELETE' });
     document.getElementById('brand-title').value = '';
@@ -257,6 +258,7 @@ async function resetBranding() {
     document.getElementById('brand-logo').value = '';
     _setLogoPreview(null);
     clearLogo('brand-login-logo');
+    clearLogo('brand-favicon');   // a later save must not write the old icon back
     document.getElementById('brand-org').value = '';
     toast('Branding reset to defaults. Reload to see changes.', 'success');
   } catch (e) { toast(e.message, 'error'); }
@@ -326,18 +328,17 @@ async function saveEditUser() {
   const roles = _selectedRoles('edit-roles-list');
   const pageTags = document.getElementById('edit-page-tags').value
     .split(',').map(t=>t.trim().toLowerCase()).filter(Boolean);
+  if (!roles.length && !confirm('Remove every role? This person keeps only what their page access tags open.')) return;
 
   try {
     await fetchJson(`${API}/admin/users/${id}`, {
       method: 'PATCH', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ email: email || null, password: password || null }),
     });
-    if (roles.length) {
-      await fetchJson(`${API}/admin/users/${id}/roles`, {
-        method: 'PATCH', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ roles }),
-      });
-    }
+    await fetchJson(`${API}/admin/users/${id}/roles`, {
+      method: 'PATCH', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ roles }),
+    });
     await fetchJson(`${API}/admin/users/${id}/page-tags`, {
       method: 'PATCH', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ page_tags: pageTags }),

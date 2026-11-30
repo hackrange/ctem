@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -24,6 +25,34 @@ _SORTS = {"hostname": Device.host_key, "device_type": Device.device_type, "os": 
           "last_seen": Device.last_seen, "risk_grade": Device.risk_grade}
 
 
+def _cmdb_reader(current_user: User = Depends(get_current_user)) -> User:
+    """Whoever the CMDB page lets in may read the records their data access covers; push and export stay cyber/admin."""
+    from api.core.page_access import can_access_page
+    if not can_access_page("/cmdb", list(current_user.role_names), list(current_user.allowed_page_tags or [])):
+        raise HTTPException(403, detail="Insufficient permissions")
+    return current_user
+
+
+def _privileged(u: User) -> bool:
+    return bool({"admin", "cyber"} & set(u.role_names))
+
+
+def _filtered(stmt, q: str | None, device_type):
+    """The page's search box and type filter, shared by the list and the export."""
+    from sqlalchemy import or_
+
+    from api.routes.device_query import _like
+    if device_type:
+        stmt = stmt.where(Device.device_type == device_type)
+    else:   # cloud resources (buckets, roles...) aren't configuration items
+        stmt = stmt.where(Device.device_type.not_in(HIDDEN_BY_DEFAULT))
+    if q and q.strip():
+        like = _like(q.strip()[:200])
+        stmt = stmt.where(or_(Device.hostname.ilike(like, escape="\\"), Device.fqdn.ilike(like, escape="\\"),
+                              Device.os.ilike(like, escape="\\")))
+    return stmt
+
+
 def _scoped(stmt, tag_ids):
     # IN (subquery) rather than a join: a device with two visible tags must count once
     if tag_ids is None:
@@ -33,7 +62,7 @@ def _scoped(stmt, tag_ids):
 
 @router.get("")
 async def list_cmdb(
-    current_user: User = Depends(require_cyber_or_admin),
+    current_user: User = Depends(_cmdb_reader),
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, max_length=200),
     device_type: DeviceType | None = None,
@@ -48,19 +77,12 @@ async def list_cmdb(
     from sqlalchemy import func, or_
 
     from api.models.integration import IntegrationConfig, Vendor
-    from api.routes.device_query import _like
 
     tag_ids = await get_accessible_device_tag_ids(current_user, db)
-    stmt = _scoped(select(Device), tag_ids)
-    if device_type:
-        stmt = stmt.where(Device.device_type == device_type)
-    else:   # cloud resources (buckets, roles...) aren't configuration items
-        stmt = stmt.where(Device.device_type.not_in(HIDDEN_BY_DEFAULT))
-    if q and q.strip():
-        like = _like(q.strip()[:200])
-        stmt = stmt.where(or_(Device.hostname.ilike(like, escape="\\"), Device.fqdn.ilike(like, escape="\\"),
-                              Device.os.ilike(like, escape="\\")))
+    stmt = _filtered(_scoped(select(Device), tag_ids), q, device_type)
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    everything = _filtered(_scoped(select(Device.id), tag_ids), None, None)   # Total Records ignores the filters
+    all_total = (await db.execute(select(func.count()).select_from(everything.subquery()))).scalar_one()
     col = _SORTS.get(sort or "", Device.host_key)
     ordered = col.desc().nulls_last() if order == "desc" else col.asc().nulls_last()
     # Named hosts first; bare-IP scanner assets (no FQDN, often no OS) sink to the end
@@ -78,10 +100,13 @@ async def list_cmdb(
     return {
         "records": [_to_cmdb_record(d) for d in devices],
         "total": total,
+        "all_total": all_total,
         "limit": limit,
         "offset": offset,
         "last_sync_at": snow.last_sync_at.isoformat() if snow and snow.last_sync_at else None,
         "servicenow_enabled": snow is not None,
+        "can_push": _privileged(current_user) and snow is not None,
+        "can_export": _privileged(current_user),
     }
 
 
@@ -138,6 +163,7 @@ async def export_cmdb(
     db: AsyncSession = Depends(get_session),
     tag: str | None = Query(None, description="Filter by tag name"),
     device_type: DeviceType | None = None,
+    q: str | None = Query(None, max_length=200),
     limit: int = Query(200_000, ge=1, le=200_000),
 ):
     """
@@ -153,11 +179,7 @@ async def export_cmdb(
         *ASSIGNMENT_LOAD,
     ).limit(limit)
 
-    stmt = _scoped(stmt, tag_ids)
-    if device_type:
-        stmt = stmt.where(Device.device_type == device_type)
-    else:   # cloud resources (buckets, roles...) aren't configuration items
-        stmt = stmt.where(Device.device_type.not_in(HIDDEN_BY_DEFAULT))
+    stmt = _filtered(_scoped(stmt, tag_ids), q, device_type)
 
     if tag:
         from api.models.tag import Tag
@@ -169,13 +191,17 @@ async def export_cmdb(
     result = await db.execute(stmt)
     devices = result.scalars().unique().all()
 
-    return {
-        "export_time": datetime.now(timezone.utc).isoformat(),
+    now = datetime.now(timezone.utc)
+    body = {
+        "export_time": now.isoformat(),
         "schema_version": "1.0",
         "source": "open-ctem",
         "record_count": len(devices),
         "configuration_items": [_to_ci(d) for d in devices],
     }
+    # a download, never rendered in the browser; the name is built here, not from input
+    return JSONResponse(body, headers={"Content-Disposition": f'attachment; filename="cmdb-export-{now:%Y%m%d-%H%M}.json"',
+                                       "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
 
 

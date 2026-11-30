@@ -15,12 +15,14 @@ from api.auth.rbac import require_permission
 from api.core.csv_export import csv_paged_response
 from api.core.db import get_session
 from api.core.device_scope_exempt import in_scope, is_exempt
+from api.core.vendor_names import name as vendor_name
 from api.models.device import Device, DeviceAssignment, DeviceTag
 from api.models.user import User
 from api.core import cloud_findings, sla
 from api.core import finding_age as age
 from api.models.vuln import Finding, FindingStatus, Vulnerability
 from api.routes import device_query as dq
+from api.routes.vuln_card_filters import apply as apply_card, card_filters
 from api.scoring.compensating import reach_view
 
 router = APIRouter(prefix="/api/v1/vulns", tags=["vulns"])
@@ -156,6 +158,7 @@ async def list_vulns(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0, le=1_000_000),
     where: dict = Depends(_where),
+    card: dict = Depends(card_filters),
     _sla: None = Depends(sla.fresh),
 ):
     scope = dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where)
@@ -163,6 +166,7 @@ async def list_vulns(
     # else would open onto empty affected lists
     affected_only = affected_only or scope is not None
     stmt, cols = _vuln_query(scope, q or cve_id, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade)
+    stmt = apply_card(stmt, scope, card)
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
     rows = (await db.execute(_sorted_vulns(stmt, cols, sort, order).limit(limit).offset(offset))).all()
     return {"vulns": [_vuln_summary(v, n, old) for v, n, old in rows], "total": total, "limit": limit, "offset": offset}
@@ -186,12 +190,13 @@ async def export_vulns(
     sort: str | None = Query(None, max_length=32),
     order: str | None = Query(None, pattern="^(asc|desc)$"),
     where: dict = Depends(_where),
+    card: dict = Depends(card_filters),
     _sla: None = Depends(sla.fresh),
 ):
     scope = dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where)
     affected_only = affected_only or scope is not None
     stmt, cols = _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade)
-    stmt = _sorted_vulns(stmt, cols, sort, order)
+    stmt = _sorted_vulns(apply_card(stmt, scope, card), cols, sort, order)
     header = ["CVE", "Title", "Type", "CVSS", "EPSS", "KEV", "KEV added", "Exploit available", "Affected",
               "First found", "Age (days)", "Past SLA", "Source", "Source ID"]
 
@@ -451,6 +456,7 @@ def _vuln_summary(v: Vulnerability, affected_devices: int, oldest=None) -> dict:
         "attack_vector": v.attack_vector,
         "exploit_available": v.exploit_available,
         "source": v.source,
+        "source_label": vendor_name(v.source),
         "affected_devices": affected_devices or 0,
     }
 

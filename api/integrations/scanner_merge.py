@@ -38,6 +38,8 @@ async def reconcile(db, since: datetime | None = None) -> set[str]:
     from api.integrations.pentest_merge import PENTEST_SOURCES, label
     from api.models.device import Device
     from api.models.vuln import Finding, FindingStatus as S, Vulnerability
+    from api.integrations import scanner_dedupe
+    deduped = await scanner_dedupe.reconcile(db, since, AGENT_SOURCES + tuple(PENTEST_SOURCES))   # two scanners, one CVE
     now = datetime.now(timezone.utc)
     q = select(Finding.device_id).distinct().where(
         Finding.source.in_(AGENT_SOURCES), Finding.status.in_((S.open, S.merged, S.remediated)),
@@ -110,4 +112,4 @@ async def reconcile(db, since: datetime | None = None) -> set[str]:
         from api.scoring.dirty import mark_devices
         await mark_devices(db, list(changed))
         await db.commit()
-    return changed
+    return changed | deduped

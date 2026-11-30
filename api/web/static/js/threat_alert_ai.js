@@ -1,5 +1,6 @@
 // Cyber Threats > alert: the AI's first read (api/core/threat_explain.py), when an AI integration is enabled. Asked
-// once and saved; Refresh asks again. The AI's words are untrusted text: everything goes through esc().
+// once and saved; Refresh asks again. Critical and high alerts ask on open, the rest on a click. The AI's words are
+// untrusted text: everything goes through esc().
 (() => {
   const $ = id => document.getElementById(id);
   const VERDICT = { likely_malicious: ['chip--critical', 'Likely malicious'], suspicious: ['chip--high', 'Suspicious'],
@@ -36,9 +37,21 @@
     const ai = a.ai || {};
     if (!ai.available) return;
     $('al-ai-panel').style.display = '';
-    $('al-ai').addEventListener('click', e => { if (e.target.id === 'al-ai-again') ask(a.id, true); });
+    $('al-ai').addEventListener('click', e => {
+      if (e.target.id === 'al-ai-again') ask(a.id, true);
+      else if (e.target.id === 'al-ai-get') ask(a.id, false);
+    });
     if (ai.read) show(ai.read);
-    else ask(a.id, false);
+    else if (AUTO.has(String(a.severity || '').toLowerCase())) ask(a.id, false);
+    else offer();
+  }
+
+  // No saved read: only critical and high alerts ask on their own; the rest wait for a click (each read is a paid call)
+  const AUTO = new Set(['critical', 'high']);
+  function offer() {
+    $('al-ai').innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn btn--sm" id="al-ai-get">Get AI read</button>
+      <span class="text-sm text-muted">An AI's first read of this alert, saved once asked.</span></div>`;
   }
 
   window.AlertAI = { render };

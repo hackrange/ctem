@@ -120,6 +120,9 @@ def _evolve_enums(conn, metadata) -> None:
                     log.exception("enum evolve failed for %s.%s", type_name, val)
 
 
+# Unique constraints replaced by narrower indexes: dropped only once every replacement exists. Reviewed one by one.
+_SUPERSEDED = {"users": ("uq_username", ("uq_account_username", "uq_person_username"))}   # accounts vs directory people
+
 # NOT NULL columns the models made optional. Reviewed one by one; dropping NOT NULL never loses data.
 _RELAXED = {"vuln_exceptions": ("vuln_id",)}   # rule exceptions cover many vulnerabilities
 
@@ -204,6 +207,22 @@ def _evolve(conn, metadata) -> None:  # noqa: ANN001
                 log.info("auto-migrate: created index %s on %s", idx.name, table.name)
             except Exception as exc:
                 log.warning("auto-migrate: skipped index %s -- %s", idx.name, exc)
+
+        if table.name in _SUPERSEDED and conn.dialect.name == "postgresql":
+            _drop_superseded(conn, table.name, *_SUPERSEDED[table.name])
+
+
+def _drop_superseded(conn, table: str, old: str, needs: tuple) -> None:
+    live = {i["name"] for i in inspect(conn).get_indexes(table)}
+    held = {c["name"] for c in inspect(conn).get_unique_constraints(table)}
+    if old not in held or not set(needs) <= live:
+        return
+    try:
+        with conn.begin_nested():
+            conn.execute(text(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {old}"))  # nosec B608 -- names from _SUPERSEDED
+        log.info("auto-migrate: %s.%s replaced by %s", table, old, ", ".join(needs))
+    except Exception as exc:
+        log.warning("auto-migrate: couldn't drop %s.%s -- %s", table, old, exc)
 
 
 # ── Seed on startup ───────────────────────────────────────────────────────────

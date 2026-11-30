@@ -18,6 +18,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.rbac import require_admin
+from api.core.accounts import ctem_account, find_login
 from api.core.db import get_session
 from api.models.idv import DeskEmbed, DeskSession
 from api.models.settings import AuditLog
@@ -77,7 +78,7 @@ class NewEmbed(BaseModel):
 
 async def _service_user(db: AsyncSession) -> User:
     """The account every embed's token acts as: no password, no SSO, one role (IDV Desk Embed), sealed."""
-    user = (await db.execute(select(User).where(User.username == SERVICE_USER))).scalar_one_or_none()
+    user = await find_login(db, SERVICE_USER, ctem_account())   # an SSO sign-in by that name is a 409, not a 500
     if user is None:
         user = User(username=SERVICE_USER, display_name="Service desk caller verification", is_local=True, is_active=True,
                     is_locked=False, is_service_account=True, password_hash=None)

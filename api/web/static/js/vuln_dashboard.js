@@ -74,22 +74,22 @@
       `${GRADE[g][1]}. Open findings scored ${g} by the risk model.`)) : unit === 'fixes' ? [
       tile('Fixes to apply', u.open, fx(''), '', `Each patch, upgrade or rollup once. ${n(u.unassigned_findings)} findings have no fix named by their source.`),
       tile('Fix critical', u.critical, fx('critical'), 'vd-kpi--critical', 'Fixes that resolve at least one critical finding'),
-      tile('Fix high', u.high, fx(''), 'vd-kpi--high', 'Fixes whose worst finding is high'),
+      tile('Fix high', u.high, fx('high'), 'vd-kpi--high', 'Fixes whose worst finding is high'),
       tile('Fix KEV', u.kev, fx('kev'), 'vd-kpi--critical', 'Fixes that resolve a known exploited vulnerability'),
       tile('Fix exploitable', u.exploitable, fx('exploitable'), 'vd-kpi--high', 'Fixes that resolve a vulnerability with a public exploit'),
     ] : [
       tile(unit === 'vulns' ? 'Unique vulnerabilities' : 'Open findings', u.open, vl('')),
       tile('Critical', u.critical, vl('min_cvss=9'), 'vd-kpi--critical'),
-      tile('High', u.high, vl('min_cvss=7'), 'vd-kpi--high'),
+      tile('High', u.high, vl('min_cvss=7&below_cvss=9'), 'vd-kpi--high'),
       tile('KEV', u.kev, vl('is_kev=true'), 'vd-kpi--critical', 'Known exploited (CISA KEV)'),
-      tile('Exploit available', u.exploitable, vl(''), 'vd-kpi--high'),
+      tile('Exploit available', u.exploitable, vl('exploit=true'), 'vd-kpi--high'),
     ];
     $('vd-kpis').innerHTML = [
       ...head,
       tile('Critical/high past SLA', k.past_sla, '/grc/checks/ctem_vuln_sla', 'vd-kpi--high', 'Critical and high open longer than their SLA'),
       tile(`${NOUN[kind][0]} affected`, k.devices, dl),
-      tile('New (7 days)', k.new_7d, vl('')),
-      tile('Fixed (7 days)', k.fixed_7d, vl(''), 'vd-kpi--low'),
+      tile('New (7 days)', k.new_7d, vl('new_days=7')),
+      tile('Fixed (7 days)', k.fixed_7d, vl('fixed_days=7&affected_only=false'), 'vd-kpi--low'),
       tile('Exceptions', ex.active, '/exceptions', '', `${ex.pending} waiting for approval, ${ex.ending_14d} ending within 14 days`,
            canDecide ? ex.pending : 0),
     ].join('');

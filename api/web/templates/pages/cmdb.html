@@ -10,8 +10,8 @@
     <p class="page-header__sub">Configuration Management Database -- export and sync to ServiceNow</p>
   </div>
   <div class="flex items-center gap-2">
-    <a href="/api/v1/cmdb/export" class="btn btn--ghost btn--sm">Export JSON (ServiceNow)</a>
-    <button class="btn btn--primary btn--sm" onclick="triggerSync(this)">Push to ServiceNow</button>
+    <a href="/api/v1/cmdb/export" id="export-link" class="btn btn--ghost btn--sm" download hidden>Export JSON (ServiceNow)</a>
+    <button class="btn btn--primary btn--sm" id="push-btn" onclick="triggerSync(this)" hidden>Push to ServiceNow</button>
   </div>
 </div>
 
@@ -65,7 +65,11 @@ const table = DataTable.create({
   emptyText: 'No CMDB records',
   params: () => ({ q: $('search-input').value.trim(), device_type: $('filter-type').value }),
   onLoad: data => {
-    $('stat-total').textContent = Number(data.total || 0).toLocaleString();
+    const all = Number(data.all_total ?? data.total ?? 0), shown = Number(data.total || 0);
+    $('stat-total').textContent = shown === all ? all.toLocaleString() : `${all.toLocaleString()} (${shown.toLocaleString()} match)`;
+    $('export-link').hidden = !data.can_export;
+    $('push-btn').hidden = !data.can_push;
+    exportHref();
     $('stat-sync').textContent = data.last_sync_at ? new Date(data.last_sync_at).toLocaleString() : 'Never';
     $('stat-snow').textContent = data.servicenow_enabled ? 'Connected' : 'Not configured';
   },
@@ -82,15 +86,29 @@ const table = DataTable.create({
   ],
 });
 
+// The export takes the same search and type filter as the table
+function exportHref() {
+  const p = new URLSearchParams();
+  const q = $('search-input').value.trim(), t = $('filter-type').value;
+  if (q) p.set('q', q);
+  if (t) p.set('device_type', t);
+  $('export-link').href = `${API}/cmdb/export${p.toString() ? `?${p}` : ''}`;
+}
+
 let timer;
-$('search-input').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table.reload(true), 300); });
-$('filter-type').addEventListener('change', () => table.reload(true));
+$('search-input').addEventListener('input', () => { exportHref(); clearTimeout(timer); timer = setTimeout(() => table.reload(true), 300); });
+$('filter-type').addEventListener('change', () => { exportHref(); table.reload(true); });
 
 async function triggerSync(btn) {
   btn.disabled = true;
-  btn.textContent = 'Syncing...';
+  btn.textContent = 'Starting...';
   try {
-    await fetch(`${API}/cmdb/sync`, { method: 'POST' });
+    const r = await fetch(`${API}/cmdb/sync`, { method: 'POST', headers: { Accept: 'application/json' } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Could not start the push to ServiceNow.');
+    toast('Push to ServiceNow started. Last Sync updates when it finishes.', 'ok');
+  } catch (e) {
+    toast(e.message || 'Could not start the push to ServiceNow.', 'error');
   } finally {
     setTimeout(() => { btn.disabled = false; btn.textContent = 'Push to ServiceNow'; table.reload(false); }, 2000);
   }

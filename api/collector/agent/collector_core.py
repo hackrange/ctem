@@ -10,7 +10,7 @@ import time
 import collector_common as cc
 import collector_crypto as crypto
 
-AGENT_VERSION = "1.8.2"
+AGENT_VERSION = "1.8.3"
 CONF_DIR = os.environ.get("OCTEM_CONF_DIR", "/etc/open-ctem-collector")
 STATE_DIR = os.environ.get("STATE_DIRECTORY", "/var/lib/open-ctem-collector")
 MODULES = {"ldap": "collector_ldap", "rapid7_console": "collector_rapid7",
@@ -61,7 +61,9 @@ def explain(e):
                 409: "CTEM says this shipper isn't enrolled yet",
                 429: "too many attempts, wait a few minutes"}.get(e.status, f"CTEM answered HTTP {e.status}")
     if cc.is_cert_error(e):
-        return "CTEM's TLS certificate isn't trusted here (TLS inspection proxy? give the CA bundle path)"
+        return ("CTEM's TLS certificate isn't trusted here. A default open-ctem install uses a self-signed certificate "
+                "(docker/certs/server.crt on the CTEM server): trust that file as the CA bundle, or put a certificate "
+                "from a trusted CA on CTEM. Behind a TLS inspection proxy, give the proxy's CA bundle instead")
     return cc.short_error(e)
 
 

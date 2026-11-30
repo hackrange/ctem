@@ -85,7 +85,7 @@
       <h2 class="tk-title">Exception</h2><p class="tk-sub">${chip(e.status)}</p>
       ${field('Vulnerability', vulnCell(e))}
       ${field('Covers', esc(e.covers) + (devs ? `<div class="text-sm" style="margin-top:4px">${devs}</div>` : ''))}
-      ${field('Findings covered right now', esc(e.findings_covered))}
+      ${field('Findings covered right now', e.status === 'pending' ? 'Counted once it is approved' : esc(e.findings_covered))}
       ${field('Reason', text(e.reason))}
       ${e.compensating_controls ? field('Compensating controls', text(e.compensating_controls)) : ''}
       ${field('Ends', esc(day(e.expires_at)))}

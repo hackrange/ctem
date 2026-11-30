@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from api.core import finding_age, vuln_dashboard as vd
 from api.core.device_scope_exempt import in_scope_findings
 from api.dashboards.catalog import Metric, Param, metric
+from api.dashboards.text import cve_title
 from api.dashboards.m_posture import OPEN, days_since
 from api.dashboards.m_vulns import KEV, LIMIT, SEVERITY, SOURCE, _sev_cond
 from api.models.device import Device, DeviceTag
@@ -83,7 +84,7 @@ async def _queue(ctx, p):
         name = host if f.domain in ("code", "web") else dq.short_name(host)
         more = (others.get(v.id) or 1) - 1
         name = f"{name} (+{more:,} more)" if more > 0 else name
-        out.append([{"v": sev.title(), "tone": SEV_TONE[sev]}, (f"{v.cve_id} " if v.cve_id else "") + (v.title or "")[:90]
+        out.append([{"v": sev.title(), "tone": SEV_TONE[sev]}, cve_title(v.cve_id, v.title)
                     + (" (KEV)" if v.is_kev else ""), name, o.get("app") or "", o.get("tech") or "",
                     {"v": f"{a['age_days']}d" if a["age_days"] is not None else "", "tone": "critical" if a["past_sla"] else ""},
                     {"v": "Overdue", "tone": "critical"} if a["past_sla"] else (due.date().isoformat() if due else ""),

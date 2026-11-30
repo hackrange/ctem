@@ -21,14 +21,14 @@
 <header class="topbar">
   <a class="topbar__logo" href="/">
     {% if logo_url %}
-      <img src="{{ logo_url }}" alt="{{ app_title | default('open-ctem') }}" />
+      <img src="{{ logo_url }}" alt="{{ app_title or 'open-ctem' }}" />
     {% else %}
       <svg width="28" height="28" viewBox="0 0 30 30" fill="none" aria-hidden="true" focusable="false">
         <circle cx="15" cy="15" r="13" stroke="#E8EEF8" stroke-width="1.6" />
         <circle cx="15" cy="15" r="7" stroke="var(--accent)" stroke-width="1.6" />
         <circle cx="15" cy="15" r="2.2" fill="var(--accent)" />
       </svg>
-      <span>{{ app_title | default('open-ctem') }}</span>
+      <span>{{ app_title or 'open-ctem' }}</span>
     {% endif %}
   </a>
   <div class="topbar__divider"></div>

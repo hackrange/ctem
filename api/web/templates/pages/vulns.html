@@ -30,7 +30,7 @@
     <button type="button" class="btn btn--ghost btn--sm" id="vl-sla" hidden>Change SLAs</button>
     <div class="search-bar-wrap">
       <svg class="search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input id="search-input" type="search" class="search-bar" placeholder="Title, CVE, or scanner ID (partial ok)" autocomplete="off" aria-label="Search vulnerabilities">
+      <input id="search-input" type="search" class="search-bar" placeholder="Title, CVE or scanner ID" autocomplete="off" aria-label="Search vulnerabilities">
     </div>
     <select id="filter-kev" class="filter-select" aria-label="KEV">
       <option value="">KEV: any</option>
@@ -51,6 +51,8 @@
     <select id="filter-source" class="filter-select" aria-label="Source">
       <option value="">All sources</option>
       <option value="rapid7_insightvm" data-types="infra">Rapid7 InsightVM</option>
+      <option value="crowdstrike_spotlight" data-types="infra">CrowdStrike Spotlight</option>
+      <option value="tanium" data-types="infra">Tanium</option>
       <option value="rapid7_appsec" data-types="web">Rapid7 AppSec</option>
       <option value="github_code_review" data-types="code web">GitHub Code Review</option>
       <option value="rapid7_cloudsec" data-types="cloud">Rapid7 CloudSec</option>
@@ -128,9 +130,13 @@ function affectedDefault() {
 affectedDefault();
 if (initial.has('affected_only')) $('filter-affected').checked = initial.get('affected_only') === 'true';
 // From a dashboard row: filters with no control of their own, shown as removable chips
-const CARD = { past_sla: [/^(1|true)$/, () => 'Past SLA'], grade: [/^[ABCDF]$/, () => `Risk grade ${card.grade}`] };
+const CARD = { past_sla: [/^(1|true)$/, () => 'Past SLA'], grade: [/^[ABCDF]$/, () => `Risk grade ${card.grade}`],
+               below_cvss: [/^\d{1,2}(\.\d)?$/, () => `CVSS below ${card.below_cvss}`], exploit: [/^(1|true)$/, () => 'Exploit available'],
+               new_days: [/^\d{1,3}$/, () => `Found in the last ${card.new_days} days`],
+               fixed_days: [/^\d{1,3}$/, () => `Fixed in the last ${card.fixed_days} days`] };
 const card = {};
-Object.entries(CARD).forEach(([k, [re]]) => { const v = initial.get(k); if (v && re.test(v)) card[k] = k === 'grade' ? v : 'true'; });
+const KEEP = ['grade', 'below_cvss', 'new_days', 'fixed_days'];   // carry their value; the rest are on/off
+Object.entries(CARD).forEach(([k, [re]]) => { const v = initial.get(k); if (v && re.test(v)) card[k] = KEEP.includes(k) ? v : 'true'; });
 function showCard() {
   const box = $('vl-card'), keys = Object.keys(card);
   box.hidden = !keys.length;
@@ -187,7 +193,7 @@ table = DataTable.create({
     { label: 'Exploit', sort: 'exploit_available', firstOrder: 'desc', render: v => v.exploit_available ? '<span class="chip chip--high">Yes</span>' : '' },
     { label: 'Affected', sort: 'affected', firstOrder: 'desc', render: v => R.num(v.affected_devices) },
     { label: 'Age', sort: 'age', firstOrder: 'desc', render: v => R.age(v) },
-    { label: 'Source', sort: 'source', render: v => `<span class="text-sm text-muted">${esc(v.source)}</span>` },
+    { label: 'Source', sort: 'source', render: v => `<span class="text-sm text-muted">${esc(v.source_label || v.source)}</span>` },
   ],
 });
 }

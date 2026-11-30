@@ -12,6 +12,7 @@ from api.core import finding_history as fh
 from api.core import vuln_dashboard as vd
 from api.dashboards import fleet
 from api.dashboards.catalog import Metric, Param, metric
+from api.dashboards.text import cve_title
 from api.models.device import Device
 from api.models.vuln import Finding, FindingStatus, Vulnerability
 
@@ -254,7 +255,7 @@ async def _top_split(ctx, p):
         .group_by(Finding.vuln_id))).all()} if ids else {}
     sev = lambda c: "Critical" if (c or 0) >= 9 else "High" if (c or 0) >= 7 else "Medium" if (c or 0) >= 4 else "Low"  # noqa: E731
     return {"columns": ["Vulnerability", "CVSS", "EPSS", "Exploit", "Cloud", "On-prem", "Severity"],
-            "rows": [[f"{v.cve_id + ' ' if v.cve_id else ''}{v.title[:70]}", v.cvss_base,
+            "rows": [[cve_title(v.cve_id, v.title, 70), v.cvss_base,
                       f"{v.epss_score * 100:.1f}%" if v.epss_score is not None else None,
                       "KEV" if v.is_kev else ("Yes" if v.exploit_available else ""), *counts.get(v.id, (0, 0)), sev(v.cvss_base)]
                      for v in top],

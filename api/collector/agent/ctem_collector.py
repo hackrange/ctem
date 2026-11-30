@@ -4,6 +4,7 @@ Config and sealed passwords come from CTEM; destinations only change after `appr
 
   ctem_collector.py setup ...      enroll this box (the installer runs this)
   ctem_collector.py approve        review + approve destination changes made in CTEM
+  ctem_collector.py approve --repin SOURCE   compare and trust a pinned source's new certificate
   ctem_collector.py secrets        type source passwords here (sealed to this box, stored in CTEM)
   ctem_collector.py test-ctem      check CTEM is reachable and the TLS chain is good
   ctem_collector.py test           check every source with the current config, ship nothing
@@ -29,6 +30,7 @@ TICK = 5 * 60
 SPOOL_MAX_AGE = 7 * 86400
 MAX_BODY = 768 * 1024  # load balancers commonly stop at 1 MB
 ACTIONS = "alert_actions"   # not a source: CrowdStrike alert updates made in CTEM, every tick
+REPINNABLE = ("ldap", "rapid7_console", "splunk")   # sources whose certificate can be pinned on approve
 
 
 def _state(update=None, kind=None):
@@ -321,7 +323,8 @@ def main(argv=None):
     w.add_argument("--code", default="")
     w.add_argument("--name", default="")
     w.add_argument("--out-dir", required=True)
-    sub.add_parser("approve")
+    sub.add_parser("approve").add_argument("--repin", choices=REPINNABLE, metavar="SOURCE",
+                                           help=f"trust a pinned source's new certificate ({', '.join(REPINNABLE)})")
     u = sub.add_parser("set-url", help="point this shipper at CTEM's new address (same CTEM, new hostname)")
     u.add_argument("url", nargs="?", default="")
     u.add_argument("--ca-file", default=None, help="CA bundle for the new address ('' to drop the saved one)")
@@ -345,7 +348,9 @@ def main(argv=None):
             return setup.setup(args) or 0
         if args.cmd == "set-url":
             return setup.set_url(args)
-        return setup.approve() if args.cmd == "approve" else setup.enter_secrets(only_missing=not args.all)
+        if args.cmd == "approve":
+            return setup.repin(args.repin) if args.repin else setup.approve()
+        return setup.enter_secrets(only_missing=not args.all)
     if args.cmd == "test-ctem":
         url, ca = args.url, args.ca_file
         if not url:

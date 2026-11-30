@@ -18,6 +18,7 @@ Object.assign(VENDOR_FIELDS, {
   ],
 });
 AI_VENDORS.add('email');   // a "Test" card (Connected / Test failed) rather than a sync card
+AI_VENDORS.add('twilio');  // sends texts, nothing to sync
 
 // Only the fields for the chosen way of sending: SMTP's server settings or Microsoft 365's app registration
 // A phone number as Twilio needs it (E.164): + then country code and number. Spaces, dashes, dots and brackets

@@ -24,7 +24,7 @@
 .dw-headline + .dw-table { height: calc(100% - 22px); }
 
 /* Number cards */
-.db-wrap .dw-kpi { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 2px; position: relative; color: var(--fg); text-decoration: none; }
+.db-wrap .dw-kpi { display: flex; flex-direction: column; justify-content: safe center; overflow: hidden; height: 100%; gap: 2px; position: relative; color: var(--fg); text-decoration: none; }
 .dw-kpi__row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; position: relative; z-index: 1; }
 .db-wrap .dw-kpi__value { font-size: clamp(22px, 30cqh, 48px); font-weight: 750; letter-spacing: -.02em; }
 .db-wrap .dw-kpi__note { position: relative; z-index: 1; }

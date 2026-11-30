@@ -58,9 +58,9 @@ def _console():
     return _tty
 
 
-def ask(prompt, default=None, validate=None):
+def ask(prompt, default=None, validate=None, show_default=True):
     while True:
-        text = f"{prompt}{f' [{default}]' if default else ''}: "
+        text = f"{prompt}{f' [{default}]' if default and show_default else ''}: "
         con = _console()
         if con:
             con[1].write(text)
@@ -91,7 +91,7 @@ def ask_secret(prompt):
 def yes_no(prompt, default=True):
     hint = "Y/n" if default else "y/N"
     while True:
-        val = ask(f"{prompt} ({hint})", default="y" if default else "n").lower()
+        val = ask(f"{prompt} ({hint})", default="y" if default else "n", show_default=False).lower()
         if val in ("y", "yes"):
             return True
         if val in ("n", "no"):
@@ -145,15 +145,21 @@ def pretty_fp(fp):
     return ":".join(fp[i:i + 2] for i in range(0, len(fp), 2)).upper()
 
 
-def peer_fingerprint(host, port, timeout=10):
+def peer_cert(host, port, timeout=10):
+    """The certificate a server presents, unverified: only for showing its fingerprint or checking a pin."""
     with socket.create_connection((host, port), timeout=timeout) as raw:
         with _unverified_context().wrap_socket(raw, server_hostname=host) as s:
-            return fingerprint(s.getpeercert(binary_form=True))
+            return s.getpeercert(binary_form=True)
 
 
-def check_pin(der, pin):
-    if not hmac.compare_digest(fingerprint(der), pin):
-        raise PinMismatch("server certificate changed since it was pinned; re-run the installer to trust the new one")
+def peer_fingerprint(host, port, timeout=10):
+    return fingerprint(peer_cert(host, port, timeout))
+
+
+def check_pin(der, pin, kind=None):
+    if not hmac.compare_digest(fingerprint(der), str(pin)):
+        raise PinMismatch("server certificate changed since it was pinned; if that's expected, run "
+                          f"'open-ctem-collector approve --repin {kind or 'SOURCE'}' on this box to compare and trust it")
 
 
 def is_cert_error(exc):
@@ -170,14 +176,14 @@ def _decode(raw):
         return None
 
 
-def pinned_json(method, host, port, path, headers=None, body=None, pin=None, cafile=None, timeout=60, form=None):
+def pinned_json(method, host, port, path, headers=None, body=None, pin=None, cafile=None, timeout=60, form=None, kind=None):
     """HTTPS to an internal box (no proxy), optionally pinned to a cert fingerprint."""
     ctx = _unverified_context() if pin else tls_context(cafile)
     conn = http.client.HTTPSConnection(host, port, context=ctx, timeout=timeout)
     try:
         conn.connect()
         if pin:
-            check_pin(conn.sock.getpeercert(binary_form=True), pin)
+            check_pin(conn.sock.getpeercert(binary_form=True), pin, kind)
         hdrs = {"Accept": "application/json", **(headers or {})}
         data = None
         if form is not None:
@@ -245,6 +251,37 @@ def dest_of(kind, settings):
         if settings.get(anchor):
             out.update({k: settings.get(k) for k in keys})
     return out
+
+
+def _plain(v):
+    # Values come from CTEM: no terminal control characters on the way to the screen
+    return "".join(ch if ch.isprintable() else "?" for ch in str(v))
+
+
+def dest_text(kind, dest):
+    """A destination in words for the approve screen."""
+    if not isinstance(dest, dict):
+        return _plain(dest)
+    if kind == "netprobe":
+        import collector_netprobe as npm
+        try:
+            return _plain(npm.scope_text(dest))
+        except ValueError as e:
+            return _plain(e)
+    d = {k: v for k, v in dest.items() if v not in (None, "")}
+    host, port, parts = d.pop("host", None), d.pop("port", None), []
+    if host:
+        parts.append(f"{host}:{port}" if port else str(host))
+    if kind == "ldap":
+        tls = d.pop("tls", None)
+        parts.append(f"over {tls.upper()}" if tls else "TLS auto (LDAPS, then StartTLS)")
+    if "cloud" in d:
+        parts.append(f"cloud {d.pop('cloud')}")
+    if "query" in d:
+        q = str(d.pop("query"))
+        parts.append(f"query \"{q[:80]}{'...' if len(q) > 80 else ''}\"")
+    parts += [f"{k.replace('_', ' ')} {v}" for k, v in d.items()]
+    return _plain(", ".join(parts) or "nothing set")
 
 
 def dest_digest(kind, settings):

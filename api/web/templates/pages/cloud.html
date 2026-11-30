@@ -19,10 +19,10 @@
       <svg class="search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
       <input id="cl-search" type="search" class="search-bar" placeholder="Name, hostname, IP or resource ID" aria-label="Search cloud inventory">
     </div>
-    <select id="cl-provider" class="filter-select" aria-label="Provider"><option value="">All providers</option></select>
-    <select id="cl-account" class="filter-select" aria-label="Account"><option value="">All accounts</option></select>
-    <select id="cl-region" class="filter-select" aria-label="Region"><option value="">All regions</option></select>
-    <select id="cl-show" class="filter-select" aria-label="Show">
+    <select id="cl-provider" class="filter-select" style="max-width:15em;min-width:0" aria-label="Provider"><option value="">All providers</option></select>
+    <select id="cl-account" class="filter-select" style="max-width:15em;min-width:0" aria-label="Account"><option value="">All accounts</option></select>
+    <select id="cl-region" class="filter-select" style="max-width:15em;min-width:0" aria-label="Region"><option value="">All regions</option></select>
+    <select id="cl-show" class="filter-select" style="max-width:15em;min-width:0" aria-label="Show">
       <option value="">Everything</option>
       <option value="breachable">Breachable now (internet + KEV or grade F)</option>
       <option value="exposed">Internet exposed</option>

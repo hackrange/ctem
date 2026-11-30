@@ -43,14 +43,17 @@ def _admin(u: User) -> bool:
     return "admin" in u.role_names
 
 
-def can_view(d: Dashboard, u: User) -> bool:
-    """Owners and admins always; anyone else only once it's published and shared with them."""
-    if _admin(u) or d.owner_id == str(u.id):
-        return True
+def shared_with(d: Dashboard, u: User) -> bool:
+    """Published and shared with this person, or waiting for them to approve showing all the data."""
     if d.scope_request and can_widen(u):   # cyber reviewing a request to show all the data
         return True
     return d.published is not False and (d.visibility == Visibility.everyone
                                          or (d.visibility == Visibility.roles and bool(set(d.share_roles or []) & set(u.role_names))))
+
+
+def can_view(d: Dashboard, u: User) -> bool:
+    """Owners and admins always; anyone else only once it's published and shared with them."""
+    return _admin(u) or d.owner_id == str(u.id) or shared_with(d, u)
 
 
 def can_edit(d: Dashboard, u: User) -> bool:
@@ -189,7 +192,8 @@ async def list_dashboards(u: User = Depends(_member), db: AsyncSession = Depends
     elif not _admin(u):
         raise HTTPException(404)   # "all" is the admin view
     rows = (await db.execute(stmt.order_by(Dashboard.name))).scalars().all()
-    rows = [d for d in rows if can_view(d, u)]
+    # admins may open anyone's drafts, but "Shared with me" lists only what was shared with them
+    rows = [d for d in rows if (shared_with(d, u) if scope == "shared" else can_view(d, u))]
     if q and q.strip():
         rows = [d for d in rows if q.strip().lower() in d.name.lower() or q.strip().lower() in (d.description or "").lower()]
     starred = await _starred(db, u)

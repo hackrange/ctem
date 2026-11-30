@@ -268,6 +268,9 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
                 await db.flush()
                 await sync_tags(db, dev.id, names, R7_MANAGED, "rapid7_insightvm", tag_cache)
             await db.flush()
+            pruned = dev.pruned_at if dev.pruned_at is None or dev.pruned_at.tzinfo else dev.pruned_at.replace(tzinfo=timezone.utc)
+            if pruned is not None and seen is not None and seen <= pruned:
+                continue   # cleaned up as gone and not scanned since: an old scan never brings its findings back
 
             existing = {f.vuln_id: f for f in (await db.execute(select(Finding).where(
                 Finding.device_id == dev.id, Finding.source == "rapid7_insightvm"))).scalars()}

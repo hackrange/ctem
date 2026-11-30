@@ -48,6 +48,12 @@ def proof(f: dict) -> dict:
             "first_found": str(f.get("firstFound") or "")[:10] or None, "last_found": str(f.get("lastFound") or "")[:10] or None}
 
 
+def _evidence(p) -> tuple:
+    """What a proof says was found, without its dates, so a daily report rewrites nothing unless the evidence changed."""
+    p = p or {}
+    return (p.get("products") or [], p.get("cpes") or [], p.get("tests") or [], p.get("remediation"))
+
+
 def reported(node: dict) -> dict[str, dict] | None:
     """{CVE: finding} for one endpoint (an excepted one as {"excepted": True}), or None when Tanium has no results."""
     got = {}
@@ -84,9 +90,10 @@ async def _scanner_rows(db: AsyncSession, cves: list[str]) -> dict[str, str]:
     return {c: v for c, (v, _s) in out.items()}
 
 
-async def _catalog(db: AsyncSession, found: dict[str, dict]) -> dict[str, str]:
+async def _catalog(db: AsyncSession, found: dict[str, dict], products: dict[str, set] | None = None) -> dict[str, str]:
     """{CVE: Vulnerability.id}: the scanner's check when one is about that CVE alone, else Tanium's own catalog row
-    (made or refreshed here)."""
+    (made or refreshed here). products: {CVE: every product the hosts reported it in}; a row named for one product
+    is named by its CVE alone once another host finds that CVE in a different product."""
     from api.models.vuln import Vulnerability
     have = {}
     theirs = await _scanner_rows(db, list(found))
@@ -101,11 +108,16 @@ async def _catalog(db: AsyncSession, found: dict[str, dict]) -> dict[str, str]:
         cvss = float(f.get("cvssScoreV3") or f.get("cvssScore") or 0.0)
         kev, epss = bool(f.get("isCisaKev")), f.get("epssScore")
         product = next((p for p in f.get("detectedProducts") or [] if p and not p.startswith("[")), None)
+        seen = (products or {}).get(cve) or ({product} if product else set())
+        if len(seen) > 1:
+            product = None
         if v is None:
             v = Vulnerability(source=SOURCE, source_vuln_id=cve, cve_id=cve, cve_ids=[cve],
                               title=(f"{product}: {cve}" if product else cve)[:512])
             db.add(v)
             have[cve] = v
+        elif v.title != cve and seen and not any(v.title == f"{p}: {cve}"[:512] for p in seen):
+            v.title = cve   # its products differ from host to host: no one product names it
         if v.cvss_base != cvss or bool(v.is_kev) != kev or (epss is not None and v.epss_score != float(epss)):
             v.cvss_base, v.is_kev = cvss, kev
             if epss is not None:
@@ -148,7 +160,12 @@ async def _page(db: AsyncSession, page: list[dict], integration_id: str | None) 
     per = {p["name"]: reported(p) for p in page if p.get("name")}
     hit = await find_devices(db, [n for n, r in per.items() if r])
     found = {c: f for r in per.values() if r for c, f in r.items() if not f.get("excepted")}
-    vids = await _catalog(db, found)
+    products: dict[str, set] = {}
+    for r in per.values():
+        for c, f in (r or {}).items():
+            first = next((p for p in f.get("detectedProducts") or [] if p and not str(p).startswith("[")), None)
+            products.setdefault(c, set()).update([first] if first else [])
+    vids = await _catalog(db, found, products)
     devs = {str(hit[n].id): r for n, r in per.items() if r and n in hit}
     existing: dict[str, dict[str, Finding]] = {}   # by CVE (its source id is "<device>:<CVE>"), whichever catalog row
     ids = list(devs)
@@ -178,6 +195,8 @@ async def _page(db: AsyncSession, page: list[dict], integration_id: str | None) 
                 row.status, row.closed_at, row.closed_note = FindingStatus.open, None, None
                 row.details = {"proof": proof(f)}
                 changed.add(dev)
+            elif _evidence((row.details or {}).get("proof")) != _evidence(new := proof(f)):
+                row.details = {**(row.details or {}), "proof": new}   # what it finds now (another product, a new version)
             if row.last_seen is None or row.last_seen.date() != last.date():
                 row.last_seen = last
             count += 1

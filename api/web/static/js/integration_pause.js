@@ -56,7 +56,7 @@
       <button type="button" class="btn btn--primary btn--sm" id="sp-go">Pause</button>
       <button type="button" class="btn btn--ghost btn--sm" id="sp-cancel">Cancel</button><span class="text-sm" id="sp-msg"></span>
       <div class="text-sm text-muted" style="flex-basis:100%">No scheduled sync starts, Sync Now is refused and on-prem shippers send again on their next run. Syncs already running finish.</div>`;
-    $('sp-cancel').onclick = load;
+    $('sp-cancel').onclick = () => { bar.innerHTML = ''; bar.hidden = true; load(); };
     $('sp-go').onclick = () => {
       const v = (bar.querySelector('input[name="sp-for"]:checked') || {}).value;
       send({ paused: true, minutes: v ? Number(v) : null });

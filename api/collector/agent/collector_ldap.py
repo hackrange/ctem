@@ -39,10 +39,15 @@ def _open(s, password=None, probe=False):
         conn.unbind()
         return cc.fingerprint(der)
     if s.get("pin"):
-        cc.check_pin(der, s["pin"])
+        cc.check_pin(der, s["pin"], KIND)
     if password is not None:
         conn.bind()
     return conn
+
+
+def current_fingerprint(s):
+    """What the server presents now, for `approve --repin`; same TLS path the source uses."""
+    return _open({**s, "pin": None}, probe=True)
 
 
 def ask_settings():

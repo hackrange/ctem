@@ -1,7 +1,7 @@
 """Once per install: fold duplicate devices that overlapping syncs made before 1.33.3 (api/maintenance/merge_devices.py).
 
 Syncing is paused while it runs, because a sync still holding a device it's about to delete would fail. It waits
-at most 20 minutes for running syncs to finish (else it resumes syncing and tries again in an hour), merges, rescores
+at most 20 minutes for running syncs and shipper uploads already being applied to finish (else it resumes syncing and tries again in an hour), merges, rescores
 only the merged devices, and resumes. Marked done in app_settings, so it never runs twice."""
 from __future__ import annotations
 
@@ -25,13 +25,12 @@ celery_app.conf.beat_schedule["merge-duplicate-devices"] = {"task": "api.core.ta
 
 
 async def _locks() -> list[str] | None:
-    import redis.asyncio as aioredis
-
-    from api.core.config import get_settings
+    """Running syncs and shipper uploads being applied (api/core/ingest_inflight.py); None when Redis can't say."""
+    from api.core import ingest_inflight
     try:
-        r = aioredis.from_url(get_settings().redis_url, decode_responses=True)
+        r = ingest_inflight._redis()
         try:
-            return [k async for k in r.scan_iter("sync_lock:*")]
+            return [k async for k in r.scan_iter("sync_lock:*")] + [k async for k in r.scan_iter(ingest_inflight.PREFIX + "*")]
         finally:
             await r.aclose()
     except Exception:  # noqa: BLE001 -- can't tell what's running: don't merge

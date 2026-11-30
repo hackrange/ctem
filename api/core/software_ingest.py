@@ -90,7 +90,7 @@ async def _titles(db: AsyncSession, keys: set[str], vendorless: set[str]) -> dic
         hits: dict = {}
         for i in range(0, len(want), 500):
             for t in (await db.execute(select(SoftwareTitle).where(   # never a Linux package for a name without a vendor
-                    SoftwareTitle.vendor != "", func.lower(SoftwareTitle.vendor) != software_norm.PACKAGES, tail.in_(want[i:i + 500]),
+                    SoftwareTitle.vendor != "", func.lower(SoftwareTitle.vendor).notin_(software_norm.PACKAGE_VENDORS), tail.in_(want[i:i + 500]),
                     func.lower(SoftwareTitle.title).startswith(func.lower(SoftwareTitle.vendor) + " ")))).scalars():
                 b = software_norm.bare(t.vendor, t.title)
                 if b:

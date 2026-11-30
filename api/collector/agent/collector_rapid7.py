@@ -23,7 +23,7 @@ def _auth(s, secret):
 
 def _get(s, secret, path):
     return cc.pinned_json("GET", s["host"], s["port"], path, headers=_auth(s, secret),
-                          pin=s.get("pin"), cafile=s.get("ca_file"), timeout=TIMEOUT)
+                          pin=s.get("pin"), cafile=s.get("ca_file"), timeout=TIMEOUT, kind=KIND)
 
 
 def test(s, secret):

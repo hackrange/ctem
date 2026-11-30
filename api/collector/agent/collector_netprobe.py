@@ -137,8 +137,8 @@ def scope_text(s):
 
 
 def probe(settings):
-    """Approve-time check: nothing to connect to, so show exactly what the box would be allowed to touch."""
-    cc.say(f"  network discovery may touch {scope_text(settings)}")
+    """Approve-time check: nothing to connect to; the approve screen already shows the scope (scope_text)."""
+    exclusions(settings)
     return {}, None
 
 

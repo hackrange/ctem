@@ -174,6 +174,7 @@ async def threats(conn, client, db: AsyncSession, people: People) -> int:
         n += 1
     await db.commit()
     await merge_repeats(db)
+    await expire_quiet(db)
     await save_sync_state(db, conn.integration_id, {**state, "logs_since": newest.isoformat()})
     return n
 
@@ -219,3 +220,28 @@ async def merge_repeats(db: AsyncSession) -> int:
     if folded:
         await db.commit()
     return folded
+
+
+QUIET = timedelta(days=30)   # an Okta alert with no new event for this long stops counting as active
+
+
+async def expire_quiet(db: AsyncSession, now: datetime | None = None) -> int:
+    """Okta reports events, not alert states, so nothing ever closes its alerts: one active with no new event in QUIET
+    is resolved and marked expired. Alerts someone triaged are left as they set them. Returns how many expired."""
+    from api.models.identity import IdentityThreat, ItdrAlertStatus
+    now = now or datetime.now(timezone.utc)
+    rows = (await db.execute(select(IdentityThreat).where(
+        IdentityThreat.source == SOURCE, IdentityThreat.status == ItdrAlertStatus.active,
+        IdentityThreat.detected_at < now - QUIET))).scalars().all()
+    n = 0
+    for t in rows:
+        raw = dict(t.raw) if isinstance(t.raw, dict) else {}
+        last = when(raw.get("last_seen")) or t.detected_at
+        last = last if last.tzinfo else last.replace(tzinfo=timezone.utc)
+        if "triage" in raw or now - last <= QUIET:
+            continue
+        t.status, t.resolved_at, t.raw = ItdrAlertStatus.resolved, now, {**raw, "expired": now.isoformat()}
+        n += 1
+    if n:
+        await db.commit()
+    return n

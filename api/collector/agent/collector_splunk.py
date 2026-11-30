@@ -19,7 +19,7 @@ def _req(s, secret, method, path, form=None):
     raw = f"{s['username']}:{secret['password']}".encode()
     headers = {"Authorization": "Basic " + base64.b64encode(raw).decode()}
     return cc.pinned_json(method, s["host"], s["port"], path, headers=headers, form=form,
-                          pin=s.get("pin"), cafile=s.get("ca_file"), timeout=300) or {}
+                          pin=s.get("pin"), cafile=s.get("ca_file"), timeout=300, kind=KIND) or {}
 
 
 def test(s, secret):

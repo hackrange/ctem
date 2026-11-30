@@ -13,6 +13,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.core import vendor_names
+
 log = logging.getLogger("open-ctem.ip_history")
 FRESH = timedelta(hours=3)        # an asset seen this recently is "on the network now"
 GAP = timedelta(hours=6)          # longer without a sighting and the next one starts a new span
@@ -41,13 +43,11 @@ def net(ip: str) -> str:
     return str(ipaddress.ip_network(f"{a}/{24 if a.version == 4 else 64}", strict=False))
 
 
-FEED = {"crowdstrike": "CrowdStrike", "sentinelone": "SentinelOne", "defender": "Defender", "qualys": "Qualys", "rapid7": "Rapid7",
-        "tenable": "Tenable", "ldap": "Active Directory", "okta": "Okta", "aws": "AWS", "azure": "Azure", "oci": "OCI", "horizon3": "NodeZero"}
 
 
 def _address_how(d, ip: str, k: str, tools: list[str]) -> str:
     """How the address was tied to the asset: which field of its record, from which feeds, seen by which tools now."""
-    feeds = [FEED.get(f, f.capitalize()) for f in (d.sources or d.source or "").strip(",").split(",") if f]
+    feeds = [vendor_names.name(f) for f in (d.sources or d.source or "").strip(",").split(",") if f]
     role = "its public (internet-facing) address" if ip == (d.public_ip or "").strip() else "its own (local) address"
     seen = f"; reported in the last 3 hours by the {' and the '.join(t if t == 'EDR' else t.lower() for t in tools)}" if tools else ""
     return f"{k.capitalize()} address: {role} on the asset's record, from {', '.join(feeds[:5]) or 'a connected tool'}{seen}"[:300]
@@ -62,7 +62,7 @@ def _person(d, assignment, names: dict) -> tuple:
         uid, by = assignment
         return uid, names.get(uid), f"Assigned to them in CTEM{f' by {by}' if by else ''} (who should use it, not who signed in)"[:300]
     if d.last_login_user:
-        via = FEED.get((d.edr_vendor or "").lower(), "a connected tool")
+        via = vendor_names.name(d.edr_vendor) if d.edr_vendor else "a connected tool"
         return None, d.last_login_user, f"Last person to sign in, as reported by {via} (no matching directory person)"[:300]
     return None, None, "No person known for this asset at the time"
 

@@ -57,7 +57,7 @@
           ? `<span class="chip chip--critical">Internet</span><div class="text-sm text-mono" style="margin-top:2px">${esc(c.internet_ports.join(' '))}</div>`
           : '<span class="chip chip--low">Not from the internet</span>')
           + (c.restricted_ports ? `<div class="text-sm text-muted">${c.restricted_ports} limited rule${c.restricted_ports === 1 ? '' : 's'}</div>` : '') },
-      { label: 'Firewall', render: c => c.firewalls.map(f => `<div class="text-sm" title="${esc(f.type)}"><span class="text-mono">${esc(f.id)}</span>${f.name ? ` ${esc(f.name)}` : ''}</div>`).join('')
+      { label: 'Firewall', render: c => c.firewalls.map(f => `<div class="text-sm" style="max-width:16em;overflow-wrap:anywhere" title="${esc(f.type)}"><span class="text-mono">${esc(f.id)}</span>${f.name ? ` ${esc(f.name)}` : ''}</div>`).join('')
           || '<span class="text-muted text-sm">None recorded</span>' },
       { label: 'Scanner', render: c => yesNo(c.scanned, 'Scanned', 'Not scanned') },
       { label: 'EDR', render: c => yesNo(c.edr, 'EDR', 'No EDR') },

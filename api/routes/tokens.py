@@ -203,7 +203,7 @@ class CreateTokenRequest(BaseModel):
     name: str
     description: str | None = None
     allowed_ips: list[str] | None = None   # defaults to caller's IP
-    expires_in_days: int | None = None
+    expires_in_days: int | None = Field(None, ge=1, le=3650)   # blank = never
     rate_limit_per_minute: int | None = None  # None = global default
     # Admins mint tokens for anyone (e.g. an inventory account a script runs as); blank means the admin
     owner_username: str | None = Field(None, max_length=128)

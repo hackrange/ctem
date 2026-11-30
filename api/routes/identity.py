@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import uuid
-from typing import Literal
+from datetime import datetime, timezone
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -285,6 +287,7 @@ def _serialize_threat(t: IdentityThreat) -> dict:
         "detected_at": t.detected_at.isoformat() if t.detected_at else None,
         "resolved_at": t.resolved_at.isoformat() if t.resolved_at else None,
         "count": int((t.raw or {}).get("count") or 1) if isinstance(t.raw, dict) else 1,   # repeats folded into it
+        "expired": bool((t.raw or {}).get("expired")) if isinstance(t.raw, dict) else False,
     }
 
 
@@ -322,4 +325,47 @@ async def get_itdr_threat(threat_id: uuid.UUID, _: User = Depends(require_cyber_
            ).scalar_one_or_none() if t.user_email_hash else None
     return {**_serialize_threat(t), "source_ip": t.source_ip, "details": _raw_view(t.raw), "labels": _RAW_SHOWN,
             "person": person_view(who), "identity_id": str(iid) if iid else None,
-            "merged_into": (t.raw or {}).get("merged_into") if isinstance(t.raw, dict) else None}
+            "merged_into": (t.raw or {}).get("merged_into") if isinstance(t.raw, dict) else None,
+            "triage": _triage_view(t.raw)}
+
+
+def _triage_view(raw) -> dict | None:
+    tr = raw.get("triage") if isinstance(raw, dict) else None
+    if not isinstance(tr, dict):
+        return None
+    return {k: str(tr[k])[:1000] for k in ("status", "note", "by", "at") if tr.get(k)}
+
+
+class TriageBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["resolved", "false_positive", "active"]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
+
+
+@router.post("/threats/{threat_id}/triage")
+async def triage_itdr_threat(*, me: User = Depends(require_cyber_or_admin), threat_id: uuid.UUID, body: TriageBody,
+                             request: Request, db: AsyncSession = Depends(get_session)):
+    """Resolve an ITDR alert, mark it a false positive (a note says why), or reopen it. Kept on the alert, so a
+    provider's next sync doesn't set it back to active, and audited."""
+    from api.core.security import _client_ip
+    from api.models.settings import AuditLog
+    note = "".join(c for c in body.note if c.isprintable() or c in "\n\t")
+    if body.status == "false_positive" and not note:
+        raise HTTPException(400, detail="Say why it's a false positive.")
+    t = await db.get(IdentityThreat, str(threat_id))
+    if t is None:
+        raise HTTPException(404, detail="Not found")
+    now = datetime.now(timezone.utc)
+    new = ItdrAlertStatus(body.status)
+    raw = dict(t.raw) if isinstance(t.raw, dict) else {}
+    raw["triage"] = {"status": new.value, "note": note, "by": me.username, "at": now.isoformat()}
+    raw.pop("expired", None)
+    old = t.status.value if hasattr(t.status, "value") else str(t.status)
+    t.status, t.raw = new, raw
+    t.resolved_at = None if new == ItdrAlertStatus.active else now
+    db.add(AuditLog(actor_user_id=str(me.id), actor_username=me.username, action="identity.threat_triage",
+                    resource_type="identity_threat", resource_id=str(t.id),
+                    detail=f"ITDR alert {old} -> {new.value}" + (" with a note" if note else ""),
+                    ip_address=_client_ip(request)))
+    await db.commit()
+    return {"id": str(t.id), "status": new.value, "triage": _triage_view(raw)}

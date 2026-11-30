@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api.core.encryption import EncryptedJSON, EncryptedString
@@ -48,9 +48,20 @@ class RolePermission(Base):
     permission: Mapped[Permission] = relationship(back_populates="roles")
 
 
+ACCOUNT_SQL = "is_local OR oidc_sub IS NOT NULL"          # api.core.accounts.ctem_account()
+PERSON_SQL = "NOT is_local AND oidc_sub IS NULL"          # api.core.accounts.directory_person()
+
+
 class User(Base, UUIDPrimaryKey, TimestampMixin):
     __tablename__ = "users"
-    __table_args__ = (UniqueConstraint("username", name="uq_username"),)
+    # Sign-in accounts and discovered (directory) people are two namespaces: a person AD or Okta found never blocks,
+    # merges into or signs in as an account with the same name. Each side is unique whatever the case.
+    __table_args__ = (
+        Index("uq_account_username", text("lower(username)"), unique=True, postgresql_where=text(ACCOUNT_SQL),
+              sqlite_where=text(ACCOUNT_SQL)),
+        Index("uq_person_username", text("lower(username)"), unique=True, postgresql_where=text(PERSON_SQL),
+              sqlite_where=text(PERSON_SQL)),
+    )
 
     username: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     email: Mapped[str | None] = mapped_column(EncryptedString)

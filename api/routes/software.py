@@ -123,20 +123,27 @@ async def title_assets(title_id: uuid.UUID, u: User = Depends(require_permission
     if version is not None:
         w.append(SoftwareInstall.version == ("" if version == "(unknown)" else version))
     total = (await db.execute(select(func.count(func.distinct(SoftwareInstall.device_id))).where(*w))).scalar_one()
-    rows = (await db.execute(select(Device.id, Device.hostname, Device.device_type, Device.os, SoftwareInstall.version,
-                                    SoftwareInstall.source, SoftwareInstall.last_seen)
+    # one row per host, whatever versions and sources (or daily reports) it has under this title
+    rows = (await db.execute(select(Device.id, Device.hostname, Device.device_type, Device.os, func.max(SoftwareInstall.last_seen))
                              .join(SoftwareInstall, SoftwareInstall.device_id == Device.id).where(*w)
-                             .order_by(Device.hostname).limit(limit).offset(offset))).all()
+                             .group_by(Device.id, Device.hostname, Device.device_type, Device.os)
+                             .order_by(Device.hostname, Device.id).limit(limit).offset(offset))).all()
+    seen: dict[str, tuple[set, set]] = {str(r[0]): (set(), set()) for r in rows}
+    for d, v, src in (await db.execute(select(SoftwareInstall.device_id, SoftwareInstall.version, SoftwareInstall.source)
+                                       .where(*w, SoftwareInstall.device_id.in_(list(seen) or ["-"])))).all():
+        seen[str(d)][0].add(v or "(unknown)")
+        seen[str(d)][1].add(src)
     from api.core.software_status import effective
     from api.models.software import SoftwareException
     from api.routes import device_query as dq
     excs = {e.device_id: e for e in (await db.execute(select(SoftwareException).where(
         SoftwareException.title_id == t.id, SoftwareException.device_id.in_([str(r[0]) for r in rows] or ["-"])))).scalars()}
     return {"total": total, "assets": [{"id": str(i), "hostname": dq.short_name(h), "device_type": dt.value if dt else None,
-                                        "os": (o or "")[:80], "version": v or "(unknown)", "source": s,
-                                        "last_seen": ls.isoformat() if ls else None,
+                                        "os": (o or "")[:80],
+                                        "version": ", ".join(sorted(seen[str(i)][0], key=_vkey, reverse=True)),
+                                        "source": ", ".join(sorted(seen[str(i)][1])), "last_seen": ls.isoformat() if ls else None,
                                         "status_here": effective(t.status, excs.get(str(i))), "exception": _exc(excs.get(str(i)))}
-                                       for i, h, dt, o, v, s, ls in rows]}
+                                       for i, h, dt, o, ls in rows]}
 
 
 class Decision(BaseModel):

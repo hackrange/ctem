@@ -192,10 +192,9 @@ async def _seed_admin_user(db: AsyncSession, settings) -> None:
         return
 
     from api.models.user import User, UserRole
-    exists = (await db.execute(
-        select(User).where(User.username == username)
-    )).scalar_one_or_none()
-    if exists:
+    from api.core.accounts import ctem_account, same_name
+    exists = (await db.execute(select(User.id).where(same_name(username), ctem_account()).limit(1))).first()
+    if exists:   # any sign-in account by that name, any case: never a second one (and never a failed boot)
         return
 
     from api.auth.local import hash_password
@@ -205,6 +204,10 @@ async def _seed_admin_user(db: AsyncSession, settings) -> None:
         password_hash=hash_password(password),
         is_active=True,
         is_local=True,
+        # the installer's password sits in .env and every backup: the first sign-in replaces it. No expiry, so a
+        # first admin who signs in late is never locked out of a fresh install.
+        password_change_required=True,
+        password_expires_at=None,
     )
     db.add(user)
     await db.flush()

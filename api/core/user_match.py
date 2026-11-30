@@ -4,6 +4,8 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.core.accounts import directory_person
+
 
 def upn_keys(upn: str) -> tuple[str, str]:
     """(hash of the whole UPN, hash of its first half): jane.doe@acme.example finds them typed either way."""
@@ -37,7 +39,7 @@ class UserIndex:
         from api.models.user import User
 
         rows = (await db.execute(select(User.username, User.id, User.first_name, User.display_name, User.is_active,
-                                        User.ad_disabled, User.is_service_account, User.upn_hash).where(User.is_local.is_(False)))).all()
+                                        User.ad_disabled, User.is_service_account, User.upn_hash).where(directory_person()))).all()
         prefixes = tuple(p.strip().lower() for p in get_settings().account_alias_prefixes.split(",") if p.strip())
         return cls({r.username.lower(): r.id for r in rows if r.username}, prefixes, _unique_first_names(rows),
                    {r.upn_hash: r.id for r in rows if r.upn_hash})

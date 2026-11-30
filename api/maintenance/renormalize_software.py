@@ -52,6 +52,21 @@ async def _merge(db: AsyncSession, old, new) -> None:
     await db.execute(update(SoftwareTitle).where(SoftwareTitle.id == old.id).values(status="unreviewed"))
 
 
+def _package(t) -> bool:
+    return (t.vendor or "").lower() in software_norm.PACKAGE_VENDORS
+
+
+def _led(by_key: dict) -> dict:
+    """{name without its vendor: [titles]} for vendor-led titles; never a Linux package, so a name a tool sends
+    without its vendor (Windows "PowerShell 7-x64") can't land on one."""
+    led: dict = {}
+    for t in by_key.values():
+        b = software_norm.bare(t.vendor, t.title) if not _package(t) else None
+        if b:
+            led.setdefault(b, []).append(t)
+    return led
+
+
 async def _rekey_titles(db: AsyncSession, by_key: dict) -> int:
     """A stored title renamed by the current rules (its own name normalized again) merges into that title, with its
     installs, exceptions and review decision. Safe without the reported names: the rules are idempotent on a
@@ -70,11 +85,7 @@ async def _rekey_titles(db: AsyncSession, by_key: dict) -> int:
         else:
             await _merge(db, old, new)
         moved += 1
-    led: dict = {}
-    for t in by_key.values():
-        b = software_norm.bare(t.vendor, t.title) if (t.vendor or "").lower() != software_norm.PACKAGES else None
-        if b:
-            led.setdefault(b, []).append(t)
+    led = _led(by_key)
     for k, old in list(by_key.items()):
         to = led.get(k) or []
         if not old.vendor and len(to) == 1 and to[0] is not old:
@@ -93,15 +104,18 @@ async def run(db: AsyncSession) -> dict:
     titles = {t.id: t for t in by_key.values()}
     moved, went = 0, {}   # old title id -> the titles its installs went to
     now = datetime.now(timezone.utc)
+    led = _led(by_key)
     for old in list(titles.values()):
         rows = (await db.execute(select(SoftwareInstall).where(SoftwareInstall.title_id == old.id))).scalars().all()
         for i in rows:
-            if not (i.vendor_raw or i.family):
+            if not (i.vendor_raw or i.family) and not (_package(old) and i.product):
                 continue   # stored before the reported names were kept: its next upload regroups it exactly
             n = software_norm.normalize(i.vendor_raw, i.product, i.family, i.kind, i.cpe)
-            if n is None or n["key"] == old.key or (not n["vendor"] and software_norm.bare(old.vendor, old.title) == n["key"]):
+            if n is None or n["key"] == old.key or (not n["vendor"] and software_norm.bare(old.vendor, old.title) == n["key"]
+                                                    and not _package(old)):
                 continue   # unchanged, or a name without its vendor already on its vendor's title
-            new = by_key.get(n["key"])
+            to = led.get(n["key"]) or []
+            new = by_key.get(n["key"]) or (to[0] if not n["vendor"] and len(to) == 1 else None)
             if new is None:   # a title merged away earlier in this run still holds its key until the end
                 new = (await db.execute(select(SoftwareTitle).where(SoftwareTitle.key == n["key"]))).scalar_one_or_none()
                 if new is not None:

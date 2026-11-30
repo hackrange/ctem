@@ -7,6 +7,63 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-11-30
+
+Shipper 1.8.3.
+
+### Changed
+- **Sign-in accounts and discovered people no longer share one name space.** A person found in Active Directory or Okta could stop an admin from creating a sign-in account with the same name ("Username already exists", for an account nobody could see in Admin > Users). Each side is now unique on its own, whatever the case. Account creation, sign-in, SSO, lockouts and service accounts read only sign-in accounts. The directory and Okta syncs, and the matching of devices to people, read only discovered people. A directory sync never rewrites an SSO account either. A discovered person never gains sign-in or roles by sharing a name. The database change runs once at start: the old constraint is dropped only after both new indexes exist.
+- Identity threats can now be resolved, marked a false positive with a note, or reopened from the alert's panel by cyber and admin users. Every change is audit-logged. Okta threats with no new event for 30 days close on their own, and a provider re-sync no longer reopens an alert someone triaged.
+- Opening an alert no longer calls the AI on its own unless the alert is critical or high. Other alerts show a **Get AI read** button, and saved reads are reused.
+- When two scanners report the same CVE on the same asset, it shows as one finding that lists both tools under "found by". If the finding that stays closes, the other tool's finding comes back.
+- Threat Hunt curated rules now run every rule and keep the most severe results, so a late, high-value rule is never skipped because earlier rules already filled the list.
+- The CMDB page now loads for everyone allowed to open it, showing only the records they can access. Push to ServiceNow and Export stay with admin and cyber. Push appears only when ServiceNow is set up and reports whether it started. Export downloads a file that follows the current search and type filter, and Total Records shows the full count.
+- The administrator account the installer creates must choose a new password at its first sign-in, so the password left in `.env` and backups stops working once it's replaced.
+- Grip and FairTPRM have their own setup fields, with hints for Grip's tenant URL and for FairTPRM's IP whitelist and module access. The Twilio card is a Test card like Email, with no Sync Now button or schedule.
+- Assets has a **Cloud** tab for cloud resources.
+- The Vulnerability Dashboard tiles open the list they count: **High** without the criticals, **Fix high**, **Exploit available**, **New (7 days)** and **Fixed (7 days)**. The vulnerability list has matching filters, shown as removable chips.
+- Every connector and feed shows its product name (Rapid7 InsightVM, CrowdStrike Falcon, LDAP / Active Directory, Microsoft Defender for Endpoint, and so on) in Add Integration, the vulnerability Source column, IP history and "found by". Add Integration no longer offers the legacy `ai` entry or the shipper's network discovery. The Source filter adds CrowdStrike Spotlight and Tanium.
+- Shipper 1.8.3:
+  - When a pinned source's certificate changes, the shipper says to run `open-ctem-collector approve --repin SOURCE`. That shows the old and new fingerprints and re-pins only after you confirm.
+  - When CTEM still has its default self-signed certificate, setup says so, points to `docker/certs/server.crt`, and offers to trust that certificate once you've compared its fingerprint. Verification stays on.
+  - Setup is easier to read: destinations print as text, the network discovery ports appear once, the approve prompts use source names and yes/no prompts show their default once. The installer labels each step, the day-two summary lists `probe` and `test-ctem`, and the usage comment matches the downloaded file name.
+- New API tokens can be given an expiry in days (1 to 3650).
+
+### Fixed
+- Membership in privileged AD groups such as Domain Admins never counted in user risk scores when the directory reported the groups by full name. It counts now, so a built-in domain Administrator with a password that never expires grades D instead of B.
+- The Discovered Users MFA column counted only CTEM's own authenticator, while the **MFA Not Enabled** tile counted identity provider factors. Both count the same factors now.
+- The asset Context tab and the Sites page counted Tanium as EDR. They now count an asset as covered only when an EDR sensor is running on it, which is how Details and the risk score count it.
+- Agent proof could show evidence for a different product. It now shows what the agent finds today, and an agent-only vulnerability is no longer named after one host's product when other hosts report it in a different product.
+- A Linux package was two or three titles when tools named it differently: under the distribution ("Ubuntu curl") or "Linux", or with Debian's architecture suffix ("libssh2-1-dev:amd64"). It is one "Linux <package>" title now, and stored titles regroup once after the upgrade, keeping review decisions. Package names containing "x86-64" are no longer cut, and the two Windows OpenSSL publishers' builds are one "OpenSSL" title.
+- A Windows program sent without a vendor (PowerShell from an endpoint agent) could join a Linux package title of the same name. It never joins a package title now, and installs already there move off it.
+- A software title's asset list repeated each asset once per day's report. It shows each asset once now, with every version and source it was reported with.
+- A full scanner sync could bring back old findings for a host that was cleaned up as gone, just by repeating a scan from before the cleanup. Those findings stay out now, and a new scan still brings them back.
+- The one-time duplicate-device merge now also waits for shipper uploads that were already being applied when it paused syncing.
+- The Identity Risk pager on Shadow SaaS, Shadow AI and AI Agents did nothing, so only the first 50 rows could be reached.
+- The login page subtitle showed "NONE" when no organization name was set.
+- The current page number in list pagers was nearly invisible.
+- Action queues showed a CVE id twice when the title already started with it.
+- With **Add a KEV line** on, an area chart drew KEV as a filled area over the severities. It's a line now.
+- The dashboard's Shadow AI card counted AI apps and agents but said "Unsanctioned AI apps" and linked to Identity Risk. It says "AI apps and agents in use" now and opens the AI page.
+- The Reach chip's hover text showed the classic model's percentages under the default risk model.
+- The Shippers page showed network discovery as "undefined · every 30 min". It shows its sweep setting and UTC schedule now, and the page subtitle mentions network discovery.
+- Editing a token's allowed IPs closed the window as if it had saved, even when the server refused the list. The window now stays open and shows the error. A negative or very large token expiry is refused instead of making an expired token or an error. The token table's empty and error rows span the full width.
+- Cancel in the Pause syncing chooser did nothing.
+- The AWS, Azure and OCI forms showed **Add cloud instances CTEM has never seen** unchecked, while the connector treats a missing setting as on. The box starts checked now.
+- Page Access Tags help listed `admin` (which does nothing) and left out `ai`. Removing every role in Edit User said "User updated" but kept the roles. It now removes them, after a confirmation.
+- Branding help text named old defaults and buttons. Reset to Defaults now asks first and no longer lets a later save restore the old favicon. Clearing the menu logo now removes it.
+- Admins' **Shared with me** list showed every user's private drafts.
+- Small UI fixes:
+  - number cards no longer spill under the filter chips in edit mode;
+  - the Cloud Inventory filters and Firewall column fit at 1440px;
+  - the Not In Scope editor stays in its column, and disabled buttons look disabled;
+  - a pending exception says it's counted once approved, not "covers 0 findings";
+  - empty states no longer name one vendor or a shipper version;
+  - the Identity Risk subtitle no longer credits only one product;
+  - the Data retention note says UTC;
+  - the vulnerability search placeholder fits.
+- README: the KEV floor applies only to the classic model; the installer picks other ports when 80 or 443 are taken; the custom roles description matches what roles do today.
+
 ## [1.33.5] - 2026-11-30
 
 ### Fixed

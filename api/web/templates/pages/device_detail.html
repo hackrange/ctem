@@ -169,7 +169,7 @@ function scopeCell(d) {
   const today = new Date(), iso = x => x.toISOString().slice(0, 10);
   const min = new Date(today.getTime() + 864e5), max = new Date(today.getTime() + 365 * 864e5);
   return view + editLink('ed-scope') + editor('ed-scope', `
-      <input id="sc-reason" class="search-bar" style="width:22em" minlength="10" maxlength="1000"
+      <input id="sc-reason" class="search-bar" style="width:100%;max-width:22em;min-width:0;box-sizing:border-box" minlength="10" maxlength="1000"
         placeholder="Justification (at least 10 characters)" value="${esc(o ? o.reason || '' : '')}">
       <label class="text-sm" style="display:flex;align-items:center;gap:4px">until
         <input id="sc-until" type="date" class="search-bar" style="width:11em" min="${iso(min)}" max="${iso(max)}"

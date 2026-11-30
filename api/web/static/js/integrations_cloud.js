@@ -1,12 +1,12 @@
-// Integrations page: the cloud exposure connectors (AWS, Azure, OCI), Zscaler (OneAPI) and Okta, all read only. Loaded before the page script, which
-// spreads CLOUD_VENDOR_FIELDS into VENDOR_FIELDS. All read-only; secrets are stored encrypted and never shown again.
+// Integrations page: the cloud exposure connectors (AWS, Azure, OCI), Zscaler (OneAPI), Okta, Grip and FairTPRM. Loaded before the page script, which
+// spreads CLOUD_VENDOR_FIELDS into VENDOR_FIELDS. Secrets are stored encrypted and never shown again.
 const CLOUD_VENDOR_FIELDS = {
   aws: [
     {key:'access_key_id',     label:'Access Key ID',      type:'text',     placeholder:'AKIA...', required:true},
     {key:'secret_access_key', label:'Secret Access Key',  type:'password', placeholder:'', required:true},
     {key:'role_arn',          label:'Role to assume (other accounts, optional)', type:'text', placeholder:'arn:aws:iam::123456789012:role/ctem-read', required:false},
     {key:'regions',           label:'Regions (comma separated; blank = every enabled region)', type:'text', placeholder:'us-east-1, us-west-2', required:false},
-    {key:'create_devices',    label:'Add cloud instances CTEM has never seen', type:'checkbox', required:false},
+    {key:'create_devices',    label:'Add cloud instances CTEM has never seen', type:'checkbox', required:false, default:true},
   ],
   azure: [
     {key:'tenant_id',     label:'Tenant (directory) ID',   type:'text',     placeholder:'00000000-0000-0000-0000-000000000000', required:true},
@@ -14,7 +14,7 @@ const CLOUD_VENDOR_FIELDS = {
     {key:'client_secret', label:'Client secret',           type:'password', placeholder:'', required:true},
     {key:'subscriptions', label:'Subscription IDs (comma separated; blank = every subscription the app can read)', type:'text', placeholder:'', required:false},
     {key:'azure_cloud',   label:'Cloud', type:'select', options:['public', 'usgov'], optionLabels:{public:'Azure (public)', usgov:'Azure US Government'}, required:false},
-    {key:'create_devices', label:'Add cloud instances CTEM has never seen', type:'checkbox', required:false},
+    {key:'create_devices', label:'Add cloud instances CTEM has never seen', type:'checkbox', required:false, default:true},
   ],
   zscaler: [
     {key:'vanity_domain', label:'ZIdentity vanity domain (the "acme" in acme.zslogin.net)', type:'text', placeholder:'acme', required:true},
@@ -45,6 +45,14 @@ const CLOUD_VENDOR_FIELDS = {
     {key:'api_key_secret', label:'API key secret', type:'password', placeholder:'', required:true},
     {key:'from_number',    label:'Send from (E.164)', type:'text', placeholder:'+15550100100', required:true},
   ],
+  grip: [
+    {key:'base_url', label:'Grip tenant API URL (your tenant, e.g. https://acme.dep.grip.security/public)', type:'text', placeholder:'https://acme.dep.grip.security/public', required:true},
+    {key:'api_key',  label:'Grip API token (read access)', type:'password', placeholder:'', required:true},
+  ],
+  fairtprm: [
+    {key:'base_url', label:'FairTPRM URL (the root; /api/v2 is added for you)', type:'text', placeholder:'https://tprm.acme.example', required:true},
+    {key:'api_key',  label:"API token (FairTPRM tokens are IP-whitelisted: add CTEM's outbound IP to the token, and give it access to the TPRM and GRC modules)", type:'password', placeholder:'', required:true},
+  ],
   oci: [
     {key:'tenancy_ocid',   label:'Tenancy OCID', type:'text', placeholder:'ocid1.tenancy.oc1..', required:true},
     {key:'user_ocid',      label:'User OCID',    type:'text', placeholder:'ocid1.user.oc1..', required:true},
@@ -52,6 +60,6 @@ const CLOUD_VENDOR_FIELDS = {
     {key:'private_key',    label:'API signing private key (PEM)', type:'secret_text', placeholder:'-----BEGIN PRIVATE KEY-----', required:true},
     {key:'key_passphrase', label:'Key passphrase (if the key has one)', type:'password', placeholder:'', required:false},
     {key:'regions',        label:'Regions (comma separated)', type:'text', placeholder:'us-ashburn-1, us-phoenix-1', required:true},
-    {key:'create_devices', label:'Add cloud instances CTEM has never seen', type:'checkbox', required:false},
+    {key:'create_devices', label:'Add cloud instances CTEM has never seen', type:'checkbox', required:false, default:true},
   ],
 };

@@ -97,7 +97,11 @@ class GripSecurityConnector(BaseConnector):
 
             rec.threat_type = _map_threat_type(t.get("alertType", ""))
             rec.severity = (t.get("alertSeverity") or "medium").lower()
-            rec.status = _map_alert_status(t.get("status", ""))
+            # Triaged in CTEM: Grip still calling it open doesn't undo that; Grip closing it does
+            triage = rec.raw.get("triage") if isinstance(rec.raw, dict) else None
+            status = _map_alert_status(t.get("status", ""))
+            if not triage or status in (ItdrAlertStatus.resolved, ItdrAlertStatus.false_positive):
+                rec.status = status
             rec.title = _decode_html(t.get("alertName") or t.get("description") or "Grip ITDR alert")
             rec.description = _decode_html(t.get("description") or "")
             rec.mitre_technique_id = _itdr_mitre(rec.threat_type)
@@ -122,6 +126,7 @@ class GripSecurityConnector(BaseConnector):
                 "mitigationSteps": t.get("mitigationSteps", []),
                 "potentialImpacts": t.get("potentialImpacts", []),
                 "alertUrl": t.get("alertUrl"),
+                **({"triage": triage} if triage else {}),
             }
 
             db.add(rec)

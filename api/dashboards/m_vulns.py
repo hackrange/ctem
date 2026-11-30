@@ -94,7 +94,7 @@ async def _trend(ctx, p):
     sevs = [s for s in vd.SEVERITIES if p.get("severity") in ("any", s) or (p.get("severity") == "critical_high" and s in ("critical", "high"))]
     series = [{"name": SEV_LABEL[s], "data": tr[s], "stack": "open", "color": COLORS[s]} for s in reversed(sevs)]
     if p.get("show_kev"):
-        series.append({"name": "KEV", "data": tr["kev"], "color": "--fg"})
+        series.append({"name": "KEV", "data": tr["kev"], "color": "--fg", "type": "line"})   # a line over the stack, never a filled area
     return {"x": tr["days"], "series": series}
 
 

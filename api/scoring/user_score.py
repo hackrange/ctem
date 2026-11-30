@@ -14,7 +14,11 @@ _EXCESSIVE_PERM_PENALTY = 10.0  # added if user has way too many group membershi
 
 
 def _is_privileged_group(group_name: str) -> bool:
-    return group_name.lower().strip() in _PRIVILEGED_GROUPS
+    """AD reports groups as DNs (CN=Domain Admins,CN=Users,DC=...): compare the group's own name."""
+    g = str(group_name or "").strip()
+    if g[:3].upper() == "CN=":
+        g = g[3:].split(",")[0]
+    return g.strip().lower() in _PRIVILEGED_GROUPS
 
 
 def compute_user_score(

@@ -7,7 +7,7 @@
 <div class="page-header">
   <div>
     <h1 class="page-header__title">Identity Risk</h1>
-    <p class="page-header__sub">ITDR alerts, posture findings, shadow SaaS, shadow AI and AI agents from Grip Security</p>
+    <p class="page-header__sub">ITDR alerts, posture findings, shadow SaaS, shadow AI and AI agents from your identity and SaaS security tools</p>
   </div>
   <div style="display:flex;gap:8px">
     <select id="filter-severity" onchange="applyFilters()" class="filter-select">
@@ -289,9 +289,12 @@ function pager(containerId, offset, total, loadFn) {
   c.innerHTML = `
     <span>${total} total</span>
     <span style="flex:1"></span>
-    ${hasPrev ? `<button class="btn btn--ghost btn--sm" onclick="${loadFn}(${offset - PAGE})">Prev</button>` : ''}
-    ${hasNext ? `<button class="btn btn--ghost btn--sm" onclick="${loadFn}(${offset + PAGE})">Next</button>` : ''}
+    ${hasPrev ? `<button type="button" class="btn btn--ghost btn--sm" data-go="${offset - PAGE}">Prev</button>` : ''}
+    ${hasNext ? `<button type="button" class="btn btn--ghost btn--sm" data-go="${offset + PAGE}">Next</button>` : ''}
   `;
+  // loadFn may be a function or its name: either way call it, never inline it into markup
+  const fn = typeof loadFn === 'function' ? loadFn : window[loadFn];
+  c.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => fn(parseInt(b.dataset.go, 10))));
 }
 
 // ── summary tiles ─────────────────────────────────────────────────────────────
@@ -428,8 +431,7 @@ async function loadSaas(type, offset = 0) {
           <td class="text-sm">${fmt(a.last_seen)}</td>
         </tr>`;
     }).join('');
-    const loaderName = type === 'shadow_saas' ? `loadSaas('shadow_saas'` : type === 'shadow_ai' ? `loadSaas('shadow_ai'` : `loadSaas('ai_agent'`;
-    pager(pgId, offset, d.total, `function(o){${loaderName},o)}`);
+    pager(pgId, offset, d.total, o => loadSaas(type, o));
   } catch (_) {
     document.getElementById(tbId).innerHTML = `<tr><td colspan="${cols}" class="text-muted text-sm" style="text-align:center;padding:24px">Error loading apps</td></tr>`;
   }
@@ -443,7 +445,7 @@ async function loadScores(offset = 0) {
   try {
     const d = await api(`${API}/scores?limit=${PAGE}&offset=${offset}`);
     if (!d.scores.length) {
-      tb.innerHTML = '<tr><td colspan="8" class="text-muted text-sm" style="text-align:center;padding:32px">No identity risk scores yet -- trigger a Grip sync to populate</td></tr>';
+      tb.innerHTML = '<tr><td colspan="8" class="text-muted text-sm" style="text-align:center;padding:32px">No identity risk scores yet. They appear after the identity security integration's next sync.</td></tr>';
       document.getElementById('scores-pagination').innerHTML = '';
       return;
     }

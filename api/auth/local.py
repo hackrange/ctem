@@ -165,8 +165,8 @@ async def _flag_hard_lockout(username: str) -> None:
     from api.models.user import User
     from sqlalchemy import select
     async with core_db._session_factory() as db:
-        result = await db.execute(select(User).where(User.username == username))
-        user = result.scalar_one_or_none()
+        from api.core.accounts import find_login
+        user = await find_login(db, username, User.is_local.is_(True))
         if user:
             from api.auth.account_seal import reseal, verified_roles
             roles = await verified_roles(db, user)

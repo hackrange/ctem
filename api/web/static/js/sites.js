@@ -36,7 +36,7 @@
     const d = await res.json();
     rows = d.locations;
     $('sites-body').innerHTML = !rows.length
-      ? `<p class="text-sm" style="padding:14px">No locations yet. They come from the EDR's AD sites and people's offices (shipper 1.6.0), and spread to neighbors. ${esc(d.unlocated)} assets have none.</p>`
+      ? `<p class="text-sm" style="padding:14px">No locations yet. They come from the EDR's Active Directory sites and people's offices (from the directory), and spread to neighbors. ${esc(d.unlocated)} assets have none.</p>`
       : `<table class="data-table"><thead><tr><th>Place</th><th>Office</th><th>AD site</th><th>Assets</th><th>Scanner</th><th>EDR</th><th>Directory</th><th>Pentest</th><th>Pentest only</th><th>Open</th><th>KEV</th></tr></thead><tbody>
         ${rows.map((r, i) => `<tr><td class="text-sm"><a href="#" data-i="${i}">${esc([r.city, r.state].filter(Boolean).join(', ') || '(unknown city)')}</a></td>
           <td class="text-sm">${esc(r.office || '')}</td><td class="text-sm">${esc(r.site || '')}</td>

@@ -86,7 +86,10 @@ async def upsert(db: AsyncSession, cves: list[dict], vulns: list[dict], integrat
         if integration_id:
             f.integration_id = integration_id
         st = (v.get("status") or "").lower()
-        f.status = FindingStatus.open if st in _OPEN else FindingStatus.remediated
+        if st not in _OPEN:
+            f.status = FindingStatus.remediated
+        elif f.status != FindingStatus.merged:   # merged: another scanner's line has it (api/integrations/scanner_dedupe.py)
+            f.status = FindingStatus.open
         f.first_detected = _dt(v.get("created")) or f.first_detected or now
         f.last_seen = now if st in _OPEN else (_dt(v.get("closed")) or now)
         apps = list(dict.fromkeys([*(f.details or {}).get("apps", [])[:10], *(v.get("apps") or [])]))[:10] if sid in found else (v.get("apps") or [])
@@ -110,7 +113,7 @@ async def close_unseen(db: AsyncSession, started, integration_id: str) -> int:
     from sqlalchemy import or_
     from api.models.vuln import Finding, FindingStatus
     from api.scoring.dirty import mark_finding_devices
-    which = (Finding.source == SOURCE, Finding.status == FindingStatus.open, Finding.last_seen < started,
+    which = (Finding.source == SOURCE, Finding.status.in_((FindingStatus.open, FindingStatus.merged)), Finding.last_seen < started,
              or_(Finding.integration_id == str(integration_id), Finding.integration_id.is_(None)))
     await mark_finding_devices(db, *which)
     r = await db.execute(update(Finding).where(*which)

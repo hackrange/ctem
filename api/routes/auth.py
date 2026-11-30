@@ -20,7 +20,7 @@ from api.auth import signin_audit as trail
 from api.auth.return_to import SESSION_KEY as RETURN_KEY
 from api.auth.return_to import safe_next
 from api.auth.middleware import create_access_token
-from api.core.accounts import find_login, same_name
+from api.core.accounts import ctem_account, find_login, same_name
 from api.core.config import get_settings
 from api.core.db import get_session
 from api.core.encryption import decrypt, encrypt, search_hash
@@ -396,7 +396,7 @@ async def _upsert_oidc_user(info: dict, db: AsyncSession, cfg) -> User | None:
     if user is None:
         base = re.sub(r"[^A-Za-z0-9._@+-]", "", info.get("username") or "")[:100] or f"sso-{sub[:12]}"
         name = base
-        while (await db.execute(select(User.id).where(same_name(name)))).first():
+        while (await db.execute(select(User.id).where(same_name(name), ctem_account()))).first():
             name = f"{base}~{secrets.token_hex(3)}"  # someone else has that name; don't take over their account
         user = User(username=name, oidc_sub=sub, oidc_issuer=issuer, is_local=False, is_active=True, is_locked=False)
         db.add(user)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 _IN_CHUNK = 500  # keeps IN (...) lists well under every driver's bind limit
@@ -32,22 +32,25 @@ async def upsert_directory(users: list[dict], computers: list[dict], db: AsyncSe
     from api.core.phone import normalize
     from api.core.device_claim import claim_device
     from api.models.device import Device, DeviceType
+    from api.core.accounts import directory_person
     from api.models.user import User
 
     count, region = 0, get_settings().phone_default_region
     users = [u for u in users if u.get("username")]
+    # Discovered people only, matched whatever the case: a sign-in account with the same name is someone else's
+    # login, never rewritten by the directory and never stopping the person from being listed
     known: dict[str, User] = {}
-    for part in _chunks(list({u["username"] for u in users})):
-        for row in (await db.execute(select(User).where(User.username.in_(part)))).scalars():
-            known.setdefault(row.username, row)
+    for part in _chunks(list({u["username"].lower() for u in users})):
+        for row in (await db.execute(select(User).where(func.lower(User.username).in_(part), directory_person()))).scalars():
+            known.setdefault(row.username.lower(), row)
     for u in users:
-        user = known.get(u["username"])
+        user = known.get(u["username"].lower())
         if user is None:
             user = User(username=u["username"], is_local=False)
             db.add(user)
-            known[u["username"]] = user
-        if user.is_local:
-            continue  # never let a directory feed rewrite a local break-glass account
+            known[u["username"].lower()] = user
+        if user.is_local or user.oidc_sub:
+            continue  # belt and braces: never let a directory feed rewrite a sign-in account
         if u.get("email"):
             user.email = u["email"]
             user.email_hash = search_hash(u["email"])

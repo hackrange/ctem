@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # open-ctem shipper installer
-# Ships LDAP, Rapid7 console, CrowdStrike and Splunk telemetry from an internal box to CTEM.
+# Ships LDAP, Rapid7 console, CrowdStrike and Splunk telemetry, plus network discovery, from an internal box to CTEM.
 # Settings and sealed passwords live in CTEM; this box keeps its own key and approves destinations.
 # Author: Tim Rice <tim.j.rice@hackrange.com>
-#
-#   sudo bash open-ctem-shipper.sh               install (asks local vs Docker)
-#   sudo bash open-ctem-shipper.sh --local       local script mode (Python + systemd + cron)
-#   sudo bash open-ctem-shipper.sh --docker      self-contained Docker container
-#   sudo bash open-ctem-shipper.sh --test-ctem   just check CTEM is reachable
-#   sudo bash open-ctem-shipper.sh --upgrade     new shipper code, same key, passwords and approvals
-#                                                (plain runs on a box that already has a shipper do this too)
-#   sudo bash open-ctem-shipper.sh --reinstall   enroll from scratch even though one is installed
-#   sudo bash open-ctem-shipper.sh --uninstall   remove it again (either mode)
+# Downloaded as open-ctem-shipper-NAME.sh (one shipper) or open-ctem-shipper.sh (the generic installer):
+#   sudo bash open-ctem-shipper-NAME.sh               install (asks local vs Docker)
+#   sudo bash open-ctem-shipper-NAME.sh --local       local script mode (Python + systemd + cron)
+#   sudo bash open-ctem-shipper-NAME.sh --docker      self-contained Docker container
+#   sudo bash open-ctem-shipper-NAME.sh --test-ctem   just check CTEM is reachable
+#   sudo bash open-ctem-shipper-NAME.sh --upgrade     new shipper code, same key, passwords and approvals
+#                                                     (plain runs on a box that already has a shipper do this too)
+#   sudo bash open-ctem-shipper-NAME.sh --reinstall   enroll from scratch even though one is installed
+#   sudo bash open-ctem-shipper-NAME.sh --uninstall   remove it again (either mode)
 set -euo pipefail
 umask 077
 
@@ -203,14 +203,14 @@ PY="$APP/venv/bin/python $APP/ctem_collector.py"
 case "\${1:-}" in
   run-now)   exec systemd-run --quiet --pipe --wait --collect $props \$PY run --force "\${@:2}" ;;
   probe)     exec systemd-run --quiet --pipe --wait --collect $props \$PY probe "\${@:2}" ;;
-  approve)   exec \$PY approve ;;
+  approve)   exec \$PY approve "\${@:2}" ;;
   set-url)   exec \$PY set-url "\${@:2}" ;;
   secrets)   exec \$PY secrets "\${@:2}" ;;
   test)      exec \$PY test ;;
   test-ctem) exec \$PY test-ctem ;;
   status)    systemctl status "$UNIT.service" "$UNIT-source@*.service" --no-pager; exit 0 ;;
   logs)      exec journalctl -u "$UNIT.service" -u "$UNIT-source@*.service" -n "\${2:-100}" --no-pager ;;
-  *) echo "usage: open-ctem-collector run-now [--only SOURCE]|probe [--dry-run]|approve|secrets [--all]|set-url URL|test|test-ctem|status|logs [n]"; exit 2 ;;
+  *) echo "usage: open-ctem-collector run-now [--only SOURCE]|probe [--dry-run]|approve [--repin SOURCE]|secrets [--all]|set-url URL|test|test-ctem|status|logs [n]"; exit 2 ;;
 esac
 HELP
   chmod 755 "$HELPER"
@@ -242,6 +242,7 @@ install_code() {
 install_local() {
   command -v systemctl >/dev/null || die "local script mode needs systemd (or use --docker)"
   local creds_line a args=()
+  say "Local script mode: preparing Python in $APP"
   install_code
 
   while IFS= read -r -d '' a; do args+=("$a"); done < <(setup_args)
@@ -249,10 +250,12 @@ install_local() {
   "$APP/venv/bin/python" "$APP/ctem_collector.py" setup "${args[@]}" --out-dir "$STAGE/out" </dev/tty \
     || die "setup didn't finish; nothing was installed as a service"
 
-  say "Installing (local script mode)"
+  say "Installing the service (local script mode)"
   install -d -m 750 -o root -g "$SVC_USER" "$CONF"
   install -m 640 -o root -g "$SVC_USER" "$STAGE/out/collector.json" "$CONF/collector.json"
   if [[ -f "$STAGE/out/pins.json" ]]; then install -m 640 -o root -g "$SVC_USER" "$STAGE/out/pins.json" "$CONF/pins.json"; fi
+  # CTEM's own certificate, when setup trusted it by fingerprint (a public certificate, no secret)
+  if [[ -f "$STAGE/out/ctem-ca.pem" ]]; then install -m 644 -o root -g "$SVC_USER" "$STAGE/out/ctem-ca.pem" "$CONF/ctem-ca.pem"; fi
   creds_line=$(store_identity)
   write_unit "$creds_line"
   install_cron
@@ -279,14 +282,14 @@ write_docker_helper() {
 case "\${1:-}" in
   run-now)   exec docker exec $CTR python /app/ctem_collector.py run --force "\${@:2}" ;;
   probe)     exec docker exec $CTR python /app/ctem_collector.py probe "\${@:2}" ;;
-  approve)   exec docker exec -it $CTR python /app/ctem_collector.py approve ;;
+  approve)   exec docker exec -it $CTR python /app/ctem_collector.py approve "\${@:2}" ;;
   set-url)   exec docker exec -it $CTR python /app/ctem_collector.py set-url "\${@:2}" ;;
   secrets)   exec docker exec -it $CTR python /app/ctem_collector.py secrets "\${@:2}" ;;
   test)      exec docker exec $CTR python /app/ctem_collector.py test ;;
   test-ctem) exec docker exec $CTR python /app/ctem_collector.py test-ctem ;;
   status)    exec docker ps -a --filter name=^/$CTR\$ ;;
   logs)      exec docker logs --tail "\${2:-100}" $CTR ;;
-  *) echo "usage: open-ctem-collector run-now [--only SOURCE]|probe [--dry-run]|approve|secrets [--all]|set-url URL|test|test-ctem|status|logs [n]"; exit 2 ;;
+  *) echo "usage: open-ctem-collector run-now [--only SOURCE]|probe [--dry-run]|approve [--repin SOURCE]|secrets [--all]|set-url URL|test|test-ctem|status|logs [n]"; exit 2 ;;
 esac
 HELP
   chmod 755 "$HELPER"
@@ -377,7 +380,7 @@ main() {
     --local) mode=local ;;
     --docker) mode=docker ;;
     --reinstall) mode=reinstall ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     "") ;;
     *) die "unknown option $1 (try --help)" ;;
   esac
@@ -395,8 +398,9 @@ main() {
   [[ -n "$mode" ]] || mode=$(choose_mode)
   unpack
   if [[ "$mode" == docker ]]; then install_docker; else install_local; fi
-  say "Day-two: open-ctem-collector approve | secrets | set-url | run-now | test | status | logs"
-  say "Passwords rotate in CTEM > Shippers; destination changes need 'open-ctem-collector approve' here."
+  say "Day-two: open-ctem-collector approve | secrets | set-url | run-now | probe | test | test-ctem | status | logs"
+  say "Passwords rotate in CTEM > Shippers; destination changes need 'open-ctem-collector approve' here,"
+  say "and a pinned source whose certificate changed needs 'open-ctem-collector approve --repin SOURCE'."
 }
 
 main "$@"

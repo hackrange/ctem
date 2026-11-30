@@ -100,7 +100,7 @@
           </div>
         </div>
         <input id="brand-logo" type="text" class="form-input" placeholder="/static/your-logo.png (a file this server serves)" oninput="previewLogoUrl(this.value)">
-        <p class="text-muted text-sm" style="margin-top:4px">Upload a PNG, JPEG, WebP or GIF up to 512 KB, or give the path of one this server serves. Outside web addresses aren't allowed, so the sign-in page never loads anything from elsewhere. Leave blank for the default shield. Click <b>Save</b> after choosing.</p>
+        <p class="text-muted text-sm" style="margin-top:4px">Upload a PNG, JPEG, WebP or GIF up to 512 KB, or give the path of one this server serves. Outside web addresses aren't allowed, so the sign-in page never loads anything from elsewhere. Leave blank for the open-ctem mark. Click <b>Save Branding</b> after choosing.</p>
       </div>
       <div>
         <label class="field-label">Sign-in page logo <span class="text-muted">(optional)</span></label>
@@ -115,7 +115,7 @@
           <button type="button" class="btn btn--ghost btn--sm" onclick="clearLogo('brand-login-logo')">Remove</button>
         </div>
         <input id="brand-login-logo" type="hidden">
-        <p class="text-muted text-sm" style="margin-top:4px">Shown above the sign-in form (on a light grey box), for example a wider version of your logo. PNG, JPEG, WebP or GIF up to 512 KB. Empty uses the menu logo. Click <b>Save</b> after choosing.</p>
+        <p class="text-muted text-sm" style="margin-top:4px">Shown above the sign-in form, for example a wider version of your logo. PNG, JPEG, WebP or GIF up to 512 KB. Empty uses the menu logo. Click <b>Save Branding</b> after choosing.</p>
       </div>
       <div>
         <label class="field-label">Favicon <span class="text-muted">(browser tab icon, optional)</span></label>
@@ -130,7 +130,7 @@
           <button type="button" class="btn btn--ghost btn--sm" onclick="clearLogo('brand-favicon')">Remove</button>
         </div>
         <input id="brand-favicon" type="hidden">
-        <p class="text-muted text-sm" style="margin-top:4px">A square PNG (32x32 or 64x64 works well) or an ICO file, up to 128 KB, shown in browser tabs and bookmarks on every page and the sign-in page. Empty uses the browser default. Click <b>Save</b> after choosing.</p>
+        <p class="text-muted text-sm" style="margin-top:4px">A square PNG (32x32 or 64x64 works well) or an ICO file, up to 128 KB, shown in browser tabs and bookmarks on every page and the sign-in page. Empty uses the open-ctem icon. Click <b>Save Branding</b> after choosing.</p>
       </div>
       <div>
         <label class="field-label">Organization Name <span class="text-muted">(footer)</span></label>
@@ -291,7 +291,7 @@
       <div class="form-row">
         <label class="field-label">Page Access Tags <span class="text-muted">(comma-separated)</span></label>
         <input id="edit-page-tags" type="text" class="form-input" placeholder="identity, grc, vuln">
-        <p class="text-muted text-sm" style="margin-top:4px">Available: dashboard, devices, cmdb, vuln, cve, threat, soc, identity, itdr, saas, hunt, grc, risk, compliance, admin</p>
+        <p class="text-muted text-sm" style="margin-top:4px">Available: dashboard, devices, cmdb, vuln, cve, threat, soc, identity, itdr, saas, ai, hunt, grc, risk, compliance. Tags never open admin pages.</p>
       </div>
 
       <hr style="border:none;border-top:1px solid var(--border);margin:16px 0">

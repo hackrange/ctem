@@ -1,5 +1,6 @@
 // Identity: click a row for its detail. An identity opens its own page (/identity/person); an ITDR alert, a posture
-// finding or an app opens in a panel here (GET /api/v1/identity/threats/{id}, /posture/{id}, /saas-apps/{id}). Everything goes through esc().
+// finding or an app opens in a panel here (GET /api/v1/identity/threats/{id}, /posture/{id}, /saas-apps/{id}); an alert can be
+// triaged from its panel. Everything goes through esc().
 (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const when = s => (s ? new Date(s).toLocaleString() : '--');
@@ -67,8 +68,46 @@
       ['Outcome', esc(d.outcome)], ...['reason', 'risk', 'asOrg', 'isProxy', 'zone', 'eventType', 'severity'].map(k => [L[k] || k, esc(d[k])]),
       ['Seen', repeats], ['MITRE', t.mitre_technique_id ? `<code>${esc(t.mitre_technique_id)}</code>` : ''],
       ['Status', esc(t.status)], ['User agent', d.userAgent ? `<span class="text-sm">${esc(d.userAgent)}</span>` : ''],
-    ]) + (t.description ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;margin:0">${esc(t.description)}</p>` : '');
+    ]) + (t.description ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;margin:0">${esc(t.description)}</p>` : '')
+      + triagePanel(t);
   }
+
+  // Triage: resolve, false positive (a note says why) or reopen; POST /api/v1/identity/threats/{id}/triage
+  const STATUS = { resolved: 'Resolved', false_positive: 'False positive', active: 'Reopened' };
+  function triagePanel(t) {
+    const tr = t.triage, isOpen = t.status === 'active' || t.status === 'investigating';
+    const was = tr ? `<p class="text-sm" style="margin:0 0 8px">${esc(STATUS[tr.status] || tr.status)} by ${esc(tr.by)}, ${esc(when(tr.at))}${
+      tr.note ? `: <span style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(tr.note)}</span>` : ''}</p>`
+      : t.expired ? '<p class="text-sm text-muted" style="margin:0 0 8px">Closed on its own: no new event in 30 days.</p>' : '';
+    const btns = isOpen
+      ? '<button type="button" class="btn btn--sm" data-triage="resolved">Resolve</button> <button type="button" class="btn btn--ghost btn--sm" data-triage="false_positive">False positive</button>'
+      : '<button type="button" class="btn btn--ghost btn--sm" data-triage="active">Reopen</button>';
+    return `<div id="idd-triage" data-id="${esc(t.id)}" style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px">${was}
+      <textarea id="idd-note" class="form-control" rows="2" maxlength="1000" placeholder="Note (required for a false positive)" style="width:100%;margin-bottom:8px"></textarea>
+      <div style="display:flex;gap:8px;align-items:center">${btns}<span class="text-sm text-muted" id="idd-msg"></span></div></div>`;
+  }
+
+  async function triage(id, status) {
+    const note = (box.querySelector('#idd-note') || {}).value || '';
+    const msg = box.querySelector('#idd-msg');
+    if (status === 'false_positive' && !note.trim()) { msg.textContent = 'Say why it is a false positive.'; return; }
+    box.querySelectorAll('[data-triage]').forEach(b => { b.disabled = true; });
+    try {
+      const r = await fetch(`/api/v1/identity/threats/${encodeURIComponent(id)}/triage`, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ status, note: note.trim() }) });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(typeof d.detail === 'string' ? d.detail : 'Could not save this.'); }
+      await open('threat', id);
+      if (typeof window.loadThreats === 'function') window.loadThreats(0);
+      if (typeof window.loadSummary === 'function') window.loadSummary();
+    } catch (e) {
+      msg.textContent = e.message;
+      box.querySelectorAll('[data-triage]').forEach(b => { b.disabled = false; });
+    }
+  }
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-triage]'), panel = box.querySelector('#idd-triage');
+    if (b && panel && ID.test(panel.dataset.id || '')) triage(panel.dataset.id, b.dataset.triage);
+  });
 
   async function open(kind, id) {
     if (!ID.test(id || '')) return;

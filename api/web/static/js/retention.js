@@ -11,7 +11,7 @@
     $('ret-fixed').value = d.remediated_days;
     $('ret-ip').value = d.ip_history_days;
     const ih = d.ip_history || {};
-    $('ret-ip-now').textContent = `Which asset and person held each address, and when (GMT). Investigations can look back only as far as this keeps. Right now: ${
+    $('ret-ip-now').textContent = `Which asset and person held each address, and when (UTC). Investigations can look back only as far as this keeps. Right now: ${
       Number(ih.spans || 0).toLocaleString()} spans${ih.oldest ? `, the oldest from ${new Date(ih.oldest).toISOString().slice(0, 10)}` : ''}.`;
     $('ret-fixed-now').innerHTML = `Right now: <b>${esc(d.remediated_due)}</b> remediated findings are older than that and will be summarized and removed at the next run.`;
     $('ret-now').innerHTML = `Right now: <b>${esc(d.now.unseen_with_findings)}</b> hosts with findings haven't been seen in ${esc(d.stale_host_days)} days;

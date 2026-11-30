@@ -57,6 +57,11 @@ def _group(g) -> str:
     return (g[3:].split(",")[0] if g[:3].upper() == "CN=" else g).strip().lower()
 
 
+def has_mfa(totp: bool | None, idp: dict | None) -> bool:
+    """MFA as the cards count it: an Okta factor enrolled or a CTEM authenticator."""
+    return bool(totp) or bool((idp or {}).get("factors"))
+
+
 async def _encrypted_cards(db: AsyncSession) -> dict[str, set]:
     """Cards whose facts are encrypted at rest (AD groups, Okta factors), so SQL can't test them: read those columns
     for the directory's people and test here. No MFA means no Okta factor enrolled and no CTEM authenticator."""
@@ -65,7 +70,7 @@ async def _encrypted_cards(db: AsyncSession) -> dict[str, set]:
     for uid, groups, idp, totp in rows.all():
         if any(_group(g) in PRIVILEGED for g in groups or []):
             out["privileged"].add(uid)
-        if not totp and not (idp or {}).get("factors"):
+        if not has_mfa(totp, idp):
             out["no_mfa"].add(uid)
     return out
 
@@ -135,7 +140,8 @@ async def list_directory_users(
     scores = {s.entity_id: s for s in (await db.execute(
         select(RiskScore).where(RiskScore.entity_type == "user", RiskScore.entity_id.in_(ids)))).scalars()}
     devices = await device_counts(db, ids)
-    return {"users": [{**user_summary(u, scores.get(u.id)), **devices.get(u.id, NO_DEVICES)} for u in users],
+    return {"users": [{**user_summary(u, scores.get(u.id)), **devices.get(u.id, NO_DEVICES), "mfa": has_mfa(u.totp_enabled, u.idp)}
+                      for u in users],
             "total": total}
 
 

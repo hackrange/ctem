@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -81,9 +81,8 @@ async def create_user(
 ):
     if "admin" in body.roles:   # a new admin account needs a fresh "confirm it's you" (api/auth/step_up.py)
         step_up.require(request, admin)
-    # a sign-in name is taken whatever its case; the directory row check keeps the DB constraint happy
-    taken = (await db.execute(select(User.id).where(
-        or_(and_(same_name(body.username), ctem_account()), User.username == body.username)).limit(1))).first()
+    # a sign-in name is taken whatever its case; a discovered person with that name is someone else and never blocks it
+    taken = (await db.execute(select(User.id).where(same_name(body.username), ctem_account()).limit(1))).first()
     if taken:
         raise HTTPException(409, detail="Username already exists")
     await _require_roles_exist(body.roles, db)
@@ -435,7 +434,7 @@ async def set_branding(
             raise HTTPException(422, "A logo must be a real PNG, JPEG, WebP or GIF image under 512 KB")
     if pairs.get("favicon_url") and not icon_bytes(pairs["favicon_url"]):
         raise HTTPException(422, "A favicon must be a real PNG or ICO image under 128 KB")
-    for k in ("login_logo_url", "favicon_url"):   # "" removes it (back to the menu logo, or the default icon)
+    for k in ("logo_url", "login_logo_url", "favicon_url"):   # "" removes it (back to the default mark or icon)
         if pairs.get(k) == "":
             pairs.pop(k)
             old = (await db.execute(select(AppSetting).where(AppSetting.key == f"brand.{k}"))).scalar_one_or_none()
@@ -472,9 +471,9 @@ class BrandingRequest(BaseModel):
     # These land in a <style> block and an <img> on the public login page
     title: str | None = Field(None, max_length=128)
     accent_color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
-    logo_url: str | None = Field(
+    logo_url: str | None = Field(   # "" removes it
         None, max_length=700_000,
-        pattern=r"^(/[A-Za-z0-9._~/-]*|data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+)$",
+        pattern=r"^(|/[A-Za-z0-9._~/-]*|data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+)$",
     )
     # the sign-in page's own logo; the menu logo is used there when this is empty
     login_logo_url: str | None = Field(   # "" removes it

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from api.auth.rbac import require_cyber_or_admin, require_permission
+from api.core.accounts import directory_person
 from api.core.db import get_session
 from api.core.device_scope_exempt import MAX_DAYS
 from api.core.device_scope_exempt import view as exempt_view
@@ -79,7 +80,7 @@ async def assignable_users(
     """Directory users for the Assign to picker: names only, 20 at most."""
     like = dq._like(q.strip())
     rows = (await db.execute(
-        select(User).where(User.is_local.is_(False), User.username.ilike(like, escape="\\"))
+        select(User).where(directory_person(), User.username.ilike(like, escape="\\"))
         .order_by(func.lower(User.username)).limit(20))).scalars().all()
     return {"users": [{"id": str(u.id), "username": u.username, "name": u.display_name or u.username,
                        "title": u.title} for u in rows]}

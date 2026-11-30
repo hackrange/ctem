@@ -252,7 +252,7 @@ async def _apply(conn, db: AsyncSession, recs: list[dict], people: People) -> in
 
 async def _ensure_owners(db: AsyncSession, people: People) -> None:
     """A person signed in on a computer but missing from the directory feed still needs a user to own it."""
-    from api.core.accounts import same_name
+    from api.core.accounts import directory_person, same_name
     from api.core.encryption import search_hash
     from api.models.user import User
     need = [o for o in people.on_devices if o in people.by_okta and not people.by_okta[o]["uid"]
@@ -263,9 +263,9 @@ async def _ensure_owners(db: AsyncSession, people: People) -> None:
         name = _clean(p.get("sam"), 128) or v["login"].split("@", 1)[0]
         if not _USERNAME.match(name or ""):
             continue
-        taken = (await db.execute(select(User).where(same_name(name)))).scalars().first()
+        taken = (await db.execute(select(User).where(same_name(name), directory_person()))).scalars().first()
         if taken is not None:
-            continue   # someone else's name; don't guess
+            continue   # another discovered person has that name; don't guess (a sign-in account never counts)
         user = User(username=name, is_local=False, is_active=True)
         if "@" in v["login"]:
             from api.core.user_match import set_upn

@@ -1,6 +1,7 @@
 """Compensating control modifiers for the risk score."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 
@@ -142,6 +143,7 @@ def _edr(score: float, ctx: ControlContext) -> tuple[float, list[str]]:
 _AV_FACTOR = {"physical": (0.3, "Needs physical access (CVSS AV:P) (-70%)"),
               "local": (0.5, "Needs local access first (CVSS AV:L) (-50%)"),
               "adjacent": (0.8, "Needs the same network segment (CVSS AV:A) (-20%)")}
+_PCT = re.compile(r"\s*\(-\d+%\)")
 LOCAL_CHECK = (0.75, "Found by a local check; no listening service tied to it (-25%)")
 
 
@@ -158,7 +160,9 @@ def reach_view(finding, contained: bool = False, attack_vector: str | None = Non
                                          port_closed=port_closed_note(finding)))
     if not why and finding.is_reachable and finding.reachability_source == "horizon3" and finding.source != "horizon3":
         why = "Validated by the autonomous pentest: NodeZero reached this CVE on this host"
-    return {"exposure": finding.exposure, "ports": finding.ports, "attack_vector": av, "reach": why or None,
+    # the chip says what limits reach; the percent is the classic model's and the default risk model weighs it differently
+    why = _PCT.sub("", why or "").rstrip() or None
+    return {"exposure": finding.exposure, "ports": finding.ports, "attack_vector": av, "reach": why,
             "validated": bool(finding.is_reachable and finding.reachability_source == "horizon3" and finding.source != "horizon3")}
 
 

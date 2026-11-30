@@ -57,7 +57,7 @@
           <td class="text-sm">${esc(n(t.assets))}</td>
           <td><span class="chip ${CHIP[t.status]}">${esc(LABEL[t.status])}</span></td></tr>`).join('')
         || `<tr><td colspan="${cols()}" class="text-muted text-sm" style="text-align:center;padding:16px">${
-          $('sw-q').value || status ? 'No software matches.' : 'No software yet. It arrives with the InsightVM console shipper’s next software run (once a day).'}</td></tr>`;
+          $('sw-q').value || status ? 'No software matches.' : 'No software yet. It arrives with the next software inventory from a connected scanner or endpoint tool (once a day).'}</td></tr>`;
       const end = Math.min(offset + LIMIT, d.total);
       $('sw-page').textContent = d.total ? `${n(offset + 1)} to ${n(end)} of ${n(d.total)} titles` : '';
       $('sw-prev').disabled = offset === 0;

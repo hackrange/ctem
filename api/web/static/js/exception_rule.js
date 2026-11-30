@@ -76,7 +76,8 @@
     $('exr2-create').disabled = false;
     if (!r.ok) return msg(r.error, true);
     $('exr2-modal').classList.remove('is-open');
-    toast(`Exception created: ${r.findings_covered.toLocaleString()} findings on ${r.devices.toLocaleString()} devices`, 'ok');
+    toast(r.status === 'pending' ? `Exception requested: it covers ${checkedDevices.toLocaleString()} hosts once it is approved`
+      : `Exception created: ${r.findings_covered.toLocaleString()} findings on ${r.devices.toLocaleString()} devices`, 'ok');
     if (done) done();
   }
 

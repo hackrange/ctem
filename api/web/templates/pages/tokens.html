@@ -63,6 +63,13 @@
           style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text)">
       </div>
       <div>
+        <label for="token-expires" style="font-size:.8rem;font-weight:600;display:block;margin-bottom:4px">
+          Expires after <span class="text-muted">(days, 1 to 3650; leave blank to never expire)</span>
+        </label>
+        <input id="token-expires" type="number" min="1" max="3650" placeholder="e.g. 90"
+          style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text)">
+      </div>
+      <div>
         <label style="font-size:.8rem;font-weight:600;display:block;margin-bottom:4px">
           Rate Limit <span class="text-muted">(requests/minute, leave blank for global default)</span>
         </label>
@@ -125,9 +132,9 @@ async function loadTokens() {
           </div>
         </td>
       </tr>
-    `).join('') || '<tr><td colspan="6" class="text-muted text-sm" style="text-align:center;padding:24px">No active tokens</td></tr>';
+    `).join('') || '<tr><td colspan="7" class="text-muted text-sm" style="text-align:center;padding:24px">No active tokens</td></tr>';
   } catch (e) {
-    document.getElementById('tokens-tbody').innerHTML = `<tr><td colspan="6" class="text-muted text-sm" style="text-align:center;padding:24px">Error loading tokens</td></tr>`;
+    document.getElementById('tokens-tbody').innerHTML = `<tr><td colspan="7" class="text-muted text-sm" style="text-align:center;padding:24px">Error loading tokens</td></tr>`;
   }
 }
 
@@ -146,6 +153,7 @@ function closeTokenModal() {
   document.getElementById('token-ips').value = '';
   document.getElementById('token-desc').value = '';
   document.getElementById('token-ratelimit').value = '';
+  document.getElementById('token-expires').value = '';
   loadTokens();
 }
 
@@ -158,6 +166,9 @@ async function createToken() {
   const owner_username = document.getElementById('token-owner').value.trim() || null;
   const rlRaw = document.getElementById('token-ratelimit').value.trim();
   const rate_limit_per_minute = rlRaw ? parseInt(rlRaw, 10) : null;
+  const expRaw = document.getElementById('token-expires').value.trim();
+  const expires_in_days = expRaw ? parseInt(expRaw, 10) : null;
+  if (expRaw && !(expires_in_days >= 1 && expires_in_days <= 3650)) { toast('Expiry must be 1 to 3650 days', 'error'); return; }
   const btn = document.getElementById('token-create-btn');
   btn.disabled = true;
   btn.textContent = 'Creating...';
@@ -166,10 +177,10 @@ async function createToken() {
     const res = await fetch(`${API}/tokens`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, allowed_ips, description, rate_limit_per_minute, owner_username }),
+      body: JSON.stringify({ name, allowed_ips, description, rate_limit_per_minute, owner_username, expires_in_days }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Failed');
+    if (!res.ok) throw new Error(errText(data, 'Failed'));
 
     const resultEl = document.getElementById('token-result');
     resultEl.style.cssText = 'display:block;background:rgba(46,125,50,.15);color:var(--severity-low);border:1px solid var(--severity-low)';
@@ -192,13 +203,26 @@ function openIpsModal(tokenId, ips) {
 }
 function closeIpsModal() { document.getElementById('ips-modal').style.display = 'none'; }
 
+// FastAPI sends a string, or a list of field errors for a 422
+function errText(d, fallback) {
+  if (typeof d.detail === 'string') return d.detail;
+  if (Array.isArray(d.detail) && d.detail.length) return String(d.detail[0].msg || fallback).replace(/^Value error, /, '');
+  return fallback;
+}
+
 async function saveIps() {
   const ips = document.getElementById('update-ips').value.split('\n').map(s => s.trim()).filter(Boolean);
-  await fetch(`${API}/tokens/${_editTokenId}/ips`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ allowed_ips: ips }),
-  });
+  if (!ips.length) { toast('Enter at least one IP address or range', 'error'); return; }
+  try {
+    const res = await fetch(`${API}/tokens/${encodeURIComponent(_editTokenId)}/ips`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ allowed_ips: ips }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(errText(data, 'Could not save the IP list'));
+  } catch (e) { toast(e.message || 'Could not save the IP list', 'error'); return; }
+  toast('Allowed IPs saved', 'ok');
   closeIpsModal();
   loadTokens();
 }
