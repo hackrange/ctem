@@ -1,7 +1,8 @@
 // Admin > AI Usage: month-to-date spend vs limits, daily chart, breakdowns, prices and limits form.
 (function () {
   const API = '/api/v1/admin/ai-usage';
-  const PURPOSES = { hunt: 'Threat hunt', threat_analysis: 'Alert analysis', threat_explain: 'Alert AI read', test: 'Connection test', general: 'Other' };
+  const PURPOSES = { hunt: 'Threat hunt', threat_analysis: 'Alert analysis', threat_explain: 'Alert AI read', threat_rules: 'Threat rule drafting',
+                     test: 'Connection test', general: 'Other' };
   let days = 30;
   let loaded = false;
 
@@ -68,6 +69,24 @@
     const useCost = d.daily.some(x => x.cost != null);
     const field = (key, label, hint) => `<label class="form-group"><span class="form-label">${esc(label)}</span>
       <input class="form-input" name="${key}" value="${esc(s[key])}" inputmode="decimal" maxlength="16" placeholder="${esc(hint)}"></label>`;
+    // One AI provider: its month so far against its own limits, and its own limits and prices. Field names carry the
+    // provider (p:<provider>:<key>) and save() gathers them into {providers: {...}}.
+    const FALLBACK = { claude: 'Without prices of its own, Anthropic list prices are used.',
+                       claude_model: 'Without prices of its own, a Claude model it names uses Anthropic list prices and any other model is unpriced.',
+                       custom: 'Without prices of its own, the shared custom prices below are used.' };
+    const providerCard = p => {
+      const m = p.month, own = p.settings || {};
+      const pf = (key, label, hint) => `<label class="form-group"><span class="form-label">${esc(label)}</span>
+        <input class="form-input" name="p:${esc(p.provider)}:${key}" value="${esc(own[key])}" inputmode="decimal" maxlength="16" placeholder="${esc(hint)}"></label>`;
+      const used = [m.cost_percent != null ? `${m.cost_percent}% of its cost limit` : '', m.token_percent != null ? `${m.token_percent}% of its token limit` : '']
+        .filter(Boolean).join(', ');
+      return `<div style="border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin:12px 0">
+        <p class="text-sm" style="margin:0 0 4px"><strong>${esc(p.label)}</strong>${p.configured ? '' : ' <span class="text-muted">(no integration now)</span>'}</p>
+        <p class="text-sm text-muted" style="margin:0 0 6px">This month: ${money(m.cost)}, ${n(m.tokens)} tokens, ${n(m.calls)} calls${
+          m.unpriced_calls ? `, ${n(m.unpriced_calls)} unpriced` : ''}${used ? ` (${esc(used)})` : ''}. ${esc(FALLBACK[p.fallback] || '')}</p>
+        <div class="ai-form-grid">${pf('monthly_cost_limit', 'Its monthly cost limit (USD)', 'none')}${pf('monthly_token_limit', 'Its monthly token limit', 'none')}</div>
+        <div class="ai-form-grid">${pf('price_input', 'Input price', 'per million')}${pf('price_output', 'Output price', 'per million')}${pf('price_cache_read', 'Cache read', 'optional')}${pf('price_cache_write', 'Cache write', 'optional')}</div></div>`;
+    };
     pane().innerHTML = `
       <div class="ai-head">
         <p class="text-muted text-sm" style="margin:0">Every AI call is metered (token counts only, never prompt text). Resets ${esc(m.resets)} (UTC).</p>
@@ -90,17 +109,20 @@
       <div class="panel" style="margin-top:16px;padding:0"><div class="panel__header"><span class="panel__title">By model</span></div>
         ${table(['Provider', 'Model', 'Calls', 'Failed', 'Input', 'Output', 'Cache read', 'Cache write', 'Cost', 'Priced from'],
           d.by_model.map(r => `<tr><td>${esc(r.provider)}</td><td class="text-mono text-sm">${esc(r.model || '--')}</td><td>${n(r.calls)}</td><td>${n(r.failed)}</td>${tokenCells(r)}<td>${money(r.cost)}</td>
-            <td class="text-sm text-muted">${r.price_source === 'claude' ? 'Claude list price' : r.price_source === 'custom' ? 'Custom prices' : 'Not priced'}</td></tr>`))}</div>
+            <td class="text-sm text-muted">${r.price_source === 'claude' ? 'Claude list price' : r.price_source === 'custom' ? 'Custom prices'
+              : r.price_source === 'provider' ? "The provider's own prices" : 'Not priced'}</td></tr>`))}</div>
       <div class="panel" style="margin-top:16px;padding:0"><div class="panel__header"><span class="panel__title">By feature</span></div>
         ${table(['Feature', 'Calls', 'Failed', 'Input', 'Output', 'Cache read', 'Cache write', 'Cost'],
           d.by_purpose.map(r => `<tr><td>${esc(PURPOSES[r.purpose] || r.purpose)}</td><td>${n(r.calls)}</td><td>${n(r.failed)}</td>${tokenCells(r)}<td>${money(r.cost)}</td></tr>`))}</div>
       <form class="panel" id="ai-settings" style="margin-top:16px">
         <div class="panel__header"><span class="panel__title">Monthly limit and prices</span></div>
         <div class="panel__body">
+          <p class="text-sm" style="margin:0 0 4px"><strong>All AI providers together</strong></p>
           <p class="text-sm text-muted" style="margin-top:0">When a limit is reached, AI features stop until the 1st (UTC): hunts fall back to keyword searches and alert analysis is skipped. Blank means no limit; 0 turns AI off.</p>
           <div class="ai-form-grid">${field('monthly_cost_limit', 'Monthly cost limit (USD)', 'e.g. 50')}${field('monthly_token_limit', 'Monthly token limit', 'e.g. 5000000')}</div>
-          <p class="text-sm" style="margin:12px 0 4px"><strong>Custom API prices</strong> <span class="text-muted">(USD per million tokens)</span></p>
-          <p class="text-sm text-muted" style="margin-top:0">Used for custom and OpenAI-compatible providers, Amazon Bedrock (whose prices are set by AWS), and any model not in the Claude price list. Without them, Claude models use Anthropic list prices.</p>
+          ${(d.providers || []).map(providerCard).join('')}
+          <p class="text-sm" style="margin:16px 0 4px"><strong>Shared custom prices</strong> <span class="text-muted">(USD per million tokens)</span></p>
+          <p class="text-sm text-muted" style="margin-top:0">For custom and OpenAI-compatible providers and Amazon Bedrock that have no prices of their own above, and any model not in the Claude price list. Without them, Claude models use Anthropic list prices.</p>
           <div class="ai-form-grid">${field('price_input', 'Input', 'e.g. 3')}${field('price_output', 'Output', 'e.g. 15')}${field('price_cache_read', 'Cache read', 'optional')}${field('price_cache_write', 'Cache write', 'optional')}</div>
           <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
             <button class="btn btn--primary btn--sm" type="submit">Save</button><span id="ai-save-status" class="text-sm" role="status"></span></div>
@@ -117,7 +139,11 @@
   async function save(e) {
     e.preventDefault();
     const status = document.getElementById('ai-save-status');
-    const body = Object.fromEntries(new FormData(e.target).entries());
+    const body = { providers: {} };
+    for (const [k, v] of new FormData(e.target).entries()) {
+      const m = /^p:([a-z_]+):([a-z_]+)$/.exec(k);
+      if (m) (body.providers[m[1]] = body.providers[m[1]] || {})[m[2]] = v; else body[k] = v;
+    }
     status.textContent = 'Saving...';
     try {
       const res = await fetch(`${API}/settings`, {

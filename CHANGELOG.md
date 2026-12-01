@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.44.0] - 2026-12-01
+
+### Added
+- Admin > AI Usage has a card for each AI provider set up or used this month (Claude, Amazon Bedrock, OpenAI, custom AI, GitHub Code Review AI): its cost, tokens and calls so far, its own monthly cost and token limits, and its own prices. A provider's limits are checked before each of its calls, on top of the overall limits, so one provider can be capped without stopping the others; a cost limit on a provider whose model has no price pauses that provider only, until its prices are entered. A provider's own prices win for its calls and also price what it was already asked this month. GitHub Code Review AI uses its own prices (or Anthropic list prices when it reports a Claude model), never the shared custom prices; the shared prices stay the fallback for custom, OpenAI-compatible and Bedrock providers without their own.
+- The AI usage feature breakdown names threat rule drafting.
+
+### Fixed
+- Under the overall monthly cost limit, a provider with unpriced use this month pauses only that provider, not every AI feature; a failed AI call that used no tokens never counts as unpriced.
+- A provider that hasn't said which model it uses since a restart (GitHub Code Review AI) is priced by the model of its last successful call, instead of being paused as unpriced under a cost limit.
+
 ## [1.43.0] - 2026-12-01
 
 ### Added

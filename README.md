@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.43.0  
+> Version: 1.44.0  
 > License: MIT
 
 ## Install
@@ -527,7 +527,7 @@ Use an API token (`Authorization: Bearer ...`). Only admins mint tokens; for a s
 
 The executive dashboard filters by tag category: **Executive Owner**, **Technical Owner**, **Application**, **Environment**, **Severity** -- all driven by the tag system. Each filter narrows the entire view to assets matching that tag combination.
 
-**AI usage** (Admin > AI Usage): month-to-date AI cost and tokens against optional monthly limits (dollars and/or tokens), with a forecast and per-model / per-feature breakdowns. Claude models are priced from Anthropic list prices; custom, OpenAI-compatible and Amazon Bedrock providers use the input/output/cache prices you enter there (Bedrock falls back to Anthropic list prices as an estimate).
+**AI usage** (Admin > AI Usage): month-to-date AI cost and tokens against optional monthly limits (dollars and/or tokens), with a forecast and per-model / per-feature breakdowns. Claude models are priced from Anthropic list prices; custom, OpenAI-compatible and Amazon Bedrock providers use the input/output/cache prices you enter there (Bedrock falls back to Anthropic list prices as an estimate). Each AI provider (Claude, Bedrock, OpenAI, custom, GitHub Code Review AI) also has its own card with its month so far, its own monthly cost and token limits (checked before each of its calls, on top of the overall ones) and its own prices, which win for its calls; GitHub Code Review AI needs its own prices unless it reports a Claude model (after a restart, the model of its last successful call counts).
 
 Counts are server-side totals across every device you can see. Click a risk card (Critical, High, Medium, KEV, Total) to open the device list with that filter applied. Scores refresh after every integration sync and every two hours.
 

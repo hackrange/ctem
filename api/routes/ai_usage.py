@@ -1,4 +1,4 @@
-"""Admin: AI token usage, cost, custom prices, and the monthly limit."""
+"""Admin: AI token usage, cost, custom prices, and the monthly limits: overall and for each AI provider."""
 from __future__ import annotations
 
 import calendar
@@ -79,6 +79,7 @@ async def usage_report(
             "resets": (now.replace(day=dim) + timedelta(days=1)).date().isoformat(),
         },
         "settings": {k: settings.get(k) or "" for k in au.PRICE_KEYS + au.LIMIT_KEYS},
+        "providers": await _providers(db, settings, now, dim, elapsed),
         "claude_prices": {"as_of": au.PRICE_TABLE_DATE, "models": [
             {"model": m, "input": _num(r.input), "output": _num(r.output), "cache_read": _num(r.cache_read),
              "cache_write": _num(r.cache_write)} for m in au._CLAUDE if (r := au.claude_rates(m))]},
@@ -123,6 +124,34 @@ class UsageSettings(BaseModel):
     price_cache_write: str = Field("", max_length=16)
     monthly_cost_limit: str = Field("", max_length=16)
     monthly_token_limit: str = Field("", max_length=16)
+    # Each AI provider's own prices and limits: {"gcr_ai": {"price_input": "1", "monthly_cost_limit": "20"}, ...}
+    providers: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=10)
+
+
+async def _providers(db, settings: dict, now, dim: int, elapsed: int) -> list[dict]:
+    """A card for each AI provider set up, used this month or given settings: its month, limits and prices."""
+    from api.core.vendor_names import name
+    from api.models.integration import IntegrationConfig, Vendor
+    have = {au.canonical(v.value) for (v,) in (await db.execute(select(IntegrationConfig.vendor).where(
+        IntegrationConfig.vendor.in_([Vendor(p) for p in ("ai", *au.AI_PROVIDERS)])))).all()}
+    used = {au.canonical(p) for (p,) in (await db.execute(
+        select(AIUsage.provider).where(AIUsage.at >= au.month_start()).distinct())).all()}
+    out = []
+    for p in au.AI_PROVIDERS:
+        own = {k: settings.get(f"{p}.{k}") or "" for k in au.PRICE_KEYS + au.LIMIT_KEYS}
+        if p not in have and p not in used and not any(own.values()):
+            continue
+        mtd = await au.month_to_date(db, settings, p)
+        cost_cap, token_cap = au._limit(settings, f"{p}.monthly_cost_limit"), au._limit(settings, f"{p}.monthly_token_limit")
+        out.append({"provider": p, "label": name(p), "configured": p in have, "settings": own,
+                    # what prices its calls without its own: Claude's list (by model), the shared custom prices, or none
+                    "fallback": "claude" if p == "anthropic" else "claude_model" if p == "gcr_ai" else "custom",
+                    "month": {"cost": _money(mtd["cost"]), "tokens": mtd["tokens"], "calls": mtd["calls"],
+                              "unpriced_calls": mtd["unpriced_calls"], "forecast_cost": _money(mtd["cost"] / elapsed * dim),
+                              "cost_limit": _money(cost_cap), "token_limit": int(token_cap) if token_cap is not None else None,
+                              "cost_percent": _pct(mtd["cost"], cost_cap),
+                              "token_percent": _pct(Decimal(mtd["tokens"]), token_cap)}})
+    return out
 
 
 @router.put("/settings")
@@ -131,17 +160,22 @@ async def save_settings(
     current_user: User = Depends(require("admin.settings")),
     db: AsyncSession = Depends(get_session),
 ):
-    values = body.model_dump()
+    values = body.model_dump(exclude={"providers"})
+    for p, own in body.providers.items():   # flattened to ai.<provider>.<key>, checked like the overall ones
+        if p not in au.AI_PROVIDERS:
+            raise HTTPException(400, detail="Unknown AI provider")
+        if set(own) - set(au.PRICE_KEYS + au.LIMIT_KEYS) or any(len(str(v)) > 16 for v in own.values()):
+            raise HTTPException(400, detail="Each provider takes only prices and monthly limits")
+        values.update({f"{p}.{k}": str(v) for k, v in own.items()})
     try:
-        for k in au.PRICE_KEYS + ("monthly_cost_limit",):
-            au.parse_price(values[k])
+        for k, v in values.items():
+            if k.rsplit(".", 1)[-1] == "monthly_token_limit":
+                au.parse_token_limit(v)   # the same parser the limit is enforced with
+                values[k] = v.strip().replace(",", "")
+            else:
+                au.parse_price(v)
     except ValueError as e:
         raise HTTPException(400, detail=str(e)) from None
-    try:
-        au.parse_token_limit(values["monthly_token_limit"])   # the same parser the limit is enforced with
-    except ValueError as e:
-        raise HTTPException(400, detail=str(e)) from None
-    values["monthly_token_limit"] = values["monthly_token_limit"].strip().replace(",", "")
 
     existing = {r.key: r for r in (await db.execute(
         select(AppSetting).where(AppSetting.key.in_([f"ai.{k}" for k in values])))).scalars()}

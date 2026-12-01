@@ -43,6 +43,19 @@ _PRICE_RE = re.compile(r"^(\d{1,6}(\.\d{1,6})?|\.\d{1,6})$")
 _MILLION = Decimal(1_000_000)
 
 PRICE_KEYS = ("price_input", "price_output", "price_cache_read", "price_cache_write")
+# Each AI provider can have its own prices and monthly limits, stored as ai.<provider>.<key> (ai.gcr_ai.price_input).
+# Its own prices win for its calls; its limits are checked before each of its calls, on top of the overall ones.
+AI_PROVIDERS = ("anthropic", "bedrock", "openai", "custom_ai", "gcr_ai")
+_ALIAS = {"ai": "anthropic"}   # the original Claude integration
+
+
+def canonical(provider: str | None) -> str:
+    return _ALIAS.get(provider or "", provider or "")
+
+
+def aliases(provider: str) -> list[str]:
+    """The usage rows' provider names that count as this provider."""
+    return [provider, *[a for a, p in _ALIAS.items() if p == provider]]
 LIMIT_KEYS = ("monthly_cost_limit", "monthly_token_limit")
 _PREFIX = "ai."
 
@@ -53,7 +66,7 @@ class Rates:
     output: Decimal
     cache_read: Decimal
     cache_write: Decimal
-    source: str  # "claude" | "custom"
+    source: str  # "claude" | "custom" | "provider" (the provider's own)
 
 
 class AIBudgetExceeded(RuntimeError):
@@ -84,23 +97,35 @@ def parse_price(raw) -> Decimal | None:
         raise ValueError("Invalid price") from e
 
 
-def custom_rates(settings: dict) -> Rates | None:
+def custom_rates(settings: dict, prefix: str = "", source: str = "custom") -> Rates | None:
     vals = {}
     for k in PRICE_KEYS:
         try:
-            vals[k] = parse_price(settings.get(k))
+            vals[k] = parse_price(settings.get(prefix + k))
         except ValueError:
             vals[k] = None
     if all(v is None for v in vals.values()):
         return None
     z = Decimal(0)
     return Rates(vals["price_input"] or z, vals["price_output"] or z,
-                 vals["price_cache_read"] or z, vals["price_cache_write"] or z, "custom")
+                 vals["price_cache_read"] or z, vals["price_cache_write"] or z, source)
+
+
+def provider_rates(settings: dict, provider: str | None) -> Rates | None:
+    """The provider's own prices (ai.<provider>.price_*), when any are set."""
+    return custom_rates(settings, f"{canonical(provider)}.", "provider") if provider else None
 
 
 def rates_for(provider: str | None, model: str | None, settings: dict) -> Rates | None:
     """Anthropic: Claude list prices (custom prices for an unknown model).
-    Custom / OpenAI-compatible / Bedrock: the admin's prices (Claude list prices, as an estimate, if none are set)."""
+    Custom / OpenAI-compatible / Bedrock: the admin's prices (Claude list prices, as an estimate, if none are set).
+    Any provider's own prices (Admin > AI Usage, per provider) come first. GitHub Code Review AI otherwise uses Claude
+    list prices when it reports a Claude model, never the shared custom prices, which are for another model."""
+    own = provider_rates(settings, provider)
+    if own is not None:
+        return own
+    if canonical(provider) == "gcr_ai":
+        return claude_rates(model)
     if provider in (None, "anthropic", "ai"):
         return claude_rates(model) or custom_rates(settings)
     return custom_rates(settings) or claude_rates(model)
@@ -153,25 +178,30 @@ async def load_settings(db: AsyncSession) -> dict:
     return {r.key.removeprefix(_PREFIX): r.value for r in rows}
 
 
-async def month_to_date(db: AsyncSession, settings: dict | None = None) -> dict:
-    """Tokens and cost since the 1st (UTC), summed in SQL per provider/model."""
+async def month_to_date(db: AsyncSession, settings: dict | None = None, provider: str | None = None) -> dict:
+    """Tokens and cost since the 1st (UTC), summed in SQL per provider/model; one provider's only when given."""
     from api.models.settings import AIUsage
     settings = settings if settings is not None else await load_settings(db)
-    rows = (await db.execute(
-        select(AIUsage.provider, AIUsage.model, func.sum(AIUsage.input_tokens), func.sum(AIUsage.output_tokens),
-               func.sum(AIUsage.cache_read_tokens), func.sum(AIUsage.cache_write_tokens), func.count())
-        .where(AIUsage.at >= month_start()).group_by(AIUsage.provider, AIUsage.model))).all()
-    total_cost, tokens, calls, unpriced = Decimal(0), 0, 0, 0
+    stmt = (select(AIUsage.provider, AIUsage.model, func.sum(AIUsage.input_tokens), func.sum(AIUsage.output_tokens),
+                   func.sum(AIUsage.cache_read_tokens), func.sum(AIUsage.cache_write_tokens), func.count())
+            .where(AIUsage.at >= month_start()))
+    if provider:
+        stmt = stmt.where(AIUsage.provider.in_(aliases(canonical(provider))))
+    rows = (await db.execute(stmt.group_by(AIUsage.provider, AIUsage.model))).all()
+    total_cost, tokens, calls, unpriced, unpriced_by = Decimal(0), 0, 0, 0, set()
     for provider, model, i, o, cr, cw, c in rows:
         t = {"input": i or 0, "output": o or 0, "cache_read": cr or 0, "cache_write": cw or 0}
         tokens += sum(t.values())
         calls += c
-        price = cost(t, rates_for(provider, model, settings))
+        # no tokens costs nothing whatever the price (a failed call), so it never counts as unpriced
+        price = cost(t, rates_for(provider, model, settings)) if any(t.values()) else Decimal(0)
         if price is None:
             unpriced += c
+            unpriced_by.add(canonical(provider))
         else:
             total_cost += price
-    return {"cost": total_cost, "tokens": tokens, "calls": calls, "unpriced_calls": unpriced}
+    return {"cost": total_cost, "tokens": tokens, "calls": calls, "unpriced_calls": unpriced,
+            "unpriced_providers": sorted(unpriced_by)}
 
 
 _TOKENS_RE = re.compile(r"^\d{1,12}$")
@@ -188,7 +218,7 @@ def parse_token_limit(raw) -> Decimal | None:
 
 
 def _limit(settings: dict, key: str) -> Decimal | None:
-    parse = parse_token_limit if key == "monthly_token_limit" else parse_price
+    parse = parse_token_limit if key.rsplit(".", 1)[-1] == "monthly_token_limit" else parse_price   # ai.<provider>. too
     try:
         return parse(settings.get(key))  # blank = no limit; 0 = AI off
     except ValueError:
@@ -202,24 +232,47 @@ UNPRICED_MSG = ("A monthly AI cost limit is set, but the AI model in use has no 
                 "under Admin > AI Usage.")
 
 
+async def last_model(db: AsyncSession, provider: str) -> str | None:
+    """The model of this provider's most recent successful call, if it has made one."""
+    from api.models.settings import AIUsage
+    return (await db.execute(select(AIUsage.model).where(
+        AIUsage.provider.in_(aliases(canonical(provider))), AIUsage.ok.is_(True), AIUsage.model.is_not(None))
+        .order_by(AIUsage.at.desc()).limit(1))).scalar_one_or_none()
+
+
 async def check_budget(db: AsyncSession, provider: str | None = None, model: str | None = None) -> None:
     """Raise AIBudgetExceeded when either monthly limit is reached.
 
     A cost-only cap can't bound calls it can't price, so it fails closed for an unpriced model
-    (the one about to be called, or any used this month) instead of letting them run free.
+    (the one about to be called, or the same provider's unpriced use this month) instead of letting it run free.
     """
     settings = await load_settings(db)
-    cost_cap, token_cap = _limit(settings, "monthly_cost_limit"), _limit(settings, "monthly_token_limit")
+    if provider and not model:   # e.g. GitHub Code Review AI after a restart: price by the model it last answered with
+        model = await last_model(db, provider)
+    await _check_caps(db, settings, "", None, provider, model)   # every provider together
+    if provider:   # and this provider's own limits, if it has any
+        await _check_caps(db, settings, f"{canonical(provider)}.", canonical(provider), provider, model)
+
+
+async def _check_caps(db, settings: dict, prefix: str, scope: str | None, provider: str | None, model: str | None) -> None:
+    cost_cap, token_cap = _limit(settings, prefix + "monthly_cost_limit"), _limit(settings, prefix + "monthly_token_limit")
     if cost_cap is None and token_cap is None:
         return
-    mtd = await month_to_date(db, settings)
+    from api.core.vendor_names import name
+    what = f"{name(scope)} " if scope else ""
+    mtd = await month_to_date(db, settings, scope)
     if cost_cap is not None and mtd["cost"] >= cost_cap:
-        raise AIBudgetExceeded("This month's AI cost limit has been reached. An admin can raise it under Admin > AI Usage.")
+        raise AIBudgetExceeded(f"This month's {what}AI cost limit has been reached. An admin can raise it under Admin > AI Usage.")
+    # Unpriced use pauses only the provider it came from; a caller naming no provider is paused by any of it
+    unpriced_before = (canonical(provider) in mtd["unpriced_providers"]) if provider else mtd["unpriced_calls"]
     if cost_cap is not None and token_cap is None and (
-            mtd["unpriced_calls"] or (provider and rates_for(provider, model, settings) is None)):
-        raise AIBudgetExceeded(UNPRICED_MSG)
+            unpriced_before or (provider and rates_for(provider, model, settings) is None)):
+        raise AIBudgetExceeded(UNPRICED_MSG if not scope else
+                               f"A monthly cost limit is set for {name(scope)}, but its model has no price, so its cost "
+                               "can't be counted and it is paused. An admin can enter its prices, or a token limit, "
+                               "under Admin > AI Usage.")
     if token_cap is not None and mtd["tokens"] >= token_cap:
-        raise AIBudgetExceeded("This month's AI token limit has been reached. An admin can raise it under Admin > AI Usage.")
+        raise AIBudgetExceeded(f"This month's {what}AI token limit has been reached. An admin can raise it under Admin > AI Usage.")
 
 
 def _factory():
