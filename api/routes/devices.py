@@ -107,6 +107,19 @@ async def list_devices(
     return {"devices": [dq.summary(d) for d in devices], "total": total, "limit": limit, "offset": offset}
 
 
+@router.get("/sources")
+async def device_sources(current_user: User = Depends(require("devices.view")), db: AsyncSession = Depends(get_session)):
+    """The feeds that reported the devices this person can see, for the Source filter: every connected tool, never a
+    fixed list that misses one."""
+    from api.core.device_match import SOURCE_SLUG
+    from api.core.vendor_names import name
+    stmt = select(Device.sources).where(Device.sources.is_not(None)).distinct()
+    if (scope := await device_scope(current_user, db)) is not None:
+        stmt = stmt.where(scope)
+    slugs = {s for (row,) in (await db.execute(stmt)).all() for s in (row or "").split(",") if SOURCE_SLUG.fullmatch(s)}
+    return {"sources": sorted(({"value": s, "label": name(s)} for s in slugs), key=lambda x: x["label"].lower())}
+
+
 @router.get("/summary")
 async def device_summary(
     current_user: User = Depends(require("devices.view")),

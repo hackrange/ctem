@@ -26,6 +26,9 @@ async def upsert(db: AsyncSession, items: list[dict], source: str, host_cache: d
             it = {**it, "type": "package"}   # the distribution's own package: a system component
         named.append((it, software_norm.normalize(it.get("vendor"), it.get("product"), it.get("family"), it.get("type"), it.get("cpe"))))
     titles = await _titles(db, {n["key"] for _, n in named if n}, {n["key"] for _, n in named if n and not n["vendor"]})
+    # by title, then host: two sources writing the same titles (and their installs) lock the rows in one order and
+    # wait for each other instead of deadlocking (api/core/db_retry.py)
+    named.sort(key=lambda x: (x[1] is None, x[1]["key"] if x[1] else ""))
     count = 0
     for it, n in named:
         if n is None:

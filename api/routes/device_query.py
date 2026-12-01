@@ -13,7 +13,7 @@ from sqlalchemy.sql.functions import FunctionElement
 
 import api.models.tag  # noqa: F401  -- aliased() below configures mappers, so every related model must be loaded
 import api.models.vuln  # noqa: F401
-from api.core.device_match import SOURCE_CODES, normalize_mac, source_list
+from api.core.device_match import SOURCE_CODES, SOURCE_SLUG, normalize_mac, source_list
 from api.core.encryption import search_hash
 from api.models.device import Device, DeviceAssignment, DeviceTag, DeviceType, RiskGrade, HIDDEN_BY_DEFAULT, NON_HOST_TYPES
 from api.models.user import User
@@ -190,10 +190,10 @@ def build_query(scope, q: str | None, grade: str | None, device_type: DeviceType
     elif status == "out_of_scope":  # Not In Scope, still running
         from api.core.device_scope_exempt import now
         stmt = stmt.where(Device.scope_exempt_until > now())
-    if source in SOURCE_CODES:  # allow-listed, so it's safe inside LIKE
-        stmt = stmt.where(Device.sources.like(f"%,{source},%"))
+    if source and SOURCE_SLUG.fullmatch(source):   # any feed that reported it, not just the first one
+        stmt = stmt.where(Device.sources.like(f"%,{source.replace('_', chr(92) + '_')},%", escape=chr(92)))
     elif source:
-        stmt = stmt.where(Device.source == source[:64])
+        stmt = stmt.where(False)   # not a source name: nothing matches (never a pattern built from it)
     if tags:
         from api.models.tag import Tag
         for tag in [t for t in tags if t][:10]:  # every tag must match (AND); "a|b" is either one (OR)

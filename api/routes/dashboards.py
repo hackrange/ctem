@@ -28,7 +28,30 @@ router = APIRouter(prefix="/api/v1/dashboards", tags=["dashboards"])
 fav_router = APIRouter(prefix="/api/v1/favorites", tags=["favorites"])
 cat.load_metrics()
 
-ROLES = ("admin", "cyber", "grc", "it_user", "read_only", "inventory", "business_stakeholder")
+RoleName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,64}$")]
+
+
+async def share_roles(db) -> list[dict]:
+    """The roles a dashboard can be shared with: every role, built-in or custom, whose members can use dashboards."""
+    from api.auth.role_grants import keys_for
+    from api.models.user import Role
+    rows = (await db.execute(select(Role.name, Role.display_name, Role.is_builtin))).all()
+    out = [{"name": n, "label": label or n, "builtin": b} for n, label, b in rows if "dashboards.view" in await keys_for(db, [n])]
+    return sorted(out, key=lambda r: (not r["builtin"], r["label"].lower()))
+
+
+async def _checked_shares(db, names: list[str], stale=None) -> list[str] | None:
+    """Roles to share with: each must exist and be able to use dashboards (422 otherwise). On an update, `stale`
+    is what the dashboard already has: a role there that has since lost dashboards is dropped, not refused, so a
+    rename or widget save (they send the stored list back) still works."""
+    names, stale = list(dict.fromkeys(names)), set(stale or [])
+    if not names:
+        return None
+    known = {r["name"] for r in await share_roles(db)}
+    names = [n for n in names if n in known or n not in stale]   # already on it but no longer able to: dropped
+    if bad := [n for n in names if n not in known]:
+        raise HTTPException(422, f"Can't share with {', '.join(bad[:3])}: no such role, or its members can't use dashboards")
+    return names or None
 FAV_KINDS = ("dashboard",)
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00-\x1f<>]+$")]
 Desc = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^[^\x00-\x08\x0b-\x1f<>]*$")]
@@ -66,7 +89,7 @@ class DashBody(BaseModel):
     name: Name
     description: Desc | None = None
     visibility: Literal["private", "roles", "everyone"] = "private"
-    share_roles: list[Literal[ROLES]] = Field(default_factory=list, max_length=len(ROLES))
+    share_roles: list[RoleName] = Field(default_factory=list, max_length=50)   # checked against the roles table
     widgets: list[dict] = Field(default_factory=list, max_length=cat.MAX_WIDGETS)
     theme: Literal[cat.THEMES] = "default"
     filters: list[dict] = Field(default_factory=list, max_length=10)        # dashboard-wide conditions
@@ -153,7 +176,7 @@ async def catalog(u: User = Depends(_member), db: AsyncSession = Depends(get_ses
                 p["choices"] = [c for c in p["choices"] if c["value"] == "any" or c["value"] in used]
         return out
     return {"metrics": [spec(m) for m in cat.REGISTRY.values() if cat.allowed(m, ctx)],
-            "roles": list(ROLES), "grid_cols": cat.GRID_COLS, "max_widgets": cat.MAX_WIDGETS, "themes": list(cat.THEMES),
+            "roles": await share_roles(db), "grid_cols": cat.GRID_COLS, "max_widgets": cat.MAX_WIDGETS, "themes": list(cat.THEMES),
             **presets.for_viewer(ctx), "filter_options": await _filter_options(db, ctx.scope is None)}
 
 
@@ -213,7 +236,7 @@ async def create(body: DashBody, u: User = Depends(_member), db: AsyncSession = 
         widgets = _widgets(presets.pack(t["rows"], await cat.context(db, u)))
         theme = t["theme"] if body.theme == "default" else body.theme
     d = Dashboard(name=body.name, description=body.description or None, owner_id=str(u.id), owner_name=u.username,
-                  visibility=Visibility(body.visibility), share_roles=list(dict.fromkeys(body.share_roles)) or None,
+                  visibility=Visibility(body.visibility), share_roles=await _checked_shares(db, body.share_roles),
                   widgets=widgets, theme=theme, published=False, filters=_dfilters(body.filters, body.filter_match))
     db.add(d)
     await db.flush()
@@ -240,7 +263,7 @@ async def update(dash_id: uuid.UUID, body: DashBody, u: User = Depends(_member),
         raise HTTPException(404)
     pending = _scope_change(d, u, body.data_scope, body.scope_days)
     d.name, d.description = body.name, body.description or None
-    d.visibility, d.share_roles = Visibility(body.visibility), list(dict.fromkeys(body.share_roles)) or None
+    d.visibility, d.share_roles = Visibility(body.visibility), await _checked_shares(db, body.share_roles, d.share_roles)
     widgets, dfl = _widgets(body.widgets), _dfilters(body.filters, body.filter_match)
     if d.published is False:   # still a draft: nobody else sees it, so save in place
         d.widgets, d.theme, d.filters, d.draft = widgets, body.theme, dfl, None

@@ -62,6 +62,9 @@ async def first_password(
     uid, started = request.session.get("pending_user_id"), int(request.session.get("pending_at", 0))
     if not uid or request.session.get(PENDING) != uid or time.time() - started > a._PENDING_TTL:
         return await over("Sign-in expired. Please start again.")
+    from api.auth import sso_config
+    if (await sso_config.effective(db))[0] == "oidc_only":   # password sign-in switched off since this step began
+        return await over("Sign-in expired. Please start again.")
     user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
     from api.auth import account_seal
     roles = await account_seal.verified_roles(db, user) if user is not None else None

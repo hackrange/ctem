@@ -20,6 +20,7 @@ _SENSOR_RUNNING = {"normal", "containment_pending", "contained", "lift_containme
 # Isolated from the network until someone lifts it; pending only means it hasn't taken yet
 _CONTAINED = {"contained", "lift_containment_pending"}
 _AID = re.compile(r"^[0-9a-fA-F]{32}$")
+BATCH = 200   # hosts per transaction (api/core/db_retry.py)
 
 
 def falcon_time(v) -> datetime | None:
@@ -199,75 +200,89 @@ class CrowdStrikeConnector(BaseConnector):
         return out
 
     async def _upsert(self, devices: list[dict], detections: list[dict], db: AsyncSession) -> int:
+        from api.core.db_retry import on_deadlock
+        from api.core.user_match import UserIndex
+
+        people = await UserIndex.load(db)
+        await db.commit()   # what the caller wrote first (a shipper batch's EDR policies): a retried batch keeps it
+        count = 0
+        for i in range(0, len(devices), BATCH):
+            chunk = devices[i:i + BATCH]
+            count += await on_deadlock(db, lambda chunk=chunk: self._upsert_batch(chunk, people, db), "CrowdStrike")
+        return count
+
+    async def _upsert_batch(self, devices: list[dict], people, db: AsyncSession) -> int:
+        """One batch of hosts, written in a single flush and committed. A flush writes its rows in id order, the
+        order every sync locks devices in, and the commit keeps a long run from holding thousands of device rows
+        while another sync wants them (api/core/db_retry.py)."""
         from api.core.device_match import add_source, find_device, type_from_os
         from api.core.encryption import search_hash
         from sqlalchemy import inspect as sa_inspect
 
-        from api.core.user_match import UserIndex, bare
-        from api.models.device import Device, DeviceType
+        from api.core.user_match import bare
+        from api.models.device import DeviceType
 
-        people = await UserIndex.load(db)
         count = 0
-        for d in devices:
-            hostname = d.get("hostname") or d.get("device_id")
-            if not hostname:
-                continue
-            dev = await find_device(db, hostname)
-            if dev is None:
-                dev = await claim_device(db, hostname, device_type=DeviceType.workstation, source="crowdstrike")
-            add_source(dev, "crowdstrike")
-            aid = d.get("device_id") if isinstance(d.get("device_id"), str) and _AID.match(d["device_id"]) else None
-            hidden = is_hidden(d)
-            now = datetime.now(timezone.utc)
-            seen = falcon_time(d.get("last_seen"))
-            seen = min(seen, now) if seen else None
-            if stale_duplicate(dev, aid, hidden, seen):
+        with db.no_autoflush:   # no flush per lookup: one flush at the commit
+            for d in devices:
+                hostname = d.get("hostname") or d.get("device_id")
+                if not hostname:
+                    continue
+                dev = await find_device(db, hostname)
+                if dev is None:
+                    dev = await claim_device(db, hostname, device_type=DeviceType.workstation, source="crowdstrike")
+                add_source(dev, "crowdstrike")
+                aid = d.get("device_id") if isinstance(d.get("device_id"), str) and _AID.match(d["device_id"]) else None
+                hidden = is_hidden(d)
+                now = datetime.now(timezone.utc)
+                seen = falcon_time(d.get("last_seen"))
+                seen = min(seen, now) if seen else None
+                if stale_duplicate(dev, aid, hidden, seen):
+                    count += 1
+                    continue
+                dev.edr_vendor = "crowdstrike"
+                dev.edr_hidden = hidden
+                if aid:
+                    dev.edr_device_id = aid
+                dev.edr_active = d.get("status") in _SENSOR_RUNNING
+                if d.get("status"):
+                    dev.edr_contained = d["status"] in _CONTAINED
+                dev.os = d.get("os_version")
+                kind = (d.get("product_type") or d.get("product_type_desc") or "").lower()
+                if kind in ("server", "domain controller"):
+                    dev.device_type = DeviceType.server
+                elif kind == "workstation" and dev.device_type in (DeviceType.unknown, None):
+                    dev.device_type = DeviceType.workstation
+                dev.device_type = type_from_os(dev.os, dev.device_type)
+                for f in ("firewall_enabled", "usb_storage_blocked"):
+                    if isinstance(d.get(f), bool):
+                        setattr(dev, f, d[f])
+                for f, col in (("prevention_policy_id", "edr_prevention_policy"), ("firewall_policy_id", "edr_firewall_policy"),
+                               ("usb_policy_id", "edr_usb_policy")):
+                    if isinstance(d.get(f), str):
+                        setattr(dev, col, d[f][:64])   # the policies themselves: api/core/edr_policies.py
+                if isinstance(d.get("posture"), dict):
+                    dev.edr_posture = d["posture"]
+                _where(dev, d)
+                user = (d.get("last_login_user") or "").strip()
+                if any(ord(ch) < 32 for ch in user):
+                    user = ""
+                if user:
+                    dev.last_login_user = user[:256]
+                    dev.last_login_user_hash = search_hash(bare(user))
+                history = [n for n in (d.get("recent_logins") or []) if isinstance(n, str)][:20]
+                if history:
+                    dev.recent_logins = history
+                history = history or dev.recent_logins or []
+                if user or history:
+                    # Detected user; a person's assignment lives in device_assignments and wins over this
+                    owner = detected_owner(people, user, history)
+                    if owner != dev.owner_user_id:
+                        dev.owner_user_id = owner
+                        if dev.id and "owner" not in sa_inspect(dev).unloaded:
+                            db.expire(dev, ["owner"])  # don't serve the previous person from the session cache
+                dev.edr_last_seen = seen or now   # Falcon's own last contact, so a hidden, long-gone host looks old
                 count += 1
-                continue
-            dev.edr_vendor = "crowdstrike"
-            dev.edr_hidden = hidden
-            if aid:
-                dev.edr_device_id = aid
-            dev.edr_active = d.get("status") in _SENSOR_RUNNING
-            if d.get("status"):
-                dev.edr_contained = d["status"] in _CONTAINED
-            dev.os = d.get("os_version")
-            kind = (d.get("product_type") or d.get("product_type_desc") or "").lower()
-            if kind in ("server", "domain controller"):
-                dev.device_type = DeviceType.server
-            elif kind == "workstation" and dev.device_type in (DeviceType.unknown, None):
-                dev.device_type = DeviceType.workstation
-            dev.device_type = type_from_os(dev.os, dev.device_type)
-            for f in ("firewall_enabled", "usb_storage_blocked"):
-                if isinstance(d.get(f), bool):
-                    setattr(dev, f, d[f])
-            for f, col in (("prevention_policy_id", "edr_prevention_policy"), ("firewall_policy_id", "edr_firewall_policy"),
-                           ("usb_policy_id", "edr_usb_policy")):
-                if isinstance(d.get(f), str):
-                    setattr(dev, col, d[f][:64])   # the policies themselves: api/core/edr_policies.py
-            if isinstance(d.get("posture"), dict):
-                dev.edr_posture = d["posture"]
-            _where(dev, d)
-            user = (d.get("last_login_user") or "").strip()
-            if any(ord(ch) < 32 for ch in user):
-                user = ""
-            if user:
-                dev.last_login_user = user[:256]
-                dev.last_login_user_hash = search_hash(bare(user))
-            history = [n for n in (d.get("recent_logins") or []) if isinstance(n, str)][:20]
-            if history:
-                dev.recent_logins = history
-            history = history or dev.recent_logins or []
-            if user or history:
-                # Detected user; a person's assignment lives in device_assignments and wins over this
-                owner = detected_owner(people, user, history)
-                if owner != dev.owner_user_id:
-                    dev.owner_user_id = owner
-                    if dev.id and "owner" not in sa_inspect(dev).unloaded:
-                        db.expire(dev, ["owner"])  # don't serve the previous person from the session cache
-            dev.edr_last_seen = seen or now   # Falcon's own last contact, so a hidden, long-gone host looks old
-            count += 1
-
         await db.commit()
         return count
 

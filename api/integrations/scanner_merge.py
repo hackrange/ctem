@@ -36,7 +36,6 @@ async def reconcile(db, since: datetime | None = None) -> set[str]:
     """Merge, unmerge and close across agent and scanner findings; returns the devices whose findings changed.
     since: only devices whose findings changed since then (a sync's start); None (the nightly pass) means all."""
     from api.integrations.pentest_merge import PENTEST_SOURCES, label
-    from api.models.device import Device
     from api.models.vuln import Finding, FindingStatus as S, Vulnerability
     from api.integrations import scanner_dedupe
     deduped = await scanner_dedupe.reconcile(db, since, AGENT_SOURCES + tuple(PENTEST_SOURCES))   # two scanners, one CVE
@@ -45,7 +44,8 @@ async def reconcile(db, since: datetime | None = None) -> set[str]:
         Finding.source.in_(AGENT_SOURCES), Finding.status.in_((S.open, S.merged, S.remediated)),
         (Finding.closed_at.is_(None)) | (Finding.closed_at >= now - _RECENT))
     if since is not None:
-        q = q.where(Finding.device_id.in_(select(Device.id).where(Device.score_inputs_at >= since)))
+        from api.scoring.dirty import marked_since
+        q = q.where(Finding.device_id.in_(marked_since(since)))
     devices = [str(d) for (d,) in (await db.execute(q)).all()]
     changed: set[str] = set()
     live = (S.open, S.in_progress)

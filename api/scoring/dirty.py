@@ -11,13 +11,17 @@ Inputs, by where they live (api/scoring/engine.py reads exactly these):
 
 Ordinary ORM writes are caught by a flush hook. Bulk UPDATE and DELETE statements bypass it, so each of those
 calls mark_devices / mark_vulns itself (tests/test_score_dirty.py fails on an unmarked one). The scoring engine's
-own writes never mark anything. The nightly full rescore stays as the backstop."""
+own writes never mark anything. The nightly full rescore stays as the backstop.
+
+A device mark is a row in device_score_marks, never an UPDATE of the device: syncs hold device rows for their whole
+transaction, and a marker that locked those rows too (in whatever order) deadlocked with them every day. An insert
+into a table nobody updates waits for no one."""
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
 
-from sqlalchemy import event, inspect, update
+from sqlalchemy import event, insert, inspect, select, update
 from sqlalchemy.orm import Session
 
 DEVICE_INPUTS = ("edr_active", "edr_vendor", "edr_prevention_policy", "edr_firewall_policy", "usb_storage_blocked",
@@ -116,7 +120,7 @@ def _collect(session: Session, flush_context, instances) -> None:
 
 
 def _stamp(session: Session, flush_context) -> None:
-    from api.models.device import Device
+    from api.models.device import Device, DeviceScoreMark
     from api.models.vuln import Vulnerability
     from collections import Counter
     devs, vulns, policies, why = set(), set(), [], Counter()
@@ -134,20 +138,20 @@ def _stamp(session: Session, flush_context) -> None:
     devs.discard(None)
     vulns.discard(None)
     now = datetime.now(timezone.utc)
-    ids = sorted(str(i) for i in devs)   # the same order everywhere: two writers lock rows alike, not crosswise
+    ids = sorted(str(i) for i in devs)
     for i in range(0, len(ids), 500):
-        session.execute(update(Device).where(Device.id.in_(ids[i:i + 500])).values(score_inputs_at=now)
-                        .execution_options(synchronize_session=False))
+        session.execute(insert(DeviceScoreMark), [{"device_id": d, "at": now} for d in ids[i:i + 500]])
     vids = sorted(str(i) for i in vulns)
     for i in range(0, len(vids), 500):
         session.execute(update(Vulnerability).where(Vulnerability.id.in_(vids[i:i + 500])).values(score_inputs_at=now)
                         .execution_options(synchronize_session=False))
     by_policy = 0
-    for vendor, pid in policies:   # a policy every host using it scores by
-        r = session.execute(update(Device).where(Device.edr_vendor == vendor, (Device.edr_prevention_policy == pid)
-                                                 | (Device.edr_firewall_policy == pid)).values(score_inputs_at=now)
-                            .execution_options(synchronize_session=False))
-        by_policy += r.rowcount or 0
+    for vendor, pid in policies:   # a policy every host using it scores by (a plain read: no row locks)
+        hosts = [str(d) for (d,) in session.execute(select(Device.id).where(
+            Device.edr_vendor == vendor, (Device.edr_prevention_policy == pid) | (Device.edr_firewall_policy == pid))).all()]
+        for i in range(0, len(hosts), 500):
+            session.execute(insert(DeviceScoreMark), [{"device_id": d, "at": now} for d in hosts[i:i + 500]])
+        by_policy += len(hosts)
     if len(ids) + by_policy > LOUD:   # worth knowing: why so many devices will be scored again
         log.warning("score inputs: %d devices marked (%d directly, %d through %d EDR policies), %d vulnerabilities; "
                     "changed: %s", len(ids) + by_policy, len(ids), by_policy, len(policies), len(vids),
@@ -162,16 +166,33 @@ def install() -> None:
 
 async def mark_devices(db, ids) -> None:
     """For bulk statements the flush hook can't see: these devices' scores must be worked out again."""
-    from api.models.device import Device
-    ids = sorted(str(i) for i in {*ids} if i)   # a consistent lock order, so concurrent writers don't deadlock
+    from api.models.device import DeviceScoreMark
+    ids = sorted(str(i) for i in {*ids} if i)
     if len(ids) > LOUD:
         import sys
         caller = sys._getframe(1).f_globals.get("__name__", "?")   # the module, never data
         log.warning("score inputs: %d devices marked by %s", len(ids), caller)
     now = datetime.now(timezone.utc)
     for i in range(0, len(ids), 500):
-        await db.execute(update(Device).where(Device.id.in_(ids[i:i + 500])).values(score_inputs_at=now)
-                         .execution_options(synchronize_session=False))
+        await db.execute(insert(DeviceScoreMark), [{"device_id": d, "at": now} for d in ids[i:i + 500]])
+
+
+def marked_since(since):
+    """The ids of devices marked at or after `since` (a sync's start), as a subquery."""
+    from api.models.device import DeviceScoreMark
+    return select(DeviceScoreMark.device_id).where(DeviceScoreMark.at >= since)
+
+
+KEEP_MARKS_DAYS = 7   # a post-sync window is never older than this; the nightly full rescore covers the rest
+
+
+async def prune_marks(db) -> None:
+    from datetime import timedelta
+
+    from sqlalchemy import delete
+
+    from api.models.device import DeviceScoreMark
+    await db.execute(delete(DeviceScoreMark).where(DeviceScoreMark.at < datetime.now(timezone.utc) - timedelta(days=KEEP_MARKS_DAYS)))
 
 
 async def mark_finding_devices(db, *where) -> None:
@@ -195,5 +216,5 @@ async def mark_vulns(db, ids) -> None:
 async def mark_app_assets(db) -> None:
     """Tag-role rules (environment, owners) feed every repository's and site's score."""
     from api.models.device import Device, DeviceType
-    await db.execute(update(Device).where(Device.device_type.in_([DeviceType.code_repository, DeviceType.website]))
-                     .values(score_inputs_at=datetime.now(timezone.utc)).execution_options(synchronize_session=False))
+    ids = (await db.execute(select(Device.id).where(Device.device_type.in_([DeviceType.code_repository, DeviceType.website])))).scalars()
+    await mark_devices(db, list(ids))

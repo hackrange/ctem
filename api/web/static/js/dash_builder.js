@@ -5,8 +5,7 @@
   const $ = id => document.getElementById(id);
   const API = '/api/v1/dashboards';
   const id = location.pathname.split('/').filter(Boolean).pop();
-  const ROLE_LABEL = { admin: 'Admins', cyber: 'Cyber', grc: 'GRC', it_user: 'IT users', read_only: 'Read-only',
-                       inventory: 'Inventory', business_stakeholder: 'Business stakeholders' };
+  const roleLabel = r => (roles.find(x => x.name === r) || {}).label || r;   // roles: [{name, label}] from the catalog
   const COLORS = ['blue', 'green', 'red', 'orange', 'yellow', 'purple', 'teal', 'gray'];
   const OPACITY = [100, 85, 70, 55, 40, 25];
   let dash, catalog = [], presets = [], roles = [], filterOptions = null, dfilters = { filters: [], match: 'all' }, grid, editing = false, widgets = [], data = {}, timer, theme = 'default';
@@ -163,7 +162,7 @@
     $('db-name').textContent = dash.name;
     document.title = `${dash.name} -- open-ctem`;
     const share = dash.visibility === 'everyone' ? 'Shared with everyone'
-      : dash.visibility === 'roles' ? `Shared with ${dash.share_roles.map(r => ROLE_LABEL[r] || r).join(', ')}` : 'Private';
+      : dash.visibility === 'roles' ? `Shared with ${dash.share_roles.map(roleLabel).join(', ')}` : 'Private';
     $('db-sub').textContent = [dash.description, `${share} · by ${dash.owner}`, DashAccess.note(dash)].filter(Boolean).join(' · ');
     DashAccess.bar(dash, id, () => open(showing));
     $('db-star').hidden = false;
@@ -264,7 +263,7 @@
       ${[['private', 'Only me (and admins)'], ['roles', 'People in these roles'], ['everyone', 'Everyone']].map(([v, l]) =>
         `<label class="tk-radio" style="margin:4px 0"><input type="radio" name="dbs-vis" value="${v}"${dash.visibility === v ? ' checked' : ''}> ${l}</label>`).join('')}
       <div id="dbs-roles" style="display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 0 22px">${roles.map(r =>
-        `<label class="tk-radio"><input type="checkbox" value="${esc(r)}"${dash.share_roles.includes(r) ? ' checked' : ''}> ${esc(ROLE_LABEL[r] || r)}</label>`).join('')}</div>
+        `<label class="tk-radio"><input type="checkbox" value="${esc(r.name)}"${dash.share_roles.includes(r.name) ? ' checked' : ''}> ${esc(r.label)}</label>`).join('')}</div>
       <label class="form-label" for="dbs-link" style="margin-top:12px">Link</label>
       <div style="display:flex;gap:8px"><input id="dbs-link" class="form-input" readonly value="${esc(link)}"><button type="button" class="btn btn--ghost btn--sm" id="dbs-copy">Copy link</button></div>
       ${DashAccess.field(dash)}`;

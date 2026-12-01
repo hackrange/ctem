@@ -319,21 +319,41 @@ async def recalculate_all(db: AsyncSession) -> None:
     await scanner_merge.reconcile(db)   # and when an agent (Tanium) and a scanner both have it
     from api.core.vuln_exceptions import sync_all
     await sync_all(db)   # expire exceptions and cover new findings before scoring
-    devices_result = await db.execute(select(Device))
-    for device in devices_result.scalars():
-        try:
-            await recalculate_device(device, db)
-        except Exception:
-            log.exception("risk recalc failed for device %s", device.id)
+    ids = [r[0] for r in (await db.execute(select(Device.id).order_by(Device.id))).all()]
+    for i in range(0, len(ids), 500):
+        for did in ids[i:i + 500]:
+            await _rescore_one(did, db)
+        db.expunge_all()
 
     await refresh_affected_counts(db)
 
-    users_result = await db.execute(select(UserModel).where(UserModel.is_active == True))  # noqa: E712
-    for user in users_result.scalars():
-        try:
-            await recalculate_user(user, db)
+    uids = [r[0] for r in (await db.execute(
+        select(UserModel.id).where(UserModel.is_active == True))).all()]  # noqa: E712
+    for uid in uids:
+        try:   # by id: a rollback expires loaded rows, and an async session can't lazy-load them back
+            user = await db.get(UserModel, uid, populate_existing=True)
+            if user is not None:
+                await recalculate_user(user, db)
         except Exception:
-            log.exception("risk recalc failed for user %s", user.id)
+            await db.rollback()
+            log.exception("risk recalc failed for user %s", uid)
+
+
+async def _rescore_one(did: str, db: AsyncSession) -> None:
+    """One device's rescore (it commits). A deadlock with a sync writing the same row runs it again; any other
+    failure is logged and rolled back, so the devices after it are still scored. It goes by id and loads the
+    device fresh on every try: a rollback expires loaded rows, and an async session can't lazy-load them back."""
+    from api.core.db_retry import on_deadlock
+
+    async def run():
+        device = await db.get(Device, did, populate_existing=True)
+        if device is not None:   # merged or deleted since the ids were read
+            await recalculate_device(device, db)
+    try:
+        await on_deadlock(db, run, "rescore", tries=3)
+    except Exception:
+        await db.rollback()   # without it every later device in the run fails on the aborted transaction
+        log.exception("risk recalc failed for device %s", did)
 
 
 async def recalculate_changed(db: AsyncSession, since: datetime) -> int:
@@ -342,10 +362,11 @@ async def recalculate_changed(db: AsyncSession, since: datetime) -> int:
     from sqlalchemy import union
 
     from api.models.vuln import Vulnerability
+    from api.scoring.dirty import marked_since, prune_marks
     since = since if since.tzinfo else since.replace(tzinfo=timezone.utc)
     changed_vulns = select(Vulnerability.id).where(Vulnerability.score_inputs_at >= since)
     ids_q = union(
-        select(Device.id).where(Device.score_inputs_at >= since),
+        marked_since(since),
         select(Finding.device_id).where(Finding.vuln_id.in_(changed_vulns),
                                         Finding.status.in_([FindingStatus.open, FindingStatus.in_progress])),
     )
@@ -359,13 +380,12 @@ async def recalculate_changed(db: AsyncSession, since: datetime) -> int:
     ids += await sync_all(db)
     ids = list(dict.fromkeys(ids))
     for i in range(0, len(ids), 500):
-        for device in (await db.execute(select(Device).where(Device.id.in_(ids[i:i + 500])))).scalars():
-            try:
-                await recalculate_device(device, db)
-            except Exception:
-                log.exception("risk recalc failed for device %s", device.id)
+        for did in ids[i:i + 500]:
+            await _rescore_one(did, db)
         db.expunge_all()
     await refresh_affected_counts(db)
+    await prune_marks(db)
+    await db.commit()
     log.info("rescored %d changed devices", len(ids))
     return len(ids)
 
@@ -386,22 +406,34 @@ async def expire_scope_exemptions(db: AsyncSession) -> list[str]:
 
 
 async def refresh_affected_counts(db: AsyncSession) -> None:
-    """One set-based UPDATE so vuln lists can sort by affected count and age without counting millions of findings."""
+    """Each vulnerability's open, in-scope device count and oldest finding, so vuln lists sort by count and age
+    without counting millions of findings. Worked out with reads, then only the rows whose numbers moved are written,
+    in id order and in batches (api/core/db_retry.py): rewriting every row in one statement held all of them while
+    syncs wrote the same vulnerabilities, and deadlocked with them."""
     from sqlalchemy import distinct, func, update
 
-    from api.models.vuln import Vulnerability
+    from api.core.db_retry import on_deadlock
     from api.core.device_scope_exempt import in_scope_findings
-    count = (select(func.count(distinct(Finding.device_id)))
-             .where(Finding.vuln_id == Vulnerability.id, in_scope_findings(),
-                    Finding.status.in_([FindingStatus.open, FindingStatus.in_progress]))
-             .correlate(Vulnerability).scalar_subquery())
-    oldest = (select(func.min(Finding.first_detected))
-              .where(Finding.vuln_id == Vulnerability.id, in_scope_findings(),
-                     Finding.status.in_([FindingStatus.open, FindingStatus.in_progress]))
-              .correlate(Vulnerability).scalar_subquery())
-    await db.execute(update(Vulnerability).values(affected_devices=count, first_found=oldest)
-                     .execution_options(synchronize_session=False))
-    await db.commit()
+    from api.models.vuln import Vulnerability
+    live = [FindingStatus.open, FindingStatus.in_progress]
+    want = {vid: (n, first) for vid, n, first in (await db.execute(
+        select(Finding.vuln_id, func.count(distinct(Finding.device_id)), func.min(Finding.first_detected))
+        .where(in_scope_findings(), Finding.status.in_(live)).group_by(Finding.vuln_id))).all()}
+
+    def same(a, b):
+        if a is None or b is None:
+            return a is b
+        return (a if a.tzinfo else a.replace(tzinfo=timezone.utc)) == (b if b.tzinfo else b.replace(tzinfo=timezone.utc))
+    moved = sorted((str(vid), *want.get(vid, (0, None))) for vid, n, first in (await db.execute(
+        select(Vulnerability.id, Vulnerability.affected_devices, Vulnerability.first_found))).all()
+        if (n or 0) != want.get(vid, (0, None))[0] or not same(first, want.get(vid, (0, None))[1]))
+    await db.commit()   # end the reads' transaction before writing
+    for i in range(0, len(moved), 1000):
+        async def batch(part=moved[i:i + 1000]):   # an UPDATE by primary key per row, sent as one batch
+            await db.execute(update(Vulnerability), [{"id": v, "affected_devices": n, "first_found": first}
+                                                     for v, n, first in part])
+            await db.commit()
+        await on_deadlock(db, batch, "affected counts")
 
 
 # Scanner-assigned business criticality beats the server/workstation guess

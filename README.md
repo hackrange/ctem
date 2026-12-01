@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.39.0  
+> Version: 1.39.1  
 > License: MIT
 
 ## Install
@@ -235,7 +235,7 @@ A **generic installer** (no code inside) is also available: the box signs in onc
 *Dashboards* lets anyone build dashboards from a catalog of ready-made widgets: single numbers, charts (line, area, bars, donut) and tables, drawn with ECharts on a drag-and-resize grid (GridStack.js). The catalog covers vulnerabilities (counts, trends, aging, mean time to remediate, top lists, by source or device type, with severity, KEV, source and device-type options), devices and EDR (counts by status such as contained or hidden in Falcon, EDR coverage, by type, grade and inventory status, riskiest devices), exceptions, GRC (control check results, compliance by framework from the latest FairTPRM assessment) and Cyber Threats (alerts over time, by severity, status, MITRE tactic and host). Directory widgets count stale AD computer and user objects at any age (for example 21, 30 and 90 days), list the stalest computers, and chart the trend from hourly snapshots; a stale-computer card opens the device list filtered to exactly those objects.
 
 - **Each viewer sees their own numbers.** Widgets store a metric id and allow-listed options, never a query, and are computed for whoever is looking: an IT user sees only their devices, cyber the whole fleet. Threat widgets are for admin and cyber; GRC widgets for people with GRC access.
-- **Sharing:** private, shared with chosen roles, or with everyone. Only the owner and admins change a dashboard; others can view, star or copy it. Admins have an *All dashboards* view.
+- **Sharing:** private, shared with chosen roles (any role whose members can use dashboards, custom roles included), or with everyone. Only the owner and admins change a dashboard; others can view, star or copy it. Admins have an *All dashboards* view.
 - **Favorites:** star a dashboard to keep it in the menu's Favorites section and the Favorites tab.
 - **Building:** in edit mode, drag stock widgets (about 50, grouped by topic) or any catalog metric from the library onto the grid, then move, resize and duplicate them. Switch a widget's chart type (number, gauge, line, area, bars, stacked bars, columns, donut, pie, table, scatter, bubble), color and transparency right on the widget.
 - **Starter dashboards:** Risk overview, Remediation progress, Environment trends, Asset coverage, Asset inventory and Vulnerability trends.
@@ -369,7 +369,7 @@ Password brute force protection: 10 failed passwords on one account = 15 min coo
 
 A password an admin sets (a new account, or a reset) is a one-time key: the first sign-in replaces it with the person's own before anything else, and it stops working after 72 hours (`INITIAL_PASSWORD_HOURS`). Each account carries a keyed seal over its sign-in state and roles, and each API token one over itself: a role, password hash, authenticator or token written into the database outside CTEM opens nothing. After a manual upgrade to 1.13.2 or later, run `docker compose -f docker/docker-compose.yml --env-file .env exec app python -m api.maintenance.seal_accounts` once (`install.sh --upgrade` and restores do it for you).
 
-New installs start with `MFA_REQUIRED=false` so the first admin can sign in; set it to `true` in `.env` for production once that admin has enrolled. With `MFA_REQUIRED=true`, a local user without TOTP is walked through enrollment (QR code + first code) on their next sign-in, right after setting their own password if an admin set it. Users can also enroll or replace their authenticator from **My Profile**; replacing one requires a current code.
+The first admin from `.env` is created once, on a new install with no sign-in account; deleting it later keeps it deleted. New installs start with `MFA_REQUIRED=false` so the first admin can sign in; set it to `true` in `.env` for production once that admin has enrolled. With `MFA_REQUIRED=true`, a local user without TOTP is walked through enrollment (QR code + first code) on their next sign-in, right after setting their own password if an admin set it. Users can also enroll or replace their authenticator from **My Profile**; replacing one requires a current code.
 
 ---
 

@@ -72,13 +72,6 @@
     </select>
     <select id="filter-source" class="filter-select" aria-label="Source">
       <option value="">All sources</option>
-      <option value="crowdstrike">CrowdStrike (CS)</option>
-      <option value="rapid7_insightvm">Rapid7 InsightVM (R7)</option>
-      <option value="tanium">Tanium (TAN)</option>
-      <option value="rapid7_appsec">Rapid7 AppSec</option>
-      <option value="github_code_review">GitHub Code Review</option>
-      <option value="rapid7_cloudsec">Rapid7 CloudSec</option>
-      <option value="ldap">Active Directory (AD)</option>
     </select>
     <select id="filter-location" class="filter-select" aria-label="Location" hidden></select>
   </div>
@@ -246,6 +239,20 @@ const table = DataTable.create({
 let timer;
 $('search-input').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table.reload(), 300); });
 ['filter-grade', 'filter-type', 'filter-source', 'filter-status'].forEach(id => $(id).addEventListener('change', () => table.reload()));
+// Source: every feed that reported a device this person can see (GET /api/v1/devices/sources)
+(async () => {
+  const sel = $('filter-source'), want = initial.get('source');
+  try {
+    const r = await fetch('/api/v1/devices/sources', { headers: { Accept: 'application/json' } });
+    if (!r.ok) return;
+    for (const s of (await r.json()).sources || []) {
+      const o = document.createElement('option');
+      o.value = s.value; o.textContent = s.label;
+      sel.appendChild(o);
+    }
+    if (want && [...sel.options].some(o => o.value === want)) { sel.value = want; table.reload(); }   // a shared link's filter
+  } catch (e) { /* the list stays at All sources */ }
+})();
 TagFocus.chips($('tag-filters'), 'Tag');
 window.addEventListener('tag-focus-changed', () => table.reload());
 showStale();

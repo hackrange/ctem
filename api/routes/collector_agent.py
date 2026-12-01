@@ -210,12 +210,13 @@ async def ingest_batch(integration_id: str, request: Request, db: AsyncSession =
     tok = await ingest.authenticate(request, db)
     batch = await _json_body(request, _Batch)
     cfg = await ingest.scoped_integration(tok, integration_id, batch.kind, db)
-    from api.core.integration_truncate import running
-    if await running(str(cfg.id)):
-        raise HTTPException(409, detail="This source's data is being truncated; send again on the next run")
     from api.core import sync_pause
     from api.core.ingest_inflight import holding
-    async with holding(str(cfg.id)):   # set before the pause check: maintenance that pauses syncing waits for it
+    from api.core.integration_truncate import running
+    # In flight before the checks: a pause or a truncate that starts after them waits for this upload to finish
+    async with holding(str(cfg.id)):
+        if await running(str(cfg.id)):
+            raise HTTPException(409, detail="This source's data is being truncated; send again on the next run")
         if await sync_pause.paused(db):
             raise HTTPException(409, detail=sync_pause.MESSAGE)
         try:

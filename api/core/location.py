@@ -139,7 +139,7 @@ async def recompute(db) -> int:
                 n += 1
         return v, n
 
-    changed, now = 0, datetime.now(timezone.utc)
+    writes, now = [], datetime.now(timezone.utc)
     for d in devs:
         v, confidence, reasons = own[d.id], None, list(why[d.id])
         site, s_share = _winner(v.site)
@@ -176,11 +176,18 @@ async def recompute(db) -> int:
                 "loc_state": place.split(", ")[1][:64] if place and ", " in place else None,
                 "loc_confidence": confidence, "subnet_hash": search_hash(nets[d.id]) if nets[d.id] else None}
         if any(getattr(d, k) != val for k, val in vals.items()) or (d.loc_evidence or []) != reasons[:8]:
-            await db.execute(update(Device).where(Device.id == d.id).values(
-                **vals, loc_evidence=reasons[:8] or None, loc_at=now).execution_options(synchronize_session=False))
-            changed += 1
-            if changed % 500 == 0:
-                await db.commit()
-    await db.commit()
+            writes.append((str(d.id), {**vals, "loc_evidence": reasons[:8] or None, "loc_at": now}))
+    changed = len(writes)
+    await db.commit()   # end the reads' transaction before writing
+    # Written in id order, 500 to a transaction: the order every sync locks devices in (api/core/db_retry.py)
+    from api.core.db_retry import on_deadlock
+    writes.sort(key=lambda w: w[0])
+    for i in range(0, len(writes), 500):
+        async def batch(part=writes[i:i + 500]):
+            for did, values in part:
+                await db.execute(update(Device).where(Device.id == did).values(**values)
+                                 .execution_options(synchronize_session=False))
+            await db.commit()
+        await on_deadlock(db, batch, "location")
     log.info("location: %d assets changed of %d", changed, len(devs))
     return changed

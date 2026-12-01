@@ -229,6 +229,11 @@ async def browser_totp(
         await trail.record(db, request, trail.FAILED, user, "MFA: account disabled, locked or changed outside CTEM")
         return await _render_login(request, db, error=_LOGIN_FAILED)
     how = request.session.get("pending_how") if isinstance(request.session.get("pending_how"), str) else "MFA"
+    if how != "single sign-on + MFA" and (await sso_config.effective(db))[0] == "oidc_only":
+        # a password step passed before sign-in switched to single sign-on only: it can't be finished now
+        request.session.clear()
+        await trail.record(db, request, trail.FAILED, user, "MFA: password sign-in is off (single sign-on only)")
+        return await _render_login(request, db, error="Sign-in expired. Please start again.")
     begun = request.session.get("pending_ms")
     if _predates_cutoff(user, begun if isinstance(begun, int) else started * 1000):
         # the password was changed or reset (or the account signed out everywhere) after this step began

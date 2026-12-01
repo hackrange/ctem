@@ -2,7 +2,6 @@
 vulnerabilities (api/integrations/tanium_vulns.py). Each kind follows the integration's Pull options."""
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -211,17 +210,15 @@ class TaniumConnector(BaseConnector):
 async def retry(db: AsyncSession, fn, tries: int = 4):
     """Run one page's writes; a deadlock with another job writing the same assets (an EDR import) rolls the page back
     and runs it again, so the sync doesn't fail on it."""
-    from sqlalchemy.exc import DBAPIError
-    for i in range(tries):
+    from api.core.db_retry import on_deadlock
+
+    async def page():
         try:
             return await fn()
-        except DBAPIError as e:
-            if "deadlock" not in str(e).lower() or i == tries - 1:
-                raise
-            await db.rollback()
-            db.expunge_all()
-            log.info("Tanium: a page hit a deadlock with another job; retrying it")
-            await asyncio.sleep(1 + 2 * i)
+        except Exception:
+            db.expunge_all()   # a page's objects are never reused; drop them before it runs again
+            raise
+    return await on_deadlock(db, page, "Tanium", tries)
 
 
 async def posture(db: AsyncSession, encryption: bool) -> None:

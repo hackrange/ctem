@@ -110,7 +110,8 @@ class Device(Base, UUIDPrimaryKey, TimestampMixin):
     edr_usb_policy: Mapped[str | None] = mapped_column(String(64))
     edr_posture: Mapped[dict | None] = mapped_column(JSON)   # the EDR's posture checks (Falcon Zero Trust Assessment)
     pentest: Mapped[dict | None] = mapped_column(JSON)       # the newest autonomous pentest's view of it (NodeZero)
-    score_inputs_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # api/scoring/dirty.py
+    # No longer written: rescore marks go to device_score_marks (api/scoring/dirty.py)
+    score_inputs_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     idp_login_keys: Mapped[str | None] = mapped_column(Text)   # ",hash,hash,": who the identity provider saw sign in, for search
     idp_device: Mapped[dict | None] = mapped_column(EncryptedJSON)   # the identity provider's device record (Okta): users, posture
     tanium: Mapped[dict | None] = mapped_column(EncryptedJSON)   # Tanium's view: users, encryption, patches (api/integrations/tanium.py)
@@ -187,3 +188,13 @@ class DeviceTag(Base):
 
     device: Mapped[Device] = relationship(back_populates="tags")
     tag: Mapped[object] = relationship("Tag")
+
+
+class DeviceScoreMark(Base):
+    """A device whose score inputs changed at `at` (api/scoring/dirty.py). Insert-only and without a foreign key, so
+    marking never locks a device row: a mark can't deadlock with a sync that is updating the same devices."""
+    __tablename__ = "device_score_marks"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

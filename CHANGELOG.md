@@ -7,6 +7,19 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.39.1] - 2026-12-01
+
+### Fixed
+- Marking devices for a rescore no longer deadlocks with a sync that is updating the same devices. A mark is now an insert into its own table rather than an update of the device row, so it never waits on a row a sync holds; the post-sync rescore no longer fails with "deadlock detected" and waits for the next run. Marks older than seven days are pruned after each rescore.
+- Syncs no longer deadlock with each other on the same devices. The EDR import writes hosts in batches of 200, each committed, instead of holding every host until the end; device location, network discovery and software titles write in one order; and a batch that still meets another job's writes is rolled back and run again instead of failing the sync.
+- A device whose rescore fails no longer fails every device after it in the same run; a rescore that meets a sync's writes is run again.
+- Vulnerability affected-device counts and first-found dates are refreshed by writing only the rows that changed, in batches, instead of rewriting every vulnerability in one statement.
+- The installer's first admin is created once, on a new install with no sign-in account. It used to be recreated with the `.env` password and the admin role at every restart after an admin deleted it.
+- A password sign-in that passed its password step before sign-in was switched to single sign-on only can no longer finish its MFA or first-password step.
+- Truncating an integration waits for a shipper upload of that source that was already being applied, and an upload now checks for a running truncate after it is marked in flight, so neither can run under the other.
+- Devices: the Source filter lists every tool that reported a device you can see (network discovery, autonomous pentest, identity provider, cloud and the rest), by name, and matches a device any of its tools reported rather than only the first.
+- Dashboards can be shared with any role whose members can use dashboards, custom roles included, from the roles table; a leftover role that never existed is gone from the list and refused by the API. A dashboard already shared with a role that can't use dashboards still saves, and drops that role.
+
 ## [1.39.0] - 2026-11-30
 
 ### Added

@@ -51,13 +51,20 @@ async def targets(db) -> dict:
 
 
 async def apply(db, probes: list[dict]) -> int:
-    from api.core.device_match import add_source
     from api.core.encryption import search_hash
-    from api.models.device import DeviceType
-    now, n = datetime.now(timezone.utc), 0
+    now = datetime.now(timezone.utc)
     hashes = {search_hash(p["ip"]): p for p in probes}
     known = {d.ip_hash: d for d in (await db.execute(select(Device).where(Device.ip_hash.in_(list(hashes))))).scalars()}
-    asked = None   # the stale hosts CTEM asked about, read once and only if a managed host is reported silent
+    with db.no_autoflush:   # one flush at the end: rows written in id order, as every sync locks devices
+        n = await _apply(db, hashes, known, now)
+    await db.flush()
+    return n
+
+
+async def _apply(db, hashes: dict, known: dict, now) -> int:
+    from api.core.device_match import add_source
+    from api.models.device import DeviceType
+    n, asked = 0, None   # asked: the stale hosts CTEM asked about, read once and only if a managed host is reported silent
     for h, p in hashes.items():
         when = now   # the shipper's own clock can't move a silence back (or an answer forward)
         ports = " ".join(f"{x}/tcp" for x in p.get("ports") or []) or ("icmp" if p.get("icmp") else None)
@@ -82,5 +89,4 @@ async def apply(db, probes: list[dict]) -> int:
         elif d.silent_since is None:
             d.silent_since = when   # the start of a silence; only an unbroken one counts toward "gone"
         n += 1
-    await db.flush()
     return n

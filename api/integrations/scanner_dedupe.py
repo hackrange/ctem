@@ -42,14 +42,14 @@ async def reconcile(db, since: datetime | None = None, exclude: tuple = ()) -> s
     from types import SimpleNamespace
 
     from api.integrations.scanner_merge import cves_of
-    from api.models.device import Device
     from api.models.vuln import Finding, FindingStatus as S, Vulnerability
     statuses = (S.open, S.in_progress, S.merged)
     two = (select(Finding.device_id).where(Finding.source.not_in(exclude), Finding.status.in_(statuses))
            .group_by(Finding.device_id).having(func.count(func.distinct(Finding.source)) > 1))
     held = select(Finding.device_id).distinct().where(Finding.source.not_in(exclude), Finding.status == S.merged, Finding.closed_at.is_(None))
     if since is not None:   # a merged one whose line closed is on a device a sync just marked
-        dirty = select(Device.id).where(Device.score_inputs_at >= since)
+        from api.scoring.dirty import marked_since
+        dirty = marked_since(since)
         two, held = two.where(Finding.device_id.in_(dirty)), held.where(Finding.device_id.in_(dirty))
     devices = sorted({str(d) for q in (two, held) for (d,) in (await db.execute(q)).all()})
     changed: set[str] = set()

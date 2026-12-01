@@ -109,17 +109,25 @@ async def _legacy_custom_roles(db: AsyncSession) -> None:
     await db.flush()
 
 
+SEEDED_KEY = "seed.initial_admin_done"
+
+
 async def _seed_admin_user(db: AsyncSession, settings) -> None:
     username = getattr(settings, "initial_admin_user", None)
     password = getattr(settings, "initial_admin_pass", None)
     if not username or not password:
         return
 
+    from api.models.settings import AppSetting
     from api.models.user import User, UserRole
-    from api.core.accounts import ctem_account, same_name
-    exists = (await db.execute(select(User.id).where(same_name(username), ctem_account()).limit(1))).first()
-    if exists:   # any sign-in account by that name, any case: never a second one (and never a failed boot)
+    from api.core.accounts import ctem_account
+    # Once per install, and only into an install with no sign-in account at all. It used to run at every boot and
+    # bring the installer admin back (admin role, .env password) after an admin deleted it.
+    if (await db.execute(select(AppSetting.id).where(AppSetting.key == SEEDED_KEY))).first():
         return
+    db.add(AppSetting(key=SEEDED_KEY, value="1", is_sensitive=False))
+    if (await db.execute(select(User.id).where(ctem_account()).limit(1))).first():
+        return   # an install that already has accounts (an upgrade): nothing to create, ever again
 
     from api.auth.local import hash_password
     user = User(

@@ -143,8 +143,27 @@ async def _alerts(db: AsyncSession, slug: str) -> int:
     return len(gone)
 
 
-async def start(cfg_id: str, actor: str) -> dict:
+INFLIGHT_WAIT_SECONDS = 15 * 60   # an upload's in-flight marker expires after this anyway (api/core/ingest_inflight.py)
+
+
+async def _uploads_done(r, ids: list[str], sleep, wait_seconds: int) -> bool:
+    """Wait for shipper uploads to these integrations that were already being applied when the truncate began."""
+    import time
+
+    from api.core.ingest_inflight import PREFIX
+    start = time.monotonic()
+    while True:
+        busy = [k for i in ids async for k in r.scan_iter(f"{PREFIX}{i}:*")]
+        if not busy:
+            return True
+        if time.monotonic() - start >= wait_seconds:
+            return False
+        await sleep(5)
+
+
+async def start(cfg_id: str, actor: str, sleep=None, wait_seconds: int = INFLIGHT_WAIT_SECONDS) -> dict:
     """Run a truncate under the locks: every integration of the vendor is held (syncs skip, shipper uploads wait)."""
+    import asyncio
     import redis.asyncio as aioredis
 
     from api.core.config import get_settings
@@ -166,6 +185,10 @@ async def start(cfg_id: str, actor: str) -> dict:
             for i in same:
                 await r.set(KEY.format(i), json.dumps({"by": actor, "at": datetime.now(timezone.utc).isoformat()}),
                             ex=6 * 3600)
+            # set before this check, as an upload marks itself in flight before checking for a truncate: either the
+            # upload sees the truncate and is refused, or the truncate sees the upload and waits for it
+            if not await _uploads_done(r, same, sleep or asyncio.sleep, wait_seconds):
+                return await _refused(db, cfg_id, "a shipper upload of this source is still being applied; try again later")
             try:
                 return await run(db, cfg, actor)
             except Exception:
