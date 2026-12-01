@@ -9,7 +9,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -60,10 +60,13 @@ TABLES: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
         {"source": "eq", "hostname": "like", "text": "like"},
     ),
     "identity_threats": (
-        "Identity alerts from SaaS/identity tools (risky sign-ins, token theft)",
+        "Identity alerts from SaaS/identity tools (risky sign-ins, brute force, token theft), with the real person",
         {"source": "tool", "threat_type": "kind", "severity": "severity", "status": "open/closed",
-         "user": "who", "app_name": "app", "title": "alert", "source_ip": "from IP",
-         "country": "from country", "detected_at": "when"},
+         "user": "the person (name <email>)", "title": "alert", "target": "the sign-in or app attacked",
+         "apps_opened_after": "apps the person reached right after the sign-in", "source_ip": "IP it succeeded from",
+         "location": "city, region, country of that IP", "device": "browser and OS", "failed_attempts": "failed tries first",
+         "failed_from": "IPs and places of the failed tries",
+         "assessment": "mistyped by the person, or guessed by someone elsewhere (from where the tries came)", "detected_at": "when"},
         {"user": "like", "source_ip": "eq", "severity": "eq"},
     ),
     "attack_paths": (
@@ -174,14 +177,32 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25) -
     if table == "identity_threats":
         stmt = select(IdentityThreat)
         for k, v in f.items():
-            col = {"user": IdentityThreat.user_display, "source_ip": IdentityThreat.source_ip,
-                   "severity": IdentityThreat.severity}[k]
+            if k == "user":   # the stored name is masked: match the directory person's email hashes too
+                stmt = stmt.where(or_(_match(IdentityThreat.user_display, v, how[k]),
+                                      IdentityThreat.user_email_hash.in_(await _person_hashes(db, v))))
+                continue
+            col = {"source_ip": IdentityThreat.source_ip, "severity": IdentityThreat.severity}[k]
             stmt = stmt.where(_match(col, v, how[k]))
-        rows = (await db.execute(stmt.order_by(IdentityThreat.detected_at.desc()).limit(limit))).scalars()
-        return [{"source": t.source, "threat_type": t.threat_type.value, "severity": t.severity,
-                 "status": t.status.value, "user": t.user_display, "app_name": t.app_name,
-                 "title": t.title, "source_ip": t.source_ip, "country": t.country,
-                 "detected_at": _iso(t.detected_at)} for t in rows]
+        # Read twice the limit: alerts about someone CTEM can't name are left out (masked, nobody can act on them)
+        from api.core import identity_threat_view as itv
+        rows = (await db.execute(stmt.order_by(IdentityThreat.detected_at.desc()).limit(limit * 2))).scalars().all()
+        who = await itv.people(db, rows)
+        out = []
+        for t in rows:
+            person = who.get(str(t.id))
+            if itv.unresolved(t, person):
+                continue
+            w = itv.where(t)
+            out.append({"source": t.source, "threat_type": t.threat_type.value, "severity": t.severity,
+                        "status": t.status.value, "user": itv.who(person) or t.user_display, "title": t.title,
+                        "target": w.get("target"), "apps_opened_after": ", ".join(w.get("apps_after") or []) or None,
+                        "source_ip": w.get("source_ip"), "location": w.get("location"), "device": w.get("device"),
+                        "failed_attempts": w.get("failures"), "assessment": w.get("assessment"),
+                        "failed_from": "; ".join(f"{f['ip']}" + (f" ({f['location']})" if f.get("location") else "")
+                                                 + (f" x{f['attempts']}" if f["attempts"] > 1 else "")
+                                                 for f in w.get("failed_from") or []) or None,
+                        "detected_at": _iso(t.detected_at)})
+        return out[:limit]
 
     stmt = select(AttackPath).where(AttackPath.is_active == True).limit(limit)  # noqa: E712
     paths = (await db.execute(stmt)).scalars().all()
@@ -232,3 +253,15 @@ async def _alerts(db: AsyncSession, f: dict, limit: int) -> list[dict]:
         if len(out) >= limit:
             break
     return out
+
+
+async def _person_hashes(db: AsyncSession, value: str) -> list[str]:
+    """The email and UPN hashes of the directory people a user filter names (username, UPN or its first half)."""
+    from api.models.user import User
+    bare = str(value or "").strip("*").split("\\")[-1].strip().lower()[:256]
+    if not bare:
+        return []
+    rows = (await db.execute(select(User.email_hash, User.upn_hash).where(or_(
+        func.lower(User.username) == bare, User.upn_hash == search_hash(bare), User.upn_local_hash == search_hash(bare),
+        User.email_hash == search_hash(bare))).limit(20))).all()
+    return [h for row in rows for h in row if h]

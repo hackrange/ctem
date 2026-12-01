@@ -105,7 +105,9 @@ class GripSecurityConnector(BaseConnector):
             rec.title = _decode_html(t.get("alertName") or t.get("description") or "Grip ITDR alert")
             rec.description = _decode_html(t.get("description") or "")
             rec.mitre_technique_id = _itdr_mitre(rec.threat_type)
-            rec.app_name = t.get("relatedEntityName") if t.get("relatedEntityType") in ("saas_application", "Application") else None
+            # The app Grip names, else what Okta's log filled in (api/integrations/okta_bruteforce.py)
+            rec.app_name = (t.get("relatedEntityName") if t.get("relatedEntityType") in ("saas_application", "Application") else None) \
+                or rec.app_name
             rec.app_external_id = t.get("relatedEntityId")
 
             # PII -- encrypt all identity fields
@@ -115,6 +117,9 @@ class GripSecurityConnector(BaseConnector):
                 rec.user_display = _mask_email(raw_mail)
             rec.user_external_id = t.get("relatedEntityId") if t.get("relatedEntityType") == "user" else None
 
+            # A brute force alert names the IP the guessed sign-in finally succeeded from
+            fields = t.get("uniqueFieldsData") if isinstance(t.get("uniqueFieldsData"), dict) else {}
+            rec.source_ip = _valid_ip(fields.get("success_source_ip")) or rec.source_ip
             rec.detected_at = _parse_dt(t.get("createdAt"))
             if t.get("status", "").lower() in ("resolved", "closed"):
                 rec.resolved_at = _parse_dt(t.get("updatedAt"))
@@ -127,6 +132,7 @@ class GripSecurityConnector(BaseConnector):
                 "potentialImpacts": t.get("potentialImpacts", []),
                 "alertUrl": t.get("alertUrl"),
                 **({"triage": triage} if triage else {}),
+                **({"okta": okta} if (okta := (rec.raw or {}).get("okta") if isinstance(rec.raw, dict) else None) else {}),
             }
 
             db.add(rec)
@@ -387,6 +393,14 @@ def is_ai_app(level) -> bool:
 def _decode_html(s: str) -> str:
     """Grip double-encodes display strings with HTML entities."""
     return html.unescape(html.unescape(s)) if s else ""
+
+
+def _valid_ip(v) -> str | None:
+    import ipaddress
+    try:
+        return str(ipaddress.ip_address(str(v or "").strip()))[:45]
+    except ValueError:
+        return None
 
 
 def _mask_email(email: str) -> str:

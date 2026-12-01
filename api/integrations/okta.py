@@ -208,5 +208,11 @@ class OktaConnector(BaseConnector):
             n += await okta_apps.sign_ins(self, client, db, people)
             n += await okta_signals.posture(self, db, people)
             n += await okta_signals.threats(self, client, db, people)
+            try:   # where another ITDR tool's brute-force alerts came from and what they reached
+                from api.integrations import okta_bruteforce
+                await okta_bruteforce.enrich(self, client, db)
+            except OktaError as e:
+                await db.rollback()
+                self.warnings.append(f"brute-force sign-in details not read ({e}); tried again next sync")
         log.info("Okta sync: %d records, %d API calls", n, self.calls)
         return n

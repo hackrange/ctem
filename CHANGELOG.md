@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.42.0] - 2026-12-01
+
+### Added
+- Identity brute-force alerts from Grip name the real person instead of a masked address: matched by the Okta user the alert names, else by the email, to the directory. Hunts show them as `name <email>`, and a hunt's search for a person finds them even though the stored address is masked.
+- Where a brute-force sign-in happened: with Okta connected, each active Grip brute-force alert is read once against Okta's System Log (GET, at most 60 per Okta sync), giving every sign-in try with its IP, city, region, country, browser and OS and Okta's reason for a failure, and the apps the person opened in the 30 minutes after the successful sign-in. The alert's target becomes the Okta sign-in, its source IP and country the successful sign-in's, and it says whether it looks like the person mistyping (every failure from the IP that then succeeded), probably the person (same city, another IP or device) or an attack (failures from elsewhere). Hunts and the Identity page alert detail show all of it; without Okta, the success IP and failed IPs Grip sends are shown.
+
+- Five built-in Threat Curated Rules for the ARTEX AI attack framework abused through 2026: its tooling markers in a command line (probe files, its ProgramData staging folder, fork names, header and user agents, the BLOODALCHEMY implant's files); a web or database server process reading secrets or running reconnaissance as its agents do after exploiting an app; Windows process names running from ProgramData or user folders (its Gh0st RAT, BLOODALCHEMY and miner implants); its Microsoft_UPDATES scheduled task; and the command and control domains published for its campaigns. Each needs an EDR detection plus that evidence. Published IP addresses and file hashes aren't rule material (rules stay generic); add them to the EDR's own indicator list.
+
+### Changed
+- A Grip alert about someone CTEM can't find in the directory is left out of hunts: with only a masked address nobody can act on it. It stays on the Identity page.
+
 ## [1.41.0] - 2026-12-01
 
 ### Added

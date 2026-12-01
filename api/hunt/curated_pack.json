@@ -2434,6 +2434,303 @@
     "https://attack.mitre.org/techniques/T1204/002/",
     "https://attack.mitre.org/techniques/T1553/005/"
    ]
+  },
+  {
+   "key": "artex-tooling-markers",
+   "name": "ARTEX AI attack framework markers in a command line",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1105",
+     "T1190",
+     "T1505",
+     "T1552",
+     "T1036",
+     "T1053",
+     "T1071",
+     "T1204",
+     "T1218"
+    ],
+    "command_any": [
+     "artex-probe-",
+     "artexprobe",
+     "artx5v",
+     "autumn-27/artex",
+     "tomicdd/artex",
+     "congdonglinux/artex",
+     "x-artx-key",
+     "artx-agent",
+     "artex-pentest",
+     "artex-enrich",
+     "artex-readonly",
+     "artex-worker",
+     "/app/artex",
+     "graphics-hook-filter64.dll",
+     "graphics-hook_config.bin"
+    ]
+   },
+   "description": "ARTEX is an open-source, AI-driven attack framework that state and criminal actors used through 2026 (FBI FLASH, Microsoft, Google, CrowdStrike). Its probe files, its ProgramData staging folder, its fork names, its header and user agents, or the BLOODALCHEMY implant files it delivered appearing in a command line the EDR flagged mean an ARTEX operator is on the host.",
+   "what_to_do": [
+    "Isolate the host; ARTEX intrusions reached privileged access in under three hours.",
+    "Rotate every secret on the host (.env files, keys, cloud credentials, service accounts) from a clean machine.",
+    "Look for web shells and new scheduled tasks, and check internet-facing apps on the same network for the same exploitation.",
+    "Report it under the FBI FLASH on ARTEX (ic3.gov)."
+   ],
+   "attack": [
+    "T1588.002",
+    "T1190",
+    "T1059"
+   ],
+   "references": [
+    "https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/",
+    "https://www.ic3.gov/csa/2026/261113.pdf",
+    "https://threatdefence.com/article/artex-agentic-attack-framework-detection-hunting",
+    "https://socnova.com/artex-detection.html",
+    "https://blog.malwaremustdie.org/2026/11/mmd-072-2026-artex-detection-signature.html"
+   ]
+  },
+  {
+   "key": "artex-web-or-db-process-reads-secrets",
+   "name": "Web or database server process runs recon or reads secrets (ARTEX-style exploitation)",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1105",
+     "T1190",
+     "T1505",
+     "T1552",
+     "T1036",
+     "T1053",
+     "T1071",
+     "T1204",
+     "T1218"
+    ],
+    "parent_any": [
+     "w3wp.exe",
+     "httpd",
+     "httpd.exe",
+     "apache2",
+     "nginx",
+     "nginx.exe",
+     "java",
+     "java.exe",
+     "javaw.exe",
+     "node",
+     "node.exe",
+     "mysqld",
+     "mysqld.exe",
+     "sqlservr.exe",
+     "tomcat9.exe",
+     "php-cgi.exe",
+     "php-fpm"
+    ],
+    "process_any": [
+     "cmd.exe",
+     "powershell.exe",
+     "pwsh.exe",
+     "sh",
+     "bash",
+     "dash",
+     "curl",
+     "curl.exe",
+     "whoami.exe",
+     "cat"
+    ],
+    "command_any": [
+     "/etc/shadow",
+     "id_rsa",
+     ".aws/credentials",
+     "\\.aws\\credentials",
+     "web.config",
+     "appsettings.json",
+     "/.env",
+     "\\.env",
+     "webhook.site",
+     "whoami",
+     "net user",
+     "nltest",
+     "net group"
+    ]
+   },
+   "description": "ARTEX's agents exploit internet-facing apps and then, from the web or database server process, read secrets (.env, SSH keys, cloud credentials, web.config, appsettings.json, /etc/shadow), run whoami and directory reconnaissance, and send results to webhook.site. Web and database servers don't start shells that do that.",
+   "what_to_do": [
+    "Treat the app as compromised: isolate the server and look for a web shell (.jsp, .aspx, .php) written recently.",
+    "Rotate every secret the command could read, from a clean machine.",
+    "Patch or take offline the exploited application."
+   ],
+   "attack": [
+    "T1190",
+    "T1505.003",
+    "T1552.001",
+    "T1033"
+   ],
+   "references": [
+    "https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/",
+    "https://www.ic3.gov/csa/2026/261113.pdf",
+    "https://threatdefence.com/article/artex-agentic-attack-framework-detection-hunting",
+    "https://socnova.com/artex-detection.html",
+    "https://blog.malwaremustdie.org/2026/11/mmd-072-2026-artex-detection-signature.html"
+   ]
+  },
+  {
+   "key": "artex-masquerading-implant",
+   "name": "Windows process name running from a user or ProgramData folder (ARTEX follow-on implant)",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1105",
+     "T1190",
+     "T1505",
+     "T1552",
+     "T1036",
+     "T1053",
+     "T1071",
+     "T1204",
+     "T1218"
+    ],
+    "process_any": [
+     "winlogon.exe",
+     "svchost.exe",
+     "smss.exe",
+     "dllhost.exe",
+     "sihost.exe",
+     "csrss.exe",
+     "lsass.exe",
+     "microsoftedgeupdate.exe"
+    ],
+    "command_any": [
+     "\\programdata\\",
+     "\\users\\public\\",
+     "\\appdata\\",
+     "\\temp\\",
+     "\\perflogs\\",
+     "artx5v"
+    ],
+    "command_none": [
+     "\\microsoft\\edgeupdate\\"
+    ]
+   },
+   "description": "ARTEX operators dropped Gh0st RAT as winlogon.exe, BLOODALCHEMY under a renamed svchost.exe and the XMRig miner as MicrosoftEdgeUpdate.exe, run from ProgramData or user folders. Real Windows processes only run from System32 (and Edge's updater from its own folder).",
+   "what_to_do": [
+    "Isolate the host and collect the binary for analysis.",
+    "Look for the scheduled task or service that starts it and for outbound connections to new domains.",
+    "Hunt the same file name and folder across the fleet."
+   ],
+   "attack": [
+    "T1036.005",
+    "T1219",
+    "T1496"
+   ],
+   "references": [
+    "https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/",
+    "https://www.ic3.gov/csa/2026/261113.pdf",
+    "https://threatdefence.com/article/artex-agentic-attack-framework-detection-hunting",
+    "https://socnova.com/artex-detection.html",
+    "https://blog.malwaremustdie.org/2026/11/mmd-072-2026-artex-detection-signature.html"
+   ]
+  },
+  {
+   "key": "artex-scheduled-task-persistence",
+   "name": "Microsoft_UPDATES scheduled task created (ARTEX follow-on persistence)",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1053",
+     "T1059",
+     "T1036",
+     "T1547"
+    ],
+    "process_any": [
+     "schtasks.exe",
+     "powershell.exe",
+     "pwsh.exe",
+     "cmd.exe"
+    ],
+    "command_any": [
+     "microsoft_updates"
+    ]
+   },
+   "description": "Intrusions run with ARTEX kept their implants running through a scheduled task named Microsoft_UPDATES; Windows has no task by that name.",
+   "what_to_do": [
+    "Isolate the host and delete the task after collecting what it runs.",
+    "Hunt the task name across the fleet."
+   ],
+   "attack": [
+    "T1053.005",
+    "T1036.004"
+   ],
+   "references": [
+    "https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/",
+    "https://www.ic3.gov/csa/2026/261113.pdf",
+    "https://threatdefence.com/article/artex-agentic-attack-framework-detection-hunting",
+    "https://socnova.com/artex-detection.html",
+    "https://blog.malwaremustdie.org/2026/11/mmd-072-2026-artex-detection-signature.html"
+   ]
+  },
+  {
+   "key": "artex-c2-domains",
+   "name": "Command line reaches a domain ARTEX intrusions used for command and control",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1105",
+     "T1190",
+     "T1505",
+     "T1552",
+     "T1036",
+     "T1053",
+     "T1071",
+     "T1204",
+     "T1218"
+    ],
+    "command_any": [
+     "nginxmysql.com",
+     "sqlserver-sqlite.com",
+     "ddduuuppp.com",
+     "vietnam852.com",
+     "xcai.pro"
+    ]
+   },
+   "description": "Domains published for ARTEX-assisted campaigns: BLOODALCHEMY command and control (nginxmysql, sqlserver-sqlite, ddduuuppp), Gh0st RAT (vietnam852) and the framework's reseller (xcai). A command line naming one of them is a live intrusion, not research.",
+   "what_to_do": [
+    "Isolate the host and block the domains at DNS and the proxy.",
+    "Search DNS and proxy logs for every host that reached them."
+   ],
+   "attack": [
+    "T1071.001",
+    "T1105"
+   ],
+   "references": [
+    "https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/",
+    "https://www.ic3.gov/csa/2026/261113.pdf",
+    "https://threatdefence.com/article/artex-agentic-attack-framework-detection-hunting",
+    "https://socnova.com/artex-detection.html",
+    "https://blog.malwaremustdie.org/2026/11/mmd-072-2026-artex-detection-signature.html"
+   ]
   }
  ]
 }

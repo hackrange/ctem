@@ -68,8 +68,21 @@
       ['Outcome', esc(d.outcome)], ...['reason', 'risk', 'asOrg', 'isProxy', 'zone', 'eventType', 'severity'].map(k => [L[k] || k, esc(d[k])]),
       ['Seen', repeats], ['MITRE', t.mitre_technique_id ? `<code>${esc(t.mitre_technique_id)}</code>` : ''],
       ['Status', esc(t.status)], ['User agent', d.userAgent ? `<span class="text-sm">${esc(d.userAgent)}</span>` : ''],
-    ]) + (t.description ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;margin:0">${esc(t.description)}</p>` : '')
+    ]) + whereView(t.where) + (t.description ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;margin:0">${esc(t.description)}</p>` : '')
       + triagePanel(t);
+  }
+
+  // A brute-force sign-in: what was attacked, where it succeeded from, and the failed tries before it
+  function whereView(w) {
+    if (!w || !Object.keys(w).length) return '';
+    const failed = (w.failed_from || []).map(f => `<li><code>${esc(f.ip)}</code>${f.location ? ` ${esc(f.location)}` : ''}${f.attempts > 1 ? ` (${esc(f.attempts)} tries)` : ''}</li>`).join('');
+    return `<h4 style="margin:14px 0 6px;font-size:.9rem">Where it happened</h4>` + grid([
+      ['Assessment', esc(w.assessment)], ['Target', esc(w.target)], ['Apps opened right after', esc((w.apps_after || []).join(', '))],
+      ['Succeeded from', w.source_ip ? `<code>${esc(w.source_ip)}</code>${w.location ? ` ${esc(w.location)}` : ''}` : esc(w.location)],
+      ['Device', esc(w.device)], ['Succeeded at', w.success_at ? esc(when(w.success_at)) : ''],
+      ['Failed tries', w.failures ? `${esc(w.failures)}${w.first_failure ? `, from ${esc(when(w.first_failure))}` : ''}` : ''],
+      ['Why they failed', esc((w.failure_reasons || []).join('; '))],
+    ]) + (failed ? `<p class="text-sm" style="margin:6px 0 2px">Failed tries came from:</p><ul class="text-sm" style="margin:0 0 8px">${failed}</ul>` : '');
   }
 
   // Triage: resolve, false positive (a note says why) or reopen; POST /api/v1/identity/threats/{id}/triage
