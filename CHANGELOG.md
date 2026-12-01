@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.39.2] - 2026-12-01
+
+### Fixed
+- Azure: a sync or connection test that signs in but can read no subscription now fails with the reason (give the app registration the Reader role on the subscriptions, or on a management group above them) instead of reporting success with nothing imported. A subscription listed in Subscriptions that it can't read is named the same way. Only reads are added (one GET per listed subscription).
+- An enabled integration that pulls data but has no sync schedule ran only when someone clicked Sync now, with nothing to say so. Its card now says it has no schedule, and adding an integration that pulls data starts with a schedule of every 6 hours (at a random minute; change or clear it before saving). AI, email and SMS integrations and shipper-fed ones need none and are never flagged.
+
 ## [1.39.1] - 2026-12-01
 
 ### Fixed

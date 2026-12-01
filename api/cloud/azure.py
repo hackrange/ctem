@@ -22,6 +22,15 @@ CLOUDS = {"public": ("https://login.microsoftonline.com", "https://management.az
           "usgov": ("https://login.microsoftonline.us", "https://management.usgovcloudapi.net")}
 _API = {"compute": "2024-07-01", "network": "2024-05-01", "subs": "2022-12-01"}
 _INTERNET_TAGS = ("internet",)
+# Fixed phrases for the card (never Azure's response text): signing in works without any access, and Azure then
+# answers every list with nothing, so "no subscription in reach" has to be said rather than imported as zero VMs
+NO_SUBSCRIPTIONS = ("Signed in, but this app registration can't read any subscription: give it the Reader role on the "
+                    "subscriptions to cover (or on a management group above them)")
+
+
+def no_access(sub: str) -> str:
+    return (f"Signed in, but this app registration can't read subscription ...{sub[-4:]}: give it the Reader role on "
+            "it, or remove it from Subscriptions")
 
 
 def check(config: dict) -> None:
@@ -146,16 +155,29 @@ def openings(nic_nsg: dict | None, subnet_nsg: dict | None) -> list[Opening]:
     return out
 
 
+async def reachable(api: _Api, config: dict) -> list[str]:
+    """The subscriptions to read: the ones listed (each must be readable), or every enabled one the app can see.
+    Raises a plain reason when there are none, so a sync with no access fails instead of importing nothing."""
+    listed = [s for s in subscriptions_of(config) if _GUID.match(s)]
+    for sub in listed:
+        r = await api.client.get(f"{api.base}/subscriptions/{sub}?api-version={_API['subs']}",
+                                 headers={"Authorization": f"Bearer {api.token}"})
+        if r.status_code in (401, 403, 404):
+            raise PermissionError(no_access(sub))
+        r.raise_for_status()
+    subs = listed or [s["subscriptionId"] for s in await api.list("/subscriptions", _API["subs"])
+                      if s.get("state") == "Enabled" and _GUID.match(str(s.get("subscriptionId") or ""))]
+    if not subs:
+        raise PermissionError(NO_SUBSCRIPTIONS)
+    return subs
+
+
 async def collect(config: dict) -> list[Instance]:
     async with safe_client(timeout=60.0) as client:
         api = _Api(config, client)
         await api.auth()
-        subs = subscriptions_of(config) or [s["subscriptionId"] for s in await api.list("/subscriptions", _API["subs"])
-                                            if s.get("state") == "Enabled"]
         out = []
-        for sub in subs:
-            if not _GUID.match(sub):
-                continue
+        for sub in await reachable(api, config):
             net = f"/subscriptions/{sub}/providers/Microsoft.Network"
             vms = await api.list(f"/subscriptions/{sub}/providers/Microsoft.Compute/virtualMachines", _API["compute"])
             nics = {n["id"].lower(): n for n in await api.list(f"{net}/networkInterfaces", _API["network"])}
@@ -203,8 +225,13 @@ class AzureConnector(BaseConnector):
         try:
             check(self.config)
             async with safe_client(timeout=30.0) as client:
-                await _Api(self.config, client).auth()
+                api = _Api(self.config, client)
+                await api.auth()
+                await reachable(api, self.config)   # signing in alone proves nothing: it must reach a subscription
             return True
+        except PermissionError as e:
+            self.test_detail = str(e)   # one of the fixed phrases above
+            return False
         except Exception as e:
             log.warning("Azure test failed: %s", type(e).__name__)
             return False

@@ -18,6 +18,7 @@ from api.auth.rbac import require
 from api.core import integration_audit as audit
 from api.core import vendor_names
 from api.core.db import get_session
+from api.integrations.base import unscheduled
 from api.models.integration import IntegrationConfig, SyncJob, Vendor
 from api.models.user import User
 from api.auth.role_grants import can
@@ -110,6 +111,7 @@ async def list_integrations(
     from api.core.cs_spotlight import states
     spot = await states(db)   # a shipper-fed CrowdStrike's Spotlight switch, shown on its card
     return {"integrations": [{**_summary(i), "shipper_managed": str(i.id) in owned,
+                              **({"unscheduled": False} if str(i.id) in owned else {}),   # its shipper runs it
                               **({"spotlight": spot[str(i.id)]} if str(i.id) in spot else {})} for i in result.scalars()],
             "can_truncate": can(u, "integrations.truncate")}
 
@@ -463,6 +465,7 @@ def _summary(cfg: IntegrationConfig) -> dict:
         "last_sync_status": cfg.last_sync_status.value if cfg.last_sync_status else None,
         "last_sync_note": (cfg.last_sync_error or "")[:500] or None,   # a failure, a shipper warning or a truncate
         "sync_schedule": cfg.sync_schedule,
+        "unscheduled": unscheduled(cfg),   # runs only by hand: the card says so
         "config": _mask_config(cfg.config),
     }
 

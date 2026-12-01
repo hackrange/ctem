@@ -9,8 +9,28 @@
     ? `<button class="btn btn--ghost btn--sm" style="color:var(--severity-critical)" onclick="openTruncate('${esc(i.id)}')">Truncate</button>`
     : '';
 
+  // Cards and the add dialog also carry the sync schedule's notes (no other script owns the card's note line).
+  // An enabled pull integration with no schedule runs only by hand: the card says so (the API flags it).
+  const unscheduledNote = i => i.unscheduled
+    ? `<div class="text-sm" role="status" style="margin:-6px 0 12px;color:var(--severity-medium)">&#9888; No sync schedule: it syncs only when someone clicks Sync now. Edit it to add one.</div>`
+    : '';
+
+  // Adding a pull integration starts with a schedule (every 6 hours, at a random minute so they don't all start
+  // together); one called on demand or only sending (AI, email, SMS) has none. A schedule typed by hand is kept.
+  const ON_DEMAND = new Set(['ai', 'anthropic', 'openai', 'custom_ai', 'bedrock', 'email', 'twilio']);
+  const vendorSel = $('int-vendor');
+  if (vendorSel) vendorSel.addEventListener('change', () => {
+    const f = $('int-schedule');
+    if (!f || typeof _editId === 'undefined' || _editId !== null) return;   // adding only, never an edit
+    const auto = f.value === '' || f.value === f.dataset.auto;
+    if (!auto) return;
+    f.dataset.auto = ON_DEMAND.has(vendorSel.value) || !vendorSel.value ? '' : `${Math.floor(Math.random() * 60)} */6 * * *`;
+    f.value = f.dataset.auto;
+  });
+
   // A shipper warning, a failure's reason or a truncate note, under the card's last sync line
-  window.syncNote = i => {
+  window.syncNote = i => unscheduledNote(i) + baseNote(i);
+  const baseNote = i => {
     if (!i.last_sync_note) return '';
     const failed = i.last_sync_status === 'failed', warn = /warning:/i.test(i.last_sync_note);
     const color = failed ? 'var(--severity-critical)' : warn ? 'var(--severity-medium)' : 'var(--text-muted)';

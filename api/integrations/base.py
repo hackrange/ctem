@@ -246,6 +246,16 @@ def is_collector_fed(cfg: IntegrationConfig) -> bool:
     return (cfg.config or {}).get("mode") == "collector"
 
 
+# Called on demand (AI) or only send (email, SMS): nothing to pull, so no schedule is needed
+ON_DEMAND = frozenset({"ai", "anthropic", "openai", "custom_ai", "bedrock", "email", "twilio"})
+
+
+def unscheduled(cfg: IntegrationConfig) -> bool:
+    """An enabled pull integration with no schedule: it syncs only when someone clicks Sync now, so say so."""
+    return (bool(cfg.is_enabled) and not (cfg.sync_schedule or "").strip() and not is_collector_fed(cfg)
+            and cfg.vendor.value not in ON_DEMAND)
+
+
 def _is_due(cfg: IntegrationConfig) -> bool:
     """True if the integration has never run or its cron schedule is overdue."""
     if cfg.last_sync_at is None:
