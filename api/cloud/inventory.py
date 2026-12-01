@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from api.grc.checks import SCANNERS
 from api.models.cloud import CloudAsset
-from api.models.device import Device, DeviceTag, RiskGrade
+from api.models.device import NON_HOST_TYPES, Device, DeviceTag, RiskGrade
 
 SORTS = {"name": CloudAsset.name, "provider": CloudAsset.provider, "region": CloudAsset.region,
          "account": CloudAsset.account, "exposed": CloudAsset.internet_exposed, "risk": Device.risk_score,
@@ -20,6 +20,19 @@ FILTERS = ("exposed", "breachable", "unscanned", "no_edr", "kev", "unmatched")
 def _scanned():
     srcs = func.coalesce(Device.sources, "")
     return or_(*(srcs.like(f"%,{s},%") for s in SCANNERS))
+
+
+def _machine():
+    """A row that can carry a scanner or an EDR: a VM or server, not a load balancer or web app (those can't)."""
+    return or_(CloudAsset.device_id.is_(None), Device.device_type.not_in(NON_HOST_TYPES))
+
+
+def _unscanned():
+    return and_(_machine(), or_(CloudAsset.device_id.is_(None), not_(_scanned())))
+
+
+def _no_edr():
+    return and_(_machine(), or_(CloudAsset.device_id.is_(None), Device.edr_active.is_not(True)))
 
 
 def _breachable():
@@ -43,9 +56,9 @@ def conditions(provider: str | None, account: str | None, region: str | None, sh
     elif show == "breachable":
         out.append(_breachable())
     elif show == "unscanned":
-        out.append(or_(CloudAsset.device_id.is_(None), not_(_scanned())))
+        out.append(_unscanned())
     elif show == "no_edr":
-        out.append(or_(CloudAsset.device_id.is_(None), Device.edr_active.is_not(True)))
+        out.append(_no_edr())
     elif show == "kev":
         out.append(func.coalesce(Device.kev_findings, 0) > 0)
     elif show == "unmatched":
@@ -66,8 +79,7 @@ def base():
 async def summary(db: AsyncSession) -> dict:
     stmt = select(func.count(), func.count().filter(CloudAsset.internet_exposed.is_(True)),
                   func.count().filter(_breachable()),
-                  func.count().filter(or_(CloudAsset.device_id.is_(None), not_(_scanned()))),
-                  func.count().filter(or_(CloudAsset.device_id.is_(None), Device.edr_active.is_not(True))),
+                  func.count().filter(_unscanned()), func.count().filter(_no_edr()),
                   func.count().filter(CloudAsset.device_id.is_(None))
                   ).select_from(CloudAsset).outerjoin(Device, Device.id == CloudAsset.device_id)
     total, exposed, breachable, unscanned, no_edr, unmatched = (await db.execute(stmt)).one()

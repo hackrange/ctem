@@ -13,7 +13,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 log = logging.getLogger("open-ctem.cloud")
@@ -54,6 +54,12 @@ class Instance:
     openings: list[Opening] = field(default_factory=list)
     firewalls: list[dict] = field(default_factory=list)   # {"type", "id", "name"} of each attached cloud firewall
     tags: dict = field(default_factory=dict)              # the cloud's own key/value tags, kept as device tags
+    # What it is: "instance" (a cloud VM), "server" (a machine elsewhere the cloud manages, like an Azure Arc server),
+    # "website" (a web app or API gateway, found by its exact hostname, never a host's) or "resource" (a load balancer)
+    kind: str = "instance"
+    exposure: bool = True     # whether its openings decide the device's internet exposure (no: an on-prem Arc server)
+    public: bool = False      # reachable from the internet by name even without a public IP we know (a web app)
+    os: str | None = None     # the OS the cloud reports, for a machine
 
     def add_firewall(self, kind: str, fid: str | None, name: str | None = None) -> None:
         if fid and not any(f["id"] == fid for f in self.firewalls):
@@ -67,7 +73,7 @@ def ports(inst: Instance) -> list[dict]:
         if o.proto == "icmp":
             continue
         anyone = any(is_any(s) for s in o.sources)
-        reach = ("internet" if inst.public_ips else "any_internal") if anyone else "restricted"
+        reach = ("internet" if inst.public_ips or inst.public else "any_internal") if anyone else "restricted"
         out.append({"proto": o.proto, "from": o.lo, "to": o.hi, "reach": reach,
                     "sources": sorted(set(o.sources))[:20], "via": o.via[:120]})
     out.sort(key=lambda p: (-RANK[p["reach"]], p["from"] if p["from"] is not None else -1))
@@ -100,12 +106,23 @@ def _ip_ok(ip) -> str | None:
         return None
 
 
-async def _match(db: AsyncSession, inst: Instance):
-    """The CTEM device for an instance: a unique private-IP match, else a hostname or name match."""
+_CREATE = {"server": "server", "website": "website", "resource": "cloud_resource"}   # else cloud_instance
+
+
+async def _match(db: AsyncSession, inst: Instance, known_id: str | None = None):
+    """The CTEM device for an instance: a unique private-IP match, else a hostname or name match. A website or a
+    cloud resource is only ever its own row (the one it had, else its exact name), never a host named like it."""
     from api.core.device_match import find_device
     from api.core.encryption import search_hash
-    from api.models.device import Device
+    from api.models.device import Device, DeviceType
     from api.routes import device_query as dq
+    if inst.kind in ("website", "resource"):
+        if known_id and (dev := await db.get(Device, known_id)) is not None:
+            return dev
+        want = DeviceType.website if inst.kind == "website" else DeviceType.cloud_resource
+        name = (inst.hostname or inst.name or "").strip().lower()
+        return (await db.execute(select(Device).where(Device.device_type == want, func.lower(Device.hostname) == name)
+                                 .order_by(Device.created_at))).scalars().first() if name else None
     hashes = [search_hash(ip) for ip in inst.private_ips if ip]
     if hashes:
         rows = (await db.execute(select(Device).where(Device.ip_hash.in_(hashes)))).scalars().all()
@@ -127,7 +144,7 @@ async def _match(db: AsyncSession, inst: Instance):
 
 async def store(db: AsyncSession, integration_id: str, instances: list[Instance], create_devices: bool = True) -> int:
     """Record every instance, match it to a device, set the device's exposure; forget instances that are gone."""
-    from api.core.device_match import add_source, type_from_os
+    from api.core.device_match import add_source, host_os, type_from_os
     from api.core.encryption import search_hash
     from api.models.cloud import CloudAsset
     from api.models.device import Device, DeviceType
@@ -143,9 +160,9 @@ async def store(db: AsyncSession, integration_id: str, instances: list[Instance]
             row = CloudAsset(provider=inst.provider, resource_id=inst.resource_id[:512], integration_id=integration_id,
                              seen_at=started)
             db.add(row)
-        dev = await _match(db, inst)
+        dev = await _match(db, inst, row.device_id)
         if dev is None and create_devices and (inst.hostname or inst.name):
-            dev = Device(hostname=(inst.hostname or inst.name)[:253], device_type=DeviceType.cloud_instance,
+            dev = Device(hostname=(inst.hostname or inst.name)[:253], device_type=DeviceType(_CREATE.get(inst.kind, "cloud_instance")),
                          source=inst.provider)
             if inst.private_ips:
                 dev.ip, dev.ip_hash = inst.private_ips[0], search_hash(inst.private_ips[0])
@@ -153,10 +170,13 @@ async def store(db: AsyncSession, integration_id: str, instances: list[Instance]
             await db.flush()
         if dev is not None:
             add_source(dev, inst.provider)
-            if dev.device_type in (DeviceType.workstation, DeviceType.unknown, None) and \
+            if inst.os and not dev.os and inst.kind in ("instance", "server"):   # the EDR's or scanner's OS wins
+                dev.os = host_os(None, inst.os[:128])
+            if inst.kind in ("instance", "server") and dev.device_type in (DeviceType.workstation, DeviceType.unknown, None) and \
                     type_from_os(dev.os, DeviceType.server) == DeviceType.server:
                 dev.device_type = DeviceType.server   # a cloud VM isn't a laptop (a cloud desktop's Windows 11 still says so)
-            dev.is_internet_exposed = exposed
+            if inst.exposure:
+                dev.is_internet_exposed = exposed
             await _sync_cloud_tags(db, dev, inst, tag_cache)
         row.integration_id, row.account, row.region = integration_id, (inst.account or "")[:128] or None, (inst.region or "")[:64] or None
         row.name = (inst.name or "")[:255] or None

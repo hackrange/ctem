@@ -1,4 +1,5 @@
-"""Azure: VMs, their public IPs, and what the NIC and subnet network security groups let in. Read-only.
+"""Azure: VMs, their public IPs, and what the NIC and subnet network security groups let in; and Azure Arc servers,
+public load balancers, web apps and API Management (api/cloud/azure_estate.py). Read-only.
 
 Credentials: an app registration (tenant ID, client ID, client secret) with the Reader role on the
 subscriptions to cover. Only Azure's own endpoints are called (public or US Government cloud); paging links
@@ -73,6 +74,14 @@ class _Api:
             if not url or urlsplit(url).hostname != host or not url.startswith("https://"):
                 break
         return out
+
+    async def get_one(self, path: str, api: str) -> dict:
+        """One resource by its id path (/subscriptions/...), on the management host only."""
+        if not path.startswith("/subscriptions/") or ".." in path or "?" in path or "#" in path:
+            raise ValueError("not an Azure resource path")
+        r = await self.client.get(f"{self.base}{path}?api-version={api}", headers={"Authorization": f"Bearer {self.token}"})
+        r.raise_for_status()
+        return r.json()
 
 
 def _ports(rule: dict) -> list[tuple[int | None, int | None]]:
@@ -172,7 +181,9 @@ async def reachable(api: _Api, config: dict) -> list[str]:
     return subs
 
 
-async def collect(config: dict) -> list[Instance]:
+async def collect(config: dict, warnings: list[str] | None = None) -> list[Instance]:
+    from api.cloud import azure_estate as estate
+    warnings = warnings if warnings is not None else []
     async with safe_client(timeout=60.0) as client:
         api = _Api(config, client)
         await api.auth()
@@ -215,6 +226,10 @@ async def collect(config: dict) -> list[Instance]:
                             inst.add_firewall("Azure NSG", "none", "no network security group: everything is allowed in")
                         inst.openings += openings(nic_nsg, sn)
                 out.append(inst)
+            out += await estate.arc_servers(api, sub, warnings)
+            out += await estate.load_balancers(api, sub, warnings, nics, nsgs, pips, subnet_nsg)
+            out += await estate.web_apps(api, sub, warnings)
+            out += await estate.api_gateways(api, sub, warnings)
         return out
 
 
@@ -238,5 +253,9 @@ class AzureConnector(BaseConnector):
 
     async def sync(self, db: AsyncSession) -> int:
         check(self.config)
-        return await store(db, self.integration_id or "azure", await collect(self.config),
-                           bool(self.config.get("create_devices", True)))
+        self.warnings = []   # shown on the integration's card (api/integrations/base.py)
+        found = await collect(self.config, self.warnings)
+        if not found:
+            self.warnings.append("the subscriptions it can read have nothing CTEM imports (virtual machines, Arc servers, "
+                                 "public load balancers, web apps or API Management)")
+        return await store(db, self.integration_id or "azure", found, bool(self.config.get("create_devices", True)))

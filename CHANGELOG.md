@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.41.0] - 2026-12-01
+
+### Added
+- Azure imports more than VMs, with the same Reader role: Azure Arc servers (machines outside Azure that Azure manages) join their CTEM device by name or address and fill its OS if it has none, without changing its internet exposure; public load balancers, whose ports count as open from the internet only when the network security groups on their backends allow them; and App Service web apps and API Management gateways as websites by hostname (a custom domain first), internet-facing when public network access is on, restricted when App Service access restrictions allow only listed sources, and not reachable from the internet for API Management in Internal virtual network mode. A website or load balancer is only ever its own row, never a host named like it.
+- A resource type a subscription can't be read for (its provider isn't registered, or the role doesn't cover it) is skipped with a warning on the card instead of failing the sync, and a sync whose subscriptions hold nothing CTEM imports says so.
+
+### Fixed
+- Cloud Inventory counts only machines as missing EDR or unscanned (a load balancer or web app can't run either), and dashboards don't count an Azure Arc server as a cloud asset (it runs on-prem).
+
 ## [1.40.0] - 2026-12-01
 
 ### Added

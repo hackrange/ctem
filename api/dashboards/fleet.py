@@ -70,9 +70,11 @@ def active(days: int = 30):
 
 
 def cloud_ids():
-    """Devices that live in a cloud: matched to a cloud inventory record, or a CSPM resource with no host behind it."""
+    """Devices that live in a cloud: matched to a cloud inventory record, or a CSPM resource with no host behind it.
+    An Azure Arc server is managed from Azure but runs on-prem, so it isn't one."""
     from api.models.cloud import CloudAsset
-    return union(select(CloudAsset.device_id).where(CloudAsset.device_id.is_not(None)),
+    return union(select(CloudAsset.device_id).where(CloudAsset.device_id.is_not(None),
+                                                     ~func.lower(CloudAsset.resource_id).like("%/microsoft.hybridcompute/machines/%")),
                  select(Device.id).where(Device.device_type == DeviceType.cloud_resource))
 
 
