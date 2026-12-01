@@ -483,6 +483,8 @@ class GitHubCodeReviewConnector(BaseConnector):
         for (dev_id, vid), f in have.items():
             if dev_id in covered and (dev_id, vid) not in seen and f.status in (FindingStatus.open, FindingStatus.in_progress):
                 f.status = FindingStatus.remediated
+        from api.integrations.gcr_hosts import off_hosts
+        await off_hosts(db, {dev_id for dev_id, _ in have}, have)
         await fixes.save(db, upgrades)
         await db.commit()
         log.info("GCR: %d repositories, %d sites, %d findings", len(repo_dev), len(site_dev), count)

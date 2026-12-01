@@ -98,8 +98,8 @@ async def _rows(ctx, area: str) -> list[tuple]:
         out.append(("Active hosts no scanner covers", "Asset inventory", await _devices(ctx, compute, active, ~fleet.has_scanner(), since=Device.created_at),
                     "medium", "/devices?missing=scanner&active_days=30&compute=1"))
     elif area == "endpoint":
-        out.append(("Missing EDR agent", "EDR", await _devices(ctx, compute, active, ~fleet.has_edr(), since=Device.created_at), "critical",
-                    "/devices?missing=edr&active_days=30&compute=1"))
+        out.append(("Missing EDR agent", "EDR", await _devices(ctx, active, fleet.missing_edr(), since=Device.created_at), "critical",
+                    "/devices?missing=edr&active_days=30"))   # devices that can run EDR, as the EDR check counts them
         quiet = and_(Device.edr_last_seen.is_not(None), Device.edr_last_seen < fleet.now() - timedelta(days=7))
         out.append(("EDR agent not reporting (7+ days)", "EDR", await _devices(ctx, compute, active, quiet, since=Device.edr_last_seen), "high",
                     "/devices?edr_quiet_days=7&active_days=30&compute=1"))
@@ -175,15 +175,19 @@ async def _compliance(ctx, p):
 
 
 async def _reporting(ctx, p):
-    """Share of active workstations and servers a scanner, an EDR, or both report on."""
+    """Share of active hosts a scanner, an EDR, or both report on (for EDR alone: devices that can run it)."""
     tool = {"scanner": fleet.has_scanner(), "edr": fleet.has_edr(), "either": or_(fleet.has_scanner(), fleet.has_edr()),
             "both": and_(fleet.has_scanner(), fleet.has_edr())}[p["tool"]]
-    base = [Device.device_type.in_(fleet.COMPUTE), fleet.active(30), *fleet.scoped(ctx)]
+    # EDR alone counts the devices that can run it, as the EDR check does; the scanner and mixed choices count
+    # workstations and servers
+    who = fleet.edr_population() if p["tool"] == "edr" else Device.device_type.in_(fleet.COMPUTE)
+    base = [who, fleet.active(30), *fleet.scoped(ctx)]
     total, good = (await ctx.db.execute(select(func.count(), func.count().filter(tool)).select_from(Device).where(*base))).one()
     word = {"scanner": "a vulnerability scanner", "edr": "an EDR", "either": "a scanner or an EDR", "both": "both a scanner and an EDR"}[p["tool"]]
+    hosts = "active devices that can run EDR" if p["tool"] == "edr" else "active hosts"
     return {"value": round(100 * good / total, 1) if total else None, "unit": "%", "max": 100,
             "href": f"/devices?missing={'either' if p['tool'] in ('both', 'either') else p['tool']}&active_days=30",
-            "note": f"{good:,} of {total:,} active hosts report to {word}"}
+            "note": f"{good:,} of {total:,} {hosts} report to {word}"}
 
 
 C = "Posture"

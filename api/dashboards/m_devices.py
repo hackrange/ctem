@@ -38,8 +38,8 @@ def _status(s: str):
     if s == "out_of_scope":
         return Device.scope_exempt_until > now
     if s == "no_edr":
-        from api.core.device_kind import edr_group
-        return Device.edr_active.isnot(True) & (edr_group() == "missing")
+        from api.dashboards.fleet import missing_edr
+        return missing_edr()
     if s == "stale_30d":
         cut = now - timedelta(days=30)
         return ~or_(Device.last_seen >= cut, Device.edr_last_seen >= cut, Device.ad_last_logon >= cut)
@@ -61,9 +61,9 @@ async def _count(ctx, p):
 
 async def _edr(ctx, p):
     """Share of devices seen in the last 30 days that can run EDR (api/core/device_kind.py) with a working sensor."""
-    from api.core.device_kind import edr_group
+    from api.dashboards.fleet import edr_population
     cut = _now() - timedelta(days=30)
-    w = [*_base(ctx, {}), or_(Device.edr_active.is_(True), edr_group() == "missing"),
+    w = [*_base(ctx, {}), edr_population(),
          or_(Device.last_seen >= cut, Device.edr_last_seen >= cut, Device.ad_last_logon >= cut)]
     total, on = (await ctx.db.execute(select(func.count(), func.count().filter(Device.edr_active.is_(True)))
                                       .select_from(Device).where(*w))).one()

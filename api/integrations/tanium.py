@@ -143,7 +143,8 @@ class TaniumConnector(BaseConnector):
         return count
 
     async def _endpoint_page(self, db: AsyncSession, page: list[dict], enc: bool) -> tuple[int, list[str]]:
-        from api.core.device_match import add_source, find_devices, host_os, kind_from_inventory, server_evidence, type_from_os
+        from api.core.device_match import (_dns_name, add_source, find_devices, host_os, kind_from_inventory,
+                                           server_evidence, type_from_os)
         from api.core.encryption import search_hash
         from api.models.device import DeviceType
         count = 0
@@ -152,7 +153,9 @@ class TaniumConnector(BaseConnector):
         def facts(p):
             os_ = p.get("os") or {}
             return (_clean(os_.get("name")), _clean(os_.get("platform"), 32), _clean(p.get("chassisType"), 40), p.get("isVirtual"))
-        names = [(p["name"], p.get("domainName") and f"{p['name']}.{p['domainName']}") for p in page]
+        # A domain only when it's a DNS one: Tanium says "none" for a machine in no domain, and PC.none must not
+        # look like a host in another domain (that made a second row beside pc.acme.example)
+        names = [(p["name"], f"{p['name']}.{dom}" if (dom := _dns_name(p.get("domainName"))) else None) for p in page]
         kinds = {p["name"]: kind_from_inventory(*facts(p)) for p in page}
         hit = await find_devices(db, names)
         new = [(n[:253], f, {"source": SOURCE, "device_type": kinds[n]}) for n, f in names if n not in hit]

@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.39.3] - 2026-12-01
+
+### Fixed
+- A host's lookup never lands on a website, code repository or cloud resource that shares its short name (the website `app.acme.example` is not the server `app.ad.acme.example`): it gets a host row, or a new one, and a website is found only by its exact name when no host fits.
+- GitHub Code Review findings that an earlier merge moved onto a host with a website's name are closed on the host (the website keeps its own copies) and the host no longer lists the tool as a source, on the next sync.
+- An endpoint tool that reports domain `none` (or `WORKGROUP`, or a NetBIOS name) for a machine in no domain no longer makes a second device beside the host's full-name row: a one-word domain is read as no domain. The duplicates already made are folded once after upgrading, the same way as before: the worker pauses syncing (at most 2 hours, shown in the Integrations banner), waits up to 20 minutes for running syncs, merges, rescores the merged devices, resumes and records it in the Audit Log.
+- Fleet EDR widgets count what the EDR coverage check counts, devices that can run EDR: "without EDR" counts (and their device lists), the endpoint scorecard's Missing EDR row, Hosts reporting to an EDR, and the coverage trend, which switches to the new measure from its first recorded day and says so. The "Workstations and servers without EDR" preset is now "Devices without EDR that can run it".
+
 ## [1.39.2] - 2026-12-01
 
 ### Fixed

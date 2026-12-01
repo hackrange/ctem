@@ -51,6 +51,19 @@ def has_edr():
     return Device.edr_active.is_(True)
 
 
+def edr_population():
+    """The devices EDR coverage counts, as its GRC check does: those with EDR and those that can run it
+    (api/core/device_kind.py). Printers, network gear and unidentified devices are left out, not counted as gaps."""
+    from api.core.device_kind import edr_group
+    return or_(has_edr(), edr_group() == "missing")
+
+
+def missing_edr():
+    """Can run EDR and has none: the check's Missing EDR list."""
+    from api.core.device_kind import edr_group
+    return Device.edr_active.isnot(True) & (edr_group() == "missing")
+
+
 def active(days: int = 30):
     cut = now() - timedelta(days=days)
     return or_(Device.last_seen >= cut, Device.edr_last_seen >= cut, Device.ad_last_logon >= cut)

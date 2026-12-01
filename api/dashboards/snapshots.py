@@ -4,7 +4,7 @@ lines fill in from the day CTEM starts recording. Open findings, new and fixed a
 instead and need no snapshot.
 
 Keys (all integers): risk_avg_x10, assets_total, assets_cloud, assets_active, worst_<severity>, accepted_findings,
-accepted_risk_pct_x10, cov_eligible, cov_edr, cov_scanner."""
+accepted_risk_pct_x10, cov_eligible, cov_edr, cov_scanner, edr_pop, edr_on."""
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
@@ -47,6 +47,9 @@ async def fleet_values(db, heavy: bool) -> dict[str, int]:
         func.count(), func.count().filter(fleet.has_edr()), func.count().filter(fleet.has_scanner()))
         .select_from(Device).where(Device.device_type.in_(fleet.COMPUTE), fleet.active()))).one()
     out.update(cov_eligible=elig, cov_edr=edr, cov_scanner=scan)
+    pop, on = (await db.execute(select(func.count(), func.count().filter(fleet.has_edr()))
+                                .select_from(Device).where(fleet.edr_population(), fleet.active()))).one()
+    out.update(edr_pop=pop, edr_on=on)   # EDR coverage as the check counts it: devices that can run EDR
     out["accepted_findings"] = (await db.execute(select(func.count()).select_from(Finding).where(accepted()))).scalar_one()
     if heavy:
         c = Vulnerability.cvss_base

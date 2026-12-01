@@ -22,8 +22,8 @@ TYPE_LABEL = {"any": "All types", "compute": "Workstations and servers", "networ
               "cloud_resource": "Cloud resources (CSPM)", "printer": "Printers", "phone": "Phones", "camera": "Cameras",
               "storage": "Storage (NAS)", "mainframe": "Mainframes"}
 MISSING = ("none", "edr", "scanner", "either")
-MISSING_LABEL = {"none": "Everything", "edr": "Without EDR", "scanner": "Without a vulnerability scanner",
-                 "either": "Without EDR or a scanner"}
+MISSING_LABEL = {"none": "Everything", "edr": "Without EDR (that can run it)", "scanner": "Without a vulnerability scanner",
+                 "either": "Without EDR (that can run it) or a scanner"}
 SEEN = Param("seen", "Which", ("active_30d", "any"), labels={"active_30d": "Seen in the last 30 days", "any": "All, even stale"})
 DTYPE = Param("device_type", "Device type", TYPES, labels=TYPE_LABEL)
 OSF = Param("os_family", "OS family", ("any", *fleet.OS_FAMILIES), labels={"any": "Any OS", **fleet.OS_LABEL})
@@ -55,12 +55,12 @@ def where(ctx, p) -> list:
     if p.get("os_family", "any") in fleet.OS_FAMILIES:
         w.append(fleet.os_family() == p["os_family"])
     m = p.get("missing", "none")
-    if m == "edr":
-        w.append(~fleet.has_edr())
+    if m == "edr":   # only devices that can run EDR, as the EDR coverage check counts them
+        w.append(fleet.missing_edr())
     elif m == "scanner":
         w.append(~fleet.has_scanner())
     elif m == "either":
-        w.append(or_(~fleet.has_edr(), ~fleet.has_scanner()))
+        w.append(or_(fleet.missing_edr(), ~fleet.has_scanner()))
     if p.get("seen") == "active_30d":
         w.append(fleet.active(30))
     return w
@@ -210,12 +210,21 @@ async def _over_time(ctx, p):
 async def _coverage_trend(ctx, p):
     if (e := fleet.fleet_only(ctx)):
         return e
-    x, s = await fleet.snaps(ctx.db, ["cov_eligible", "cov_edr", "cov_scanner"], fleet.RANGE_DAYS[p["range"]])
-    pct = lambda k: [round(100 * v / e, 1) if v is not None and e else None for v, e in zip(s[k], s["cov_eligible"])]  # noqa: E731
-    labels, (edr, scan, elig) = fleet.resample(x, [pct("cov_edr"), pct("cov_scanner"), s["cov_eligible"]], p["bucket"], ["avg", "avg", "last"])
+    x, s = await fleet.snaps(ctx.db, ["cov_eligible", "cov_edr", "cov_scanner", "edr_pop", "edr_on"], fleet.RANGE_DAYS[p["range"]])
+    pct = lambda a, b: [round(100 * v / e, 1) if v is not None and e else None for v, e in zip(s[a], s[b])]  # noqa: E731
+    # EDR over the devices that can run it (as the EDR check and gauge count it) from the day that was recorded;
+    # days before it keep their old measure (workstations and servers), and the note says when it changed
+    new, old = pct("edr_on", "edr_pop"), pct("cov_edr", "cov_eligible")
+    edr_pct = [n if n is not None else o for n, o in zip(new, old)]
+    labels, (edr, scan) = fleet.resample(x, [edr_pct, pct("cov_scanner", "cov_eligible")], p["bucket"], ["avg", "avg"])
+    since = next((d for d, n in zip(x, new) if n is not None), None)
+    mixed = since and any(o is not None for d, o in zip(x, old) if d < since)
+    note = ("EDR: active devices that can run it. Scanner: active workstations and servers."
+            + (f" EDR before {since} counted workstations and servers." if mixed else "")
+            + (" Builds from a daily snapshot." if sum(v is not None for v in edr) < 3 else ""))
     return {"x": labels, "y_unit": "%", "series": [{"name": "With EDR", "data": edr, "color": "--accent"},
                                                      {"name": "With a scanner", "data": scan, "color": "--severity-info"}],
-            "note": "Active workstations and servers. Builds from a daily snapshot." if sum(v is not None for v in edr) < 3 else None}
+            "note": note}
 
 
 async def _scatter(ctx, p):

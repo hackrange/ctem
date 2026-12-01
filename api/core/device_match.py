@@ -67,15 +67,30 @@ def same_domain(a: str | None, b: str | None) -> bool:
     return a == b or a.endswith("." + b) or b.endswith("." + a)
 
 
+def _named(name: str | None) -> str | None:
+    """A name's domain when it's a DNS one: a single label (WORKGROUP, a NetBIOS domain, or "none", which an
+    endpoint tool reports for a machine in no domain) says nothing about where the host lives."""
+    dom = _domain(name)
+    return dom if dom and "." in dom else None
+
+
 def _pick(candidates: list, name: str, fqdn: str | None = None):
-    """Exact name wins; then a row whose domain fits ours, AD-joined first, oldest first."""
+    """A host row: exact name first, then one whose domain fits ours, AD-joined first, oldest first. A website,
+    repository or cloud resource shares a host's short name but is never a host (app.acme.example the site is not
+    app.ad.acme.example the server), so one is returned only by its exact name, and only when no host row fits."""
+    from api.models.device import DeviceType, NON_HOST_TYPES
     wanted = {n.strip().lower() for n in (name, fqdn) if n}
-    for dev in candidates:
-        if (dev.hostname or "").lower() in wanted or (dev.fqdn or "").lower() in wanted:
-            return dev
-    ours = _domain(fqdn) or _domain(name)
-    fits = [d for d in candidates if fits_domain(ours, d)]
-    return min(fits, key=lambda d: (not d.ad_joined, d.created_at is None, d.created_at), default=None)
+
+    def exact(rows):
+        return next((d for d in rows if (d.hostname or "").lower() in wanted or (d.fqdn or "").lower() in wanted), None)
+    hosts = [d for d in candidates if d.device_type not in NON_HOST_TYPES]
+    if (dev := exact(hosts)) is not None:
+        return dev
+    ours = _named(fqdn) or _named(name)
+    fits = [d for d in hosts if fits_domain(ours, d)]
+    if fits:
+        return min(fits, key=lambda d: (not d.ad_joined, d.created_at is None, d.created_at))
+    return exact([d for d in candidates if d.device_type == DeviceType.website])
 
 
 async def find_device(db: AsyncSession, hostname: str | None, fqdn: str | None = None):
