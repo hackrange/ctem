@@ -57,16 +57,30 @@ def where(t) -> dict:
     return {k: v for k, v in out.items() if v not in (None, "", [])}
 
 
+_PHONE = ("iphone", "ipad", "ios", "android")
+
+
+def _phone(s: dict) -> bool:
+    return any(p in str(s.get("os") or "").lower() for p in _PHONE)
+
+
 def assess(bad: list[dict], win: dict) -> str:
-    """Mistyped or guessed: compare where the failed tries came from with where the sign-in succeeded."""
+    """Mistyped or guessed: compare where the failed tries came from with where the sign-in succeeded. A phone on
+    mobile data shows another IP and a nearby city, so it isn't read as somewhere else; another country is."""
     if all(f.get("ip") and f.get("ip") == win.get("ip") for f in bad):
         return ("Likely the person mistyping their password: every failed try came from the IP the sign-in then "
                 "succeeded from")
+    if win.get("country") and any(f.get("country") and f.get("country") != win.get("country") for f in bad):
+        return ("Treat as an attack: failed tries came from another country than the successful sign-in; reset the "
+                "password and revoke the person's sessions")
     if _place(win) and all(_place(f) == _place(win) for f in bad):
         return ("Probably the person: every failed try came from the same city as the successful sign-in, but from "
                 "another IP or device; confirm the device is theirs")
-    return ("Treat as an attack: failed tries came from somewhere other than where the sign-in succeeded; reset the "
-            "password and revoke the person's sessions")
+    if all(_phone(f) for f in bad):
+        return ("Probably the person's phone: every failed try came from a phone in the same country (a mail or Okta "
+                "app with an old saved password, or a mistype); confirm the phone is theirs")
+    return ("Check with the person: failed tries came from another part of the country than the successful sign-in, "
+            "not from a phone")
 
 
 async def people(db, threats) -> dict:

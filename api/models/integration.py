@@ -46,6 +46,7 @@ class Vendor(str, enum.Enum):
     openai = "openai"
     custom_ai = "custom_ai"
     bedrock = "bedrock"
+    gcr_ai = "gcr_ai"   # GitHub Code Review's AI, through its token API (api/integrations/ai_gcr.py)
     zscaler = "zscaler"
     fairtprm = "fairtprm"
     netprobe = "netprobe"   # the shipper's network discovery (ping and common ports)

@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.43.0] - 2026-12-01
+
+### Added
+- GitHub Code Review AI: with a GitHub Code Review integration enabled, the AI section offers GitHub Code Review's own model, so CTEM's AI features (hunts, alert reads, threat rule drafting, dashboards) need no AI key of their own. It asks through GitHub Code Review's `POST /api/v1/ai/complete` with the GitHub Code Review integration's address and token (never copied into the AI integration); GitHub Code Review answers only to an administrator's token with the ai scope, and only once its AI page shares the model with API tokens. CTEM's monthly AI budget, rate limit and usage metering apply as for every provider, and Test says plainly what to change when GitHub Code Review refuses.
+
+### Fixed
+- A brute-force sign-in whose failed tries came from the person's own phone (a mail or Okta app with an old saved password, on mobile data that shows another IP and a nearby city) is no longer called an attack: it says "probably the person's phone". Only failures from another country than the successful sign-in are treated as an attack; failures from elsewhere in the same country, not from a phone, say to check with the person.
+
 ## [1.42.0] - 2026-12-01
 
 ### Added

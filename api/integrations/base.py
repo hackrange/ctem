@@ -247,7 +247,7 @@ def is_collector_fed(cfg: IntegrationConfig) -> bool:
 
 
 # Called on demand (AI) or only send (email, SMS): nothing to pull, so no schedule is needed
-ON_DEMAND = frozenset({"ai", "anthropic", "openai", "custom_ai", "bedrock", "email", "twilio"})
+ON_DEMAND = frozenset({"ai", "anthropic", "openai", "custom_ai", "bedrock", "gcr_ai", "email", "twilio"})
 
 
 def unscheduled(cfg: IntegrationConfig) -> bool:

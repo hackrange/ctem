@@ -13,7 +13,7 @@ from api.core.untrusted import NOTE, fence
 
 log = logging.getLogger("open-ctem.hunt")
 
-_AI_VENDORS = ("anthropic", "openai", "custom_ai", "ai", "bedrock")
+_AI_VENDORS = ("anthropic", "openai", "custom_ai", "ai", "bedrock", "gcr_ai")
 SEVERITIES = ("critical", "high", "medium", "low")
 
 _SYSTEM = (
@@ -35,6 +35,11 @@ async def get_ai(db: AsyncSession):
         .order_by(IntegrationConfig.created_at))).scalars().all()
     for cfg in rows:
         conf = cfg.config or {}
+        if cfg.vendor == Vendor.gcr_ai:   # GitHub Code Review's AI, with its integration's address and token
+            from api.integrations.ai_gcr import connector
+            if (conn := await connector(db, conf)) is not None:
+                return conn
+            continue
         if ready(conf) if cfg.vendor == Vendor.bedrock else conf.get("api_key"):
             return get_connector(cfg.vendor.value, conf)
     s = get_settings()

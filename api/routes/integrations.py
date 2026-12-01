@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from urllib.parse import urlparse
 
 from croniter import croniter
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -24,79 +23,7 @@ from api.models.user import User
 from api.auth.role_grants import can
 
 
-def _validate_base_url(url: str) -> None:
-    """Reject non-http(s) or SSRF-unsafe destinations. Respects SSRF_BYPASS_HOSTS."""
-    if not url:
-        return
-    parsed = urlparse(url)
-    if parsed.scheme not in ("https", "http"):
-        raise HTTPException(400, "base_url must use http or https")
-    from api.core.ssrf import SSRFBlocked, SSRFUnresolvable, _resolve_and_validate
-    try:
-        _resolve_and_validate(parsed.hostname or "")
-    except SSRFUnresolvable:
-        pass  # not in DNS yet; safe_client re-checks on every request
-    except SSRFBlocked as exc:
-        log.warning("rejected base_url: %s", exc)
-        raise HTTPException(400, "base_url is not an allowed destination") from exc
-
-
-def _check_vendor_config(vendor: Vendor, config: dict) -> None:
-    """Per-vendor checks before a config is stored. Bedrock and the clouds have no URL at all: the region
-    (or cloud name) picks AWS's, Azure's or Oracle's own endpoint."""
-    if vendor in (Vendor.aws, Vendor.azure, Vendor.oci):
-        from api.cloud import aws, azure, oci
-        if config.get("base_url"):
-            raise HTTPException(400, "Cloud integrations don't take a base URL")
-        checker = {Vendor.aws: aws.check, Vendor.azure: azure.check, Vendor.oci: oci.check}[vendor]
-        if any(v == "__REDACTED__" for v in config.values()):
-            return   # an edit that keeps a saved secret; checked again when it syncs
-        try:
-            checker(config)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc).capitalize()) from exc
-        return
-    if vendor == Vendor.okta:
-        from api.integrations.okta import org_host
-        try:
-            org_host(config)
-            if not str(config.get("base_url") or "").lower().startswith("https://"):
-                raise ValueError("the Okta domain must start with https://")
-            if config.get("factor_budget") not in (None, "") and not 0 <= int(config["factor_budget"]) <= 20000:
-                raise ValueError("MFA lookups per sync must be from 0 to 20000")
-            if config.get("app_budget") not in (None, "") and not 0 <= int(config["app_budget"]) <= 20000:
-                raise ValueError("App list lookups per sync must be from 0 to 20000")
-            if config.get("device_interval_days") not in (None, "") and not 0 <= int(config["device_interval_days"]) <= 90:
-                raise ValueError("The device pull interval must be from 0 to 90 days")
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)[:200]) from exc
-        return
-    if vendor in (Vendor.persona, Vendor.twilio):
-        from api.integrations.idv_config import check
-        try:
-            check(vendor.value, config)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)[:200]) from exc
-        return
-    if vendor == Vendor.github_code_review:
-        from api.integrations.gcr_client import GcrError, base_url
-        from api.integrations.github_code_review import tag_map
-        try:
-            if config.get("base_url"):
-                base_url(config)
-            tag_map(config.get("tag_map"))
-        except (GcrError, ValueError) as exc:
-            raise HTTPException(400, f"Tag map or URL: {exc}") from exc
-        return
-    if vendor != Vendor.bedrock:
-        return
-    from api.integrations.ai_bedrock import BedrockConfigError, validate_config
-    if config.get("base_url"):
-        raise HTTPException(400, "Bedrock doesn't take a base URL; pick the AWS region instead")
-    try:
-        validate_config(config)
-    except BedrockConfigError as exc:
-        raise HTTPException(400, str(exc)) from exc
+from api.routes.integration_checks import _check_vendor_config, _validate_base_url  # noqa: E402,F401
 
 router = APIRouter(prefix="/api/v1/integrations", tags=["integrations"])
 
@@ -224,6 +151,11 @@ async def create_integration(
     if body.config.get("base_url"):
         _validate_base_url(body.config["base_url"])
     _check_vendor_config(body.vendor, body.config)
+    if body.vendor == Vendor.gcr_ai:
+        from api.integrations.ai_gcr import gcr_config
+        if await gcr_config(db) is None:
+            raise HTTPException(400, "Enable a GitHub Code Review integration with an API token first: "
+                                     "GitHub Code Review AI asks through it")
     if body.vendor == Vendor.splunk and not body.config.get("ssl_mode"):
         from api.integrations.splunk import new_ssl_mode
         body.config["ssl_mode"] = new_ssl_mode(body.config)   # new ones verify
@@ -386,6 +318,9 @@ async def test_connection(
         from api.integrations.base import is_collector_fed
         if is_collector_fed(cfg):
             ok = await _collector_recent(cfg, db)
+        elif cfg.vendor == Vendor.gcr_ai:   # with the GitHub Code Review integration's address and token
+            from api.integrations.ai_gcr import tested
+            connector, ok = await tested(db, cfg.config or {})
         else:
             connector = get_connector(cfg.vendor.value, cfg.config or {})
             ok = await connector.test_connection()

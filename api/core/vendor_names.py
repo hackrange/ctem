@@ -11,7 +11,7 @@ NAMES = {
     "defender": "Microsoft Defender", "cortex_xdr": "Cortex XDR", "paloalto_ngfw": "Palo Alto NGFW", "fortinet": "Fortinet",
     "tanium": "Tanium", "servicenow": "ServiceNow", "snyk": "Snyk", "github_advanced": "GitHub Advanced Security",
     "forgerepo": "Forgejo / Gitea", "github_code_review": "GitHub Code Review", "anthropic": "Anthropic Claude",
-    "openai": "OpenAI", "custom_ai": "Custom AI (OpenAI-compatible)", "bedrock": "Amazon Bedrock", "zscaler": "Zscaler",
+    "openai": "OpenAI", "custom_ai": "Custom AI (OpenAI-compatible)", "bedrock": "Amazon Bedrock", "gcr_ai": "GitHub Code Review AI", "zscaler": "Zscaler",
     "fairtprm": "FairTPRM", "netprobe": "Network discovery", "email": "Email", "aws": "AWS", "azure": "Azure",
     "oci": "Oracle Cloud OCI", "okta": "Okta", "persona": "Persona", "twilio": "Twilio", "manual": "Manual entry",
 }

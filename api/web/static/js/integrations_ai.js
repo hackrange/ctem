@@ -1,12 +1,24 @@
 // Integrations page: the AI / LLM providers. Loaded before the page script, which spreads AI_VENDOR_FIELDS
 // into VENDOR_FIELDS. Fields inside a [hidden] wrapper are skipped when the form is saved.
-const AI_VENDOR_META = [
+const _AI_VENDOR_ALL = [
   { slug: 'anthropic', label: 'Claude (Anthropic)' },
   { slug: 'bedrock',   label: 'Claude on Amazon Bedrock' },
   { slug: 'openai',    label: 'OpenAI' },
   { slug: 'custom_ai', label: 'Custom AI / LLM' },
+  // Offered only while a GitHub Code Review integration is enabled (the server refuses it otherwise too)
+  { slug: 'gcr_ai',    label: 'GitHub Code Review AI', needs: 'github_code_review' },
 ];
-const AI_VENDORS = new Set(['anthropic', 'bedrock', 'openai', 'custom_ai', 'ai']);
+// The list the page reads when the Add dialog opens: an entry that needs another integration shows only while one
+// of that kind is enabled (_integrations is the page's own list, loaded by then)
+const AI_VENDOR_META = new Proxy(_AI_VENDOR_ALL, {
+  get(all, key) {
+    const live = all.filter(v => !v.needs || (typeof _integrations !== 'undefined'
+      && _integrations.some(i => i.vendor === v.needs && i.is_enabled)));
+    const val = live[key];
+    return typeof val === 'function' ? val.bind(live) : val;
+  },
+});
+const AI_VENDORS = new Set(['anthropic', 'bedrock', 'openai', 'custom_ai', 'ai', 'gcr_ai']);
 
 const BEDROCK_REGIONS = ['us-east-1', 'us-east-2', 'us-west-2', 'us-gov-west-1', 'ca-central-1', 'eu-west-1',
   'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-north-1', 'ap-northeast-1', 'ap-southeast-2', 'ap-south-1'];
@@ -34,6 +46,12 @@ const AI_VENDOR_FIELDS = {
     {key:'api_key',    label:'API Key',         type:'password', placeholder:'sk-...', required:true},
     {key:'model',      label:'Default Model',   type:'model_select', vendor:'openai', required:false,
       options:['gpt-4o','gpt-4o-mini','o1','o1-mini','o3-mini','gpt-4-turbo','gpt-3.5-turbo']},
+  ],
+  // GitHub Code Review AI: the model GitHub Code Review already has, through its API token (an administrator's, with
+  // the ai scope) and its AI page's Share with API tokens. No key here.
+  gcr_ai: [
+    {key:'rate_limit_rpm', label:'Questions per minute CTEM may send (GitHub Code Review also has its own limit)',
+      type:'number', placeholder:'20', required:false},
   ],
   custom_ai: [
     {key:'base_url',   label:'API Base URL',    type:'text',     placeholder:'https://your-llm-provider.example.com', required:true},
