@@ -79,6 +79,11 @@ PRESETS: dict[str, dict] = {
     "tag_owner": _p(COVER, "Assets tagged by owner", "coverage.tagged", "donut", {"by": "owner"}, w=6, h=4),
     "tag_location": _p(COVER, "Assets tagged by location", "coverage.tagged", "donut", {"by": "location"}, w=6, h=4),
     "tag_app": _p(COVER, "Assets tagged with an application", "coverage.tagged", "donut", {"by": "application"}, w=6, h=4),
+    "agents_ad": _p(COVER, "Security tool coverage, directory-joined", "coverage.agents", "table", {"joined": "ad"}, w=12, h=5),
+    "agents_not_ad": _p(COVER, "Security tool coverage, not directory-joined", "coverage.agents", "table", {"joined": "not_ad"}, w=12, h=5),
+    **{f"{m}_{j}": _p(COVER, f"{t}, {'directory-joined' if j == 'ad' else 'not directory-joined'}", "coverage.agent_count", "kpi",
+                      {"measure": m, "joined": j}, style={"color": "orange", "warn_at": 1, "bad_at": 25})
+       for m, t in (("offline", "Offline devices"), ("no_data", "No tool reporting")) for j in ("ad", "not_ad")},
     # Vulnerability trends
     "open_trend": _p(VULN, "Open findings over time", "vuln.trend", "area", {"range": "90d"}, w=12, h=4, style={"opacity": 60}),
     "flow": _p(VULN, "New vs fixed per day", "vuln.flow", "bar", {"range": "30d"}, w=6, h=4),
@@ -115,6 +120,10 @@ TEMPLATES = (
      "description": "What your scanners and EDR can see, by OS and type, and how well assets are tagged.",
      "rows": [["win_ws", "win_srv", "linux_srv", "new_assets"], ["win_ws_noscan", "win_srv_noscan", "linux_srv_noscan", "compute_noedr"],
               ["coverage_trend", "edr_coverage", "obsolete_gauge"], ["tag_crit", "tag_owner"], ["tag_location", "tag_app"]]},
+    {"key": "agent_coverage", "name": "Endpoint agent coverage", "theme": "slate",
+     "description": "Each security tool's reach: devices it reports on, has installed but silent, or is missing from, "
+                    "offline devices and devices no tool reports on, split by directory join. Edit a table to pick tools.",
+     "rows": [["offline_ad", "no_data_ad", "offline_not_ad", "no_data_not_ad"], ["agents_ad"], ["agents_not_ad"]]},
     {"key": "inventory", "name": "Asset inventory", "theme": "violet",
      "description": "Active assets, servers and workstations, OS families and asset classes, and where the risk sits.",
      "rows": [["assets_kpi", "servers_kpi", "compute_kpi", "workstations_kpi"], ["os_families", "asset_class"],

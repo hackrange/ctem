@@ -155,7 +155,7 @@ class Device(Base, UUIDPrimaryKey, TimestampMixin):
 @event.listens_for(Device, "before_update")
 def _set_host_key(_mapper, _conn, dev: Device) -> None:
     dev.host_key = None if dev.source in NOT_HOSTS else host_key(dev.hostname)
-    add_source(dev, dev.source)
+    add_source(dev, dev.source, seen=False)   # any save runs this: only a feed's own add_source says it reported
     if dev.mac_address:   # one spelling, so the same NIC from two feeds matches (api/core/device_mac.py fixes old rows)
         dev.mac_address = normalize_mac(dev.mac_address)
 
@@ -198,3 +198,8 @@ class DeviceScoreMark(Base):
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     device_id: Mapped[str] = mapped_column(String(36), nullable=False)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+from api.models import agent_seen as _agent_seen  # noqa: E402,F401 -- its tables travel with Device's
+from api.core import source_seen as _source_seen  # noqa: E402
+_source_seen.install()

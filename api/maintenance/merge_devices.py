@@ -91,8 +91,8 @@ def _absorb(keep, dup) -> None:
         keep.edr_vendor, keep.edr_active, keep.edr_last_seen = dup.edr_vendor, dup.edr_active, dup.edr_last_seen
         keep.edr_contained, keep.edr_hidden, keep.edr_device_id = dup.edr_contained, dup.edr_hidden, dup.edr_device_id
     for name in source_list(dup):
-        add_source(keep, name)
-    add_source(keep, dup.source)
+        add_source(keep, name, seen=False)   # merging isn't a report: the stamps stay as the feeds left them
+    add_source(keep, dup.source, seen=False)
     if dup.device_type == DeviceType.server:
         keep.device_type = DeviceType.server
     keep.ad_joined = keep.ad_joined or dup.ad_joined

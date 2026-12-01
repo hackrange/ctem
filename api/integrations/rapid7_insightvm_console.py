@@ -87,7 +87,8 @@ class ConsoleMixin:
             dev = await find_device(db, hostname)
             if dev is None:
                 dev = await claim_device(db, hostname[:253], device_type=DeviceType.unknown, source="rapid7_insightvm")
-            add_source(dev, "rapid7_insightvm")
+            # the console sends no scan time: with the Cloud feed on, its assessment time stands instead of "now"
+            add_source(dev, "rapid7_insightvm", seen=own_tags)
             remember_fqdn(dev, a.get("hostName"))
             reported = (a.get("os") or "") if isinstance(a.get("os"), str) else (a.get("os") or {}).get("name")
             dev.os = host_os(dev.os, reported)   # WSL is a subsystem, not the host

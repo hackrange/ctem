@@ -142,8 +142,10 @@ async def _match(db: AsyncSession, inst: Instance, known_id: str | None = None):
     return None
 
 
-async def store(db: AsyncSession, integration_id: str, instances: list[Instance], create_devices: bool = True) -> int:
-    """Record every instance, match it to a device, set the device's exposure; forget instances that are gone."""
+async def store(db: AsyncSession, integration_id: str, instances: list[Instance], create_devices: bool = True,
+                keep_regions: set[str] | frozenset = frozenset()) -> int:
+    """Record every instance, match it to a device, set the device's exposure; forget instances that are gone.
+    keep_regions: regions this run couldn't read, whose instances weren't seen but aren't gone either."""
     from api.core.device_match import add_source, host_os, type_from_os
     from api.core.encryption import search_hash
     from api.models.cloud import CloudAsset
@@ -186,8 +188,9 @@ async def store(db: AsyncSession, integration_id: str, instances: list[Instance]
         count += 1
         if count % 200 == 0:
             await db.commit()
+    keep = [CloudAsset.region.is_(None) | CloudAsset.region.not_in(sorted(keep_regions))] if keep_regions else []
     gone = (await db.execute(select(CloudAsset).where(CloudAsset.integration_id == integration_id,
-                                                      CloudAsset.seen_at < started))).scalars().all()
+                                                      CloudAsset.seen_at < started, *keep))).scalars().all()
     for g in gone:   # terminated instances: their device is no longer exposed through this cloud
         if g.device_id:
             dev = await db.get(Device, g.device_id)

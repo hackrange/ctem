@@ -34,6 +34,8 @@ class GuardicoreConnector(BaseConnector):
         return count
 
     async def _get_token(self) -> str:
+        if not self.config.get("username") or not self.config.get("password"):
+            raise ValueError("Guardicore signs in with a username and password: edit the integration and add them")
         async with safe_client() as client:
             resp = await client.post(
                 f"{self._base}/api/v3.0/authenticate",
@@ -124,4 +126,14 @@ class GuardicoreConnector(BaseConnector):
 
     @property
     def _base(self) -> str:
-        return f"https://{self.config['host']}"
+        """The management URL (base_url, checked like every other when saved); "host" is how it was set before."""
+        from urllib.parse import urlsplit
+        url = str(self.config.get("base_url") or "").strip().rstrip("/")
+        if url:
+            u = urlsplit(url)
+            if u.scheme != "https" or not u.hostname or u.username or u.password:
+                raise ValueError("Guardicore's management URL must be https://<host>")
+            return f"https://{u.netloc}"
+        if self.config.get("host"):
+            return f"https://{self.config['host']}"
+        raise ValueError("Guardicore has no management URL: edit the integration and add it")

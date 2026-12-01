@@ -1,5 +1,5 @@
 """Daily, after the stale-host run: device counts, then remediated findings past the window rolled up and removed,
-then old risk score history thinned (api/core/finding_history.py)."""
+then old risk score history thinned (api/core/finding_history.py), and per-tool stamps of gone devices swept."""
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +31,9 @@ async def _run():
         removed = await fh.purge_remediated(db, (await retention.load(db))["remediated_days"])
         thinned = await fh.thin_score_history(db)
         await db.commit()
+        from api.core.source_seen import sweep
+        swept = await sweep(db)   # per-tool stamps of devices pruned or merged away
         log.info("finding history: %d device counts changed, %d remediated findings rolled up and removed, "
-                 "%d old score entries thinned", changed, removed, thinned)
+                 "%d old score entries thinned, %d stamps of gone devices removed", changed, removed, thinned, swept)
         if removed:
             await forget_cached()

@@ -29,7 +29,7 @@ async def run(db: AsyncSession) -> dict:
     for i, d in enumerate(rows, 1):
         before, kind = d.sources, d.device_type
         for name in [d.source, d.edr_vendor, "ldap" if d.ad_joined else None, *seen.get(d.id, ())]:
-            add_source(d, name)
+            add_source(d, name, seen=False)
         d.device_type = type_from_os(d.os, d.device_type)
         remember_fqdn(d, d.hostname)  # Rapid7 names like desktop001.ad.acme.example are the FQDN
         if d.last_login_user or d.recent_logins:

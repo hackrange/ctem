@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.45.0] - 2026-12-01
+
+### Added
+- Security tool coverage widgets and an Endpoint agent coverage starter dashboard. For each security tool the table counts the online devices that should have it, then how many it reports on, how many have it installed but silent, and how many don't have it. It also counts offline devices and online devices that no tool reports on, filtered by directory join (joined, not joined or all) and a 7, 14 or 30 day window. A matching single-number widget shows any one of those counts.
+- CTEM records when each tool last reported each device. Tanium and Rapid7 InsightVM report their own last-contact time; other feeds report the time of their sync. The Rapid7 console feed doesn't record a time while the Rapid7 cloud feed is on, so the console can't overwrite the cloud feed's last-assessment time. Merging devices or backfilling sources doesn't count as a report. Records of deleted devices are removed nightly.
+- The Splunk sync records which hosts sent events in the last 30 days, using one read-only `metadata` search with the usual run-time cap. Several Splunk integrations add to one list, and a host silent for 30 days leaves it. If the search fails or comes back empty, the previous list is kept, and a failure saving the list doesn't fail the sync.
+
+### Fixed
+- OCI: a busy or failing Oracle answer (429, 5xx or a dropped connection) is retried up to four times with backoff, honoring Retry-After up to 30 seconds. A region that still fails is skipped for that run, and the other regions sync. A refusal (401, 403 or 404, for example after a policy change) still fails the run, so stale instances aren't kept. The skipped region's instances are kept rather than treated as terminated, and the card names the region. Before, one Oracle error stopped every region.
+- Guardicore can be set up from the Add Integration form, which now asks for its management URL, username and password instead of the generic URL and API key that the connector never read. Missing sign-in details or a non-HTTPS URL is refused when saved, with the reason.
+
 ## [1.44.2] - 2026-12-01
 
 Security hardening from an internal code review. Shipper 1.8.4.

@@ -32,6 +32,13 @@ def _validate_base_url(url: str) -> None:
 def _check_vendor_config(vendor: Vendor, config: dict) -> None:
     """Per-vendor checks before a config is stored. Bedrock and the clouds have no URL at all: the region
     (or cloud name) picks AWS's, Azure's or Oracle's own endpoint."""
+    if vendor == Vendor.guardicore:
+        url = str(config.get("base_url") or "")
+        if (url and not url.startswith("https://")) or (not url and not config.get("host")):
+            raise HTTPException(400, "Guardicore needs its management URL, starting with https://")
+        if not config.get("username") or not config.get("password"):
+            raise HTTPException(400, "Guardicore signs in with a username and password (a read-only user is enough)")
+        return
     if vendor in (Vendor.aws, Vendor.azure, Vendor.oci):
         from api.cloud import aws, azure, oci
         if config.get("base_url"):

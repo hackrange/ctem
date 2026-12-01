@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Iterable
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -144,11 +145,15 @@ def source_list(dev) -> list[str]:
     return [s for s in (dev.sources or "").split(",") if s]
 
 
-def add_source(dev, name: str | None) -> None:
-    """Remember every feed that reported this device; stored as ",a,b," so filters can LIKE it."""
+def add_source(dev, name: str | None, seen=True) -> None:
+    """Remember every feed that reported this device; stored as ",a,b," so filters can LIKE it. seen: when that feed
+    last heard from it (True for now, a datetime for the feed's own time, False when nothing reported just now)."""
     have = source_list(dev)
     if name and name not in have:
         dev.sources = "," + ",".join(sorted(have + [name])) + ","
+    if name and seen is not False:
+        from api.core.source_seen import note
+        note(dev, name, seen if isinstance(seen, datetime) else None)
 
 
 _GUEST_OS = re.compile(r"\b(wsl\s*\d*(\.\d+)*|windows subsystem for linux)\b", re.I)

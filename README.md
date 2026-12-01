@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.44.2  
+> Version: 1.45.0  
 > License: MIT
 
 ## Install
@@ -129,12 +129,12 @@ Every source is matched to the same device row by host name, however it spells i
 | Horizon3 NodeZero | Pentest | Reachability validation, exploit proofs, attack paths with their chain and impact (read-only GraphQL queries; mutations are refused) |
 | AWS | Cloud exposure | EC2 instances, public IPs, security groups and network ACLs (read-only: only seven allow-listed Describe and STS actions can run) |
 | Azure | Cloud exposure | VMs, public IPs, NIC and subnet NSGs; Azure Arc servers (joined to their host with its OS, never changing its exposure); public load balancers (a port is internet-open only if the backends' NSGs allow it); App Service web apps (with their access restrictions) and API Management as websites by hostname (an app registration with the Reader role on the subscriptions, or a management group above them; the test and sync fail and say so when it can read none, and the card says when they hold nothing CTEM imports) |
-| Oracle Cloud (OCI) | Cloud exposure | Instances, public IPs, security lists and NSGs (API signing key) |
+| Oracle Cloud (OCI) | Cloud exposure | Instances, public IPs, security lists and NSGs (API signing key). Busy or failing Oracle answers are retried; a region that keeps failing is skipped for that run, its instances kept, and named on the card |
 | CrowdStrike Falcon | EDR + Threat | Devices (with AD site, OUs, public and LAN address, MAC from shipper 1.6.0), alerts with full detail |
 | SentinelOne | EDR | Devices, threat data |
 | Tanium | Endpoint | Inventory, users, disk encryption, last patch installed and patch scan age, software, Comply CVE findings with proof (read only, GET) |
-| Guardicore | Microsegmentation | Block events, lateral movement |
-| Splunk | SIEM | Notable events, SPL catalog |
+| Guardicore | Microsegmentation | Block events, lateral movement (management URL, username and password) |
+| Splunk | SIEM | Notable events, SPL catalog, which hosts sent events in the last 30 days (one read-only `metadata` search per sync) |
 | Microsoft Defender | EDR | Devices, alerts |
 | Palo Alto Cortex XDR | EDR + Threat | Incidents, findings |
 | Palo Alto NGFW | Firewall | Policy data, block events |
@@ -232,13 +232,14 @@ A **generic installer** (no code inside) is also available: the box signs in onc
 
 ## Dashboards you build
 
-*Dashboards* lets anyone build dashboards from a catalog of ready-made widgets: single numbers, charts (line, area, bars, donut) and tables, drawn with ECharts on a drag-and-resize grid (GridStack.js). The catalog covers vulnerabilities (counts, trends, aging, mean time to remediate, top lists, by source or device type, with severity, KEV, source and device-type options), devices and EDR (counts by status such as contained or hidden in Falcon, EDR coverage, by type, grade and inventory status, riskiest devices), exceptions, GRC (control check results, compliance by framework from the latest FairTPRM assessment) and Cyber Threats (alerts over time, by severity, status, MITRE tactic and host). Directory widgets count stale AD computer and user objects at any age (for example 21, 30 and 90 days), list the stalest computers, and chart the trend from hourly snapshots; a stale-computer card opens the device list filtered to exactly those objects.
+*Dashboards* lets anyone build dashboards from a catalog of ready-made widgets: single numbers, charts (line, area, bars, donut) and tables, drawn with ECharts on a drag-and-resize grid (GridStack.js). The catalog covers vulnerabilities (counts, trends, aging, mean time to remediate, top lists, by source or device type, with severity, KEV, source and device-type options), devices and EDR (counts by status such as contained or hidden in Falcon, EDR coverage, by type, grade and inventory status, riskiest devices), exceptions, GRC (control check results, compliance by framework from the latest FairTPRM assessment) and Cyber Threats (alerts over time, by severity, status, MITRE tactic and host). Security tool coverage widgets show, for each tool, the online devices that should have it and how many it reports on, has installed but silent, or is missing from, plus offline devices and devices no tool reports on, split by directory join (see below). Directory widgets count stale AD computer and user objects at any age (for example 21, 30 and 90 days), list the stalest computers, and chart the trend from hourly snapshots; a stale-computer card opens the device list filtered to exactly those objects.
 
 - **Each viewer sees their own numbers.** Widgets store a metric id and allow-listed options, never a query, and are computed for whoever is looking: an IT user sees only their devices, cyber the whole fleet. Threat widgets are for admin and cyber; GRC widgets for people with GRC access.
 - **Sharing:** private, shared with chosen roles (any role whose members can use dashboards, custom roles included), or with everyone. Only the owner and admins change a dashboard; others can view, star or copy it. Admins have an *All dashboards* view.
 - **Favorites:** star a dashboard to keep it in the menu's Favorites section and the Favorites tab.
 - **Building:** in edit mode, drag stock widgets (about 50, grouped by topic) or any catalog metric from the library onto the grid, then move, resize and duplicate them. Switch a widget's chart type (number, gauge, line, area, bars, stacked bars, columns, donut, pie, table, scatter, bubble), color and transparency right on the widget.
-- **Starter dashboards:** Risk overview, Remediation progress, Environment trends, Asset coverage, Asset inventory and Vulnerability trends.
+- **Starter dashboards:** Risk overview, Remediation progress, Environment trends, Asset coverage, Endpoint agent coverage, Asset inventory and Vulnerability trends.
+- **Security tool coverage:** each tool is judged by its own last report within 7, 14 or 30 days: an EDR by its last contact, a web proxy agent (Zscaler) by its check-in, a log platform (Splunk) by its newest event, and the rest (Tanium, a scanner, Guardicore) by when their sync last reported the device, using the tool's own time where it gives one. Devices count when they can run an agent. Segmentation counts workstations and servers, a web proxy agent counts workstations, and log forwarding counts servers that an EDR, a scanner or an endpoint agent already sees. A device is online when any tool, the directory or the network probe saw it in the window. Per-tool report times start with this release, so a tool shows as not reporting until its first sync after the upgrade.
 - **Themes:** Default, Ocean glass, Sunset, Forest, Violet glass, Slate outline and Neon glass. They work in light and dark mode, and severity colors keep their meaning.
 - **Filters:** any device-based widget can count only devices matching conditions on tags, tag-mapping roles (Executive owner, Application...), sources, device type, OS family, criticality or grade (all or any), or only the devices the viewer has access to. Every widget already shows each viewer only what they may see.
 - **CSV export:** tables and charts download their data as formula-safe CSV.

@@ -251,7 +251,8 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
                 dev = await claim_device(db, hostname[:253], device_type=_device_type(a, DeviceType),
                                          source="rapid7_insightvm")
             remember_fqdn(dev, a.get("host_name"))
-            add_source(dev, "rapid7_insightvm")
+            # its last assessment, not now: Rapid7 keeps listing an agent that stopped checking in
+            add_source(dev, "rapid7_insightvm", seen=r7.parse_dt(a.get("last_assessed_for_vulnerabilities") or a.get("last_scan_end")) or True)
             dev.source_id = dev.source_id or a["id"]
             dev.os = host_os(dev.os, a.get("os_description") or a.get("os_name"))   # WSL is a subsystem, not the host
             dev.device_type = type_from_os(dev.os, dev.device_type)

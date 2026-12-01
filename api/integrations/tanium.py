@@ -166,7 +166,11 @@ class TaniumConnector(BaseConnector):
             dev = hit.get(p["name"]) or hit.get(p["name"][:253])
             if dev is None:
                 continue
-            add_source(dev, SOURCE)
+            try:
+                seen = datetime.fromisoformat(str(p.get("eidLastSeen")).replace("Z", "+00:00"))
+            except ValueError:
+                seen = None
+            add_source(dev, SOURCE, seen=seen or True)   # Tanium's own last contact, not now
             dev.os = host_os(dev.os, _clean((p.get("os") or {}).get("name")))
             dev.device_type = type_from_os(dev.os, dev.device_type)
             if dev.device_type in (DeviceType.workstation, DeviceType.unknown, None) and server_evidence(*facts(p)):
@@ -175,12 +179,8 @@ class TaniumConnector(BaseConnector):
                 dev.ip, dev.ip_hash = p["ipAddress"], search_hash(p["ipAddress"])
             macs = [m for m in p.get("macAddresses") or [] if _clean(m, 17)]
             dev.mac_address = dev.mac_address or (macs[0][:17] if macs else None)
-            try:
-                seen = datetime.fromisoformat(str(p.get("eidLastSeen")).replace("Z", "+00:00"))
-                if dev.last_seen is None or seen > (dev.last_seen if dev.last_seen.tzinfo else dev.last_seen.replace(tzinfo=timezone.utc)):
-                    dev.last_seen = seen
-            except ValueError:
-                pass
+            if seen and (dev.last_seen is None or seen > (dev.last_seen if dev.last_seen.tzinfo else dev.last_seen.replace(tzinfo=timezone.utc))):
+                dev.last_seen = seen
             dev.tanium = view(p, enc)
             count += 1
             devs.append(dev)

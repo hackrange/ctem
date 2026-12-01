@@ -57,6 +57,8 @@ class SplunkConnector(BaseConnector):
         from api.hunt.schema import refresh_schema
         await refresh_schema(self, db)
         await self._refresh_spl_catalog(db)
+        from api.integrations.splunk_hosts import record_hosts
+        await record_hosts(self, db)   # which hosts send logs, for the agent coverage widgets
         return len(alerts)
 
     async def push_risk_context(self, payload: dict) -> None:

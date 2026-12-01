@@ -6,6 +6,7 @@ the private key (PEM) and the regions. Requests are signed with RSA-SHA256 as OC
 *.oraclecloud.com endpoints built from an allow-listed region name are called."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import re
@@ -24,6 +25,9 @@ _OCID = re.compile(r"^ocid1\.[a-z]+\.oc\d+\.[a-z0-9-]*\.[a-z0-9]{20,}$")
 _FP = re.compile(r"^([0-9a-f]{2}:){15}[0-9a-f]{2}$")
 _REGION = re.compile(r"^[a-z]{2,3}-[a-z]+-\d$")
 _ID = re.compile(r"^ocid1\.[a-z]+\.oc\d+\.[a-z0-9-]*\.[a-z0-9]+$")
+RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+TRIES = 4
+WAIT_MAX = 30.0   # seconds, whatever Retry-After asks for
 
 
 def regions_of(config: dict) -> list[str]:
@@ -88,9 +92,25 @@ class _Api:
                                                f'headers="date (request-target) host",signature="{sig}"'}
 
     async def get(self, url: str):
-        r = await self.client.get(url, headers=self._sign("GET", url))
-        r.raise_for_status()
-        return r
+        """One signed GET. Oracle's busy or broken moments (429, 5xx, a dropped connection) get a few tries with
+        backoff before the error counts."""
+        import httpx
+        for attempt in range(1, TRIES + 1):
+            try:
+                r = await self.client.get(url, headers=self._sign("GET", url))   # signed again: the date is in the signature
+            except httpx.TransportError:
+                if attempt == TRIES:
+                    raise
+                await asyncio.sleep(_backoff(attempt, None))
+                continue
+            if r.status_code not in RETRY_STATUS or attempt == TRIES:
+                if r.status_code >= 400:
+                    log.warning("OCI %s %s answered %d (opc-request-id %s)", urlsplit(url).hostname, urlsplit(url).path[:60],
+                                r.status_code, (r.headers.get("opc-request-id") or "-")[:96])
+                r.raise_for_status()
+                return r
+            await asyncio.sleep(_backoff(attempt, r.headers.get("retry-after")))
+        raise RuntimeError("unreachable")
 
     async def list(self, url: str) -> list[dict]:
         out, page = [], None
@@ -102,6 +122,14 @@ class _Api:
             if not page:
                 break
         return out
+
+
+def _backoff(attempt: int, retry_after: str | None) -> float:
+    try:
+        wait = float(retry_after) if retry_after else 2.0 ** attempt
+    except ValueError:   # an HTTP date: not worth parsing for a few seconds
+        wait = 2.0 ** attempt
+    return min(max(wait, 1.0), WAIT_MAX)
 
 
 def _ports(rule: dict) -> tuple[int | None, int | None]:
@@ -123,59 +151,87 @@ def rule_openings(rules: list[dict], label: str) -> list[Opening]:
     return out
 
 
-async def collect(config: dict) -> list[Instance]:
-    tenancy = config["tenancy_ocid"]
+async def collect(config: dict, failed: dict[str, str] | None = None) -> list[Instance]:
+    """Every region's instances. A region Oracle keeps failing is left out and named in `failed` (region: error), so
+    the others still sync; with no `failed` to report into, the first error stops the run."""
+    out = []
     async with safe_client(timeout=60.0) as client:
         api = _Api(config, client)
-        out = []
         for region in regions_of(config):
             if not _REGION.match(region):
                 continue
-            iaas, ident = f"https://iaas.{region}.oraclecloud.com/20160918", f"https://identity.{region}.oci.oraclecloud.com/20160918"
-            comps = [tenancy] + [c["id"] for c in await api.list(
-                f"{ident}/compartments?compartmentId={quote(tenancy)}&compartmentIdInSubtree=true&accessLevel=ACCESSIBLE&lifecycleState=ACTIVE")
-                if _ID.match(c.get("id", ""))]
-            seclists, nsgrules, subnets, seclist_names = {}, {}, {}, {}
-            for comp in comps:
-                q = quote(comp)
-                instances = [i for i in await api.list(f"{iaas}/instances?compartmentId={q}")
-                             if i.get("lifecycleState") not in ("TERMINATED", "TERMINATING")]
-                if not instances:
-                    continue
-                atts = await api.list(f"{iaas}/vnicAttachments?compartmentId={q}")
-                by_inst: dict[str, list[str]] = {}
-                for a in atts:
-                    if a.get("lifecycleState") == "ATTACHED" and _ID.match(a.get("vnicId", "")):
-                        by_inst.setdefault(a.get("instanceId"), []).append(a["vnicId"])
-                for i in instances:
-                    tags = dict(i.get("freeformTags") or {})
-                    for ns, kv in (i.get("definedTags") or {}).items():   # defined tags: namespace.key
-                        tags.update({f"{ns}.{k}": v for k, v in (kv or {}).items()})
-                    inst = Instance("oci", i["id"], name=i.get("displayName"), account=tenancy, region=region, tags=tags)
-                    for vid in by_inst.get(i["id"], [])[:8]:
-                        v = (await api.get(f"{iaas}/vnics/{vid}")).json()
-                        inst.hostname = inst.hostname or v.get("hostnameLabel")
-                        inst.private_ips += [v.get("privateIp")] if v.get("privateIp") else []
-                        inst.public_ips += [v.get("publicIp")] if v.get("publicIp") else []
-                        sid = v.get("subnetId")
-                        if sid and _ID.match(sid) and sid not in subnets:
-                            subnets[sid] = (await api.get(f"{iaas}/subnets/{sid}")).json()
-                        for sl in (subnets.get(sid) or {}).get("securityListIds", []):
-                            if _ID.match(sl) and sl not in seclists:
-                                body = (await api.get(f"{iaas}/securityLists/{sl}")).json()
-                                seclist_names[sl] = body.get("displayName")
-                                seclists[sl] = rule_openings(body.get("ingressSecurityRules", []),
-                                                             f"security list {body.get('displayName', sl[-8:])}")
-                            inst.add_firewall("OCI security list", sl, seclist_names.get(sl))
-                            inst.openings += seclists.get(sl, [])
-                        for nsg in v.get("nsgIds") or []:
-                            if _ID.match(nsg) and nsg not in nsgrules:
-                                rules = await api.list(f"{iaas}/networkSecurityGroups/{nsg}/securityRules?direction=INGRESS")
-                                nsgrules[nsg] = rule_openings(rules, f"NSG {nsg[-8:]}")
-                            inst.add_firewall("OCI network security group", nsg)
-                            inst.openings += nsgrules.get(nsg, [])
-                    out.append(inst)
-        return out
+            try:
+                out += await _region(api, config["tenancy_ocid"], region)
+            except Exception as e:
+                # only a passing failure keeps a region's instances: a 401/403/404 (policy removed, region dropped)
+                # must fail the run, or that region's instances would look exposed forever
+                if failed is None or not _passing(e):
+                    raise
+                failed[region] = _why(e)
+                log.warning("OCI region %s skipped this run: %s", region, failed[region])
+    return out
+
+
+def _passing(e: Exception) -> bool:
+    import httpx
+    return isinstance(e, httpx.TransportError) or (
+        isinstance(e, httpx.HTTPStatusError) and e.response.status_code in RETRY_STATUS)
+
+
+def _why(e: Exception) -> str:
+    import httpx
+    if isinstance(e, httpx.HTTPStatusError):
+        return f"Oracle answered {e.response.status_code}"
+    return type(e).__name__
+
+
+async def _region(api, tenancy: str, region: str) -> list[Instance]:
+    out = []
+    iaas, ident = f"https://iaas.{region}.oraclecloud.com/20160918", f"https://identity.{region}.oci.oraclecloud.com/20160918"
+    comps = [tenancy] + [c["id"] for c in await api.list(
+        f"{ident}/compartments?compartmentId={quote(tenancy)}&compartmentIdInSubtree=true&accessLevel=ACCESSIBLE&lifecycleState=ACTIVE")
+        if _ID.match(c.get("id", ""))]
+    seclists, nsgrules, subnets, seclist_names = {}, {}, {}, {}
+    for comp in comps:
+        q = quote(comp)
+        instances = [i for i in await api.list(f"{iaas}/instances?compartmentId={q}")
+                     if i.get("lifecycleState") not in ("TERMINATED", "TERMINATING")]
+        if not instances:
+            continue
+        atts = await api.list(f"{iaas}/vnicAttachments?compartmentId={q}")
+        by_inst: dict[str, list[str]] = {}
+        for a in atts:
+            if a.get("lifecycleState") == "ATTACHED" and _ID.match(a.get("vnicId", "")):
+                by_inst.setdefault(a.get("instanceId"), []).append(a["vnicId"])
+        for i in instances:
+            tags = dict(i.get("freeformTags") or {})
+            for ns, kv in (i.get("definedTags") or {}).items():   # defined tags: namespace.key
+                tags.update({f"{ns}.{k}": v for k, v in (kv or {}).items()})
+            inst = Instance("oci", i["id"], name=i.get("displayName"), account=tenancy, region=region, tags=tags)
+            for vid in by_inst.get(i["id"], [])[:8]:
+                v = (await api.get(f"{iaas}/vnics/{vid}")).json()
+                inst.hostname = inst.hostname or v.get("hostnameLabel")
+                inst.private_ips += [v.get("privateIp")] if v.get("privateIp") else []
+                inst.public_ips += [v.get("publicIp")] if v.get("publicIp") else []
+                sid = v.get("subnetId")
+                if sid and _ID.match(sid) and sid not in subnets:
+                    subnets[sid] = (await api.get(f"{iaas}/subnets/{sid}")).json()
+                for sl in (subnets.get(sid) or {}).get("securityListIds", []):
+                    if _ID.match(sl) and sl not in seclists:
+                        body = (await api.get(f"{iaas}/securityLists/{sl}")).json()
+                        seclist_names[sl] = body.get("displayName")
+                        seclists[sl] = rule_openings(body.get("ingressSecurityRules", []),
+                                                     f"security list {body.get('displayName', sl[-8:])}")
+                    inst.add_firewall("OCI security list", sl, seclist_names.get(sl))
+                    inst.openings += seclists.get(sl, [])
+                for nsg in v.get("nsgIds") or []:
+                    if _ID.match(nsg) and nsg not in nsgrules:
+                        rules = await api.list(f"{iaas}/networkSecurityGroups/{nsg}/securityRules?direction=INGRESS")
+                        nsgrules[nsg] = rule_openings(rules, f"NSG {nsg[-8:]}")
+                    inst.add_firewall("OCI network security group", nsg)
+                    inst.openings += nsgrules.get(nsg, [])
+            out.append(inst)
+    return out
 
 
 @register(Vendor.oci)
@@ -195,5 +251,13 @@ class OciConnector(BaseConnector):
 
     async def sync(self, db: AsyncSession) -> int:
         check(self.config)
-        return await store(db, self.integration_id or "oci", await collect(self.config),
-                           bool(self.config.get("create_devices", True)))
+        failed: dict[str, str] = {}
+        found = await collect(self.config, failed)
+        wanted = [r for r in regions_of(self.config) if _REGION.match(r)]
+        if failed and len(failed) == len(wanted):
+            raise RuntimeError("every region failed: " + "; ".join(f"{r}: {w}" for r, w in failed.items()))
+        # a failed region's instances were not seen this run, not terminated: keep them
+        n = await store(db, self.integration_id or "oci", found, bool(self.config.get("create_devices", True)),
+                        keep_regions=set(failed))
+        self.warnings = [f"region {r} skipped this run ({w}); its instances are kept as they were" for r, w in failed.items()]
+        return n
