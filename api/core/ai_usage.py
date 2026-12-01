@@ -38,6 +38,8 @@ _CLAUDE = {
     "claude-haiku-4-5": ("1", "5", None),
 }
 _DATE_SUFFIX = re.compile(r"-\d{8}$")
+# Short names some gateways answer with (GitHub Code Review AI says "Haiku55"): family, major, optional minor
+_SHORT_NAME = re.compile(r"^(?:claude[-_ ]?)?(fable|mythos|opus|sonnet|haiku)[-_ ]?(\d)(?:[-_.]?(\d))?$")
 _BEDROCK_PREFIX = re.compile(r"^(?:[a-z]{2,4}\.)?anthropic\.")  # anthropic.claude-..., us.anthropic.claude-...
 _PRICE_RE = re.compile(r"^(\d{1,6}(\.\d{1,6})?|\.\d{1,6})$")
 _MILLION = Decimal(1_000_000)
@@ -78,6 +80,9 @@ def claude_rates(model: str | None) -> Rates | None:
         return None
     m = _DATE_SUFFIX.sub("", _BEDROCK_PREFIX.sub("", model.strip().lower()))
     row = _CLAUDE.get(m)
+    if row is None and (short := _SHORT_NAME.match(m)):
+        fam, major, minor = short.groups()
+        row = _CLAUDE.get(f"claude-{fam}-{major}" + (f"-{minor}" if minor else ""))
     if row is None:
         return None
     i, o, cr = (Decimal(x) if x is not None else None for x in row)

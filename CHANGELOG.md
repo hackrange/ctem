@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.44.1] - 2026-12-01
+
+### Fixed
+- A Claude model reported by a short name (Haiku55, Sonnet 5.5, Opus48, as GitHub Code Review AI does) is priced from Anthropic list prices like its full id, instead of being left unpriced.
+
 ## [1.44.0] - 2026-12-01
 
 ### Added
