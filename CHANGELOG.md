@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.40.0] - 2026-12-01
+
+### Added
+- Threat Curated Rules can require the alerting process, its parent or its grandparent, and words in its command line, and rule out benign ones (`process_any`, `process_none`, `parent_any`, `ancestor_any`, `command_any`, `command_all`, `command_none`, `title_none`). They are checked only on alerts a rule's title or technique already picked, from the alert's stored detail; an alert without detail never matches them. Command lines are compared without the `^`, backtick and quote characters that hide words from a search without changing what runs. Existing rules match and deduplicate as before.
+- 18 new built-in rules for current attacks, each tied to the process chain or command line the attack can't avoid: ClickFix from the Run box (directly or through cmd), ClickFix lure text in a command line, FileFix from a browser, the WebDAV rundll32 and net use variant, finger.exe, nslookup TXT payloads, headless console hosts, macOS Terminal and fake password prompts, remote access tools started from a Quick Assist session, Office apps starting downloaders, comsvcs LSASS dumps, kernel drivers loaded from user folders (EDR killers), npm install scripts reading secrets, browser credential theft by script hosts, scripts run straight from downloaded archives, AMSI bypass and Zerologon. They are added on their own where CrowdStrike is enabled.
+- Add a rule can ask the AI (when an AI integration is set up) to draft high-fidelity rules from a description. The AI is given the rule framework and this install's alert titles, techniques and process names (never hosts, people or addresses); each draft is checked like a rule typed by hand and tried on the last 30 days of alerts, so you see how often it would fire before saving it. Drafts load into the form turned off; nothing is saved until you save it.
+- A rule framework file (`GET /api/v1/threat-rules/framework`, Rule framework on the page): the rule format as JSON Schema, field and matching rules, fidelity guidance and examples, written so any other AI can write rules this system takes, optionally with this install's alert vocabulary. Import rules (`POST /api/v1/threat-rules/import`, up to 50 at a time) checks each one the same way and adds it turned off for review. Test on 30 days (`POST /api/v1/threat-rules/try`) tries a rule before saving it. Admins only; drafting and imports are in the Audit Log.
+
+### Changed
+- A rule's Test also checks its process and command line conditions.
+
 ## [1.39.3] - 2026-12-01
 
 ### Fixed

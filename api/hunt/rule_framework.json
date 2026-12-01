@@ -1,0 +1,132 @@
+{
+ "framework": "open-ctem Threat Curated Rules",
+ "framework_version": 1,
+ "purpose": "Describes the detection rules open-ctem runs over the security alerts it collects (EDR alerts such as CrowdStrike Falcon detections) and, optionally, read-only Splunk searches. Give this whole file to any large language model with a description of the threat you want covered; it answers with rules in the output_format below, which an admin imports on Admin > Threat Curated Rules > Import rules. Imported rules arrive turned off until an admin reviews and turns them on.",
+ "how_to_use": [
+  "Download this file from Admin > Threat Curated Rules (Rule framework). With 'include this install's alert vocabulary' the file also lists the alert titles, MITRE techniques and process names this install actually sees, so rules match real alerts.",
+  "Give the file to the LLM and say what to detect, for example: 'Write rules for ClickFix and FileFix paste-and-run attacks'.",
+  "Ask for JSON only, in the output_format. Paste or upload the answer on Admin > Threat Curated Rules > Import rules.",
+  "Each rule is checked again on import: anything outside the allow-lists below is refused with the reason, and a rule with the same pattern as an existing one is skipped."
+ ],
+ "instructions_for_the_model": [
+  "You are a detection engineer writing high-fidelity, low false positive rules for open-ctem. Reply with one JSON object in output_format and nothing else: no prose, no markdown fences.",
+  "Write rules about behavior, never about one environment: no host names, user names, account names, email addresses, IP addresses, domains of the defended organization, file hashes or long ids anywhere in a rule. Rules are refused if they contain them.",
+  "Only use the fields in rule_schema, with the meaning in fields. Unknown fields are refused, not ignored.",
+  "An alert rule must have technique_ids or title words (title_any or title_all): these pick the candidate alerts cheaply. Then narrow with process, parent, ancestor and command line conditions so that only the attack matches.",
+  "Aim for a rule that would fire on the attack and stay silent on normal administration. Pair a broad technique (T1059 matches every T1059.xxx) with a specific process chain or command line evidence, and add *_none exclusions for known benign tools rather than accepting noise.",
+  "Process names are file names only, lowercase, as the EDR reports them: powershell.exe, cmd.exe, rundll32.exe, bash, osascript. Never a path.",
+  "Command line words are matched as lowercase substrings after the command line is normalized: lowercase, runs of whitespace become one space, and the characters ^ ` and double quotes are removed (so p^ower^shell, i`ex and \"iex\" become powershell and iex). Write the fragments already normalized. A backslash is a literal backslash.",
+  "Prefer several narrow rules over one broad rule. Set severity by what a match means: critical when a match is almost always an active compromise, high when it is very likely malicious, medium for suspicious activity that needs a look, low for context.",
+  "If the alert vocabulary is included (environment), use technique ids and title words that appear in it, so the rule matches alerts this install really receives. Do not invent EDR detection names.",
+  "description says in one or two plain sentences what the attack is and why a match matters. what_to_do lists 2 to 5 concrete response steps, no links.",
+  "If a threat cannot be detected from alert titles, MITRE techniques, process chains or command lines, say so in notes and return fewer rules rather than a noisy one."
+ ],
+ "output_format": {
+  "description": "One JSON object. rules holds 1 to 10 rules; notes is optional free text for the person (assumptions, coverage gaps, tuning advice).",
+  "example": {
+   "rules": [
+    {
+     "name": "LSASS dumped with comsvcs.dll MiniDump",
+     "kind": "alert",
+     "severity": "critical",
+     "match": {"sources": ["crowdstrike"], "technique_ids": ["T1003", "T1218"], "process_any": ["rundll32.exe"], "command_all": ["comsvcs", "minidump"]},
+     "description": "rundll32 comsvcs.dll MiniDump writes LSASS memory to a file using only built-in Windows parts, a common way to steal every cached password on a host.",
+     "what_to_do": ["Isolate the host and delete the dump file.", "Reset every account that logged on to the host recently, privileged ones first."],
+     "attack": ["T1003.001", "T1218.011"]
+    }
+   ],
+   "notes": "Matches only alerts the EDR raised for credential dumping or proxy execution."
+  }
+ },
+ "rule_schema": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "kind", "severity", "match"],
+  "properties": {
+   "name": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[^\\u0000-\\u001f<>]+$"},
+   "kind": {"enum": ["alert", "splunk"]},
+   "severity": {"enum": ["critical", "high", "medium", "low"]},
+   "description": {"type": "string", "maxLength": 600, "pattern": "^[^<>]*$"},
+   "what_to_do": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+   "attack": {"type": "array", "maxItems": 10, "items": {"type": "string", "pattern": "^T\\d{4}(\\.\\d{3})?$"}},
+   "match": {"type": "object", "description": "See match_alert for kind alert and match_splunk for kind splunk."}
+  },
+  "$defs": {
+   "match_alert": {
+    "type": "object",
+    "additionalProperties": false,
+    "anyOf": [{"required": ["technique_ids"]}, {"required": ["title_any"]}, {"required": ["title_all"]}],
+    "properties": {
+     "sources": {"type": "array", "maxItems": 5, "items": {"enum": ["crowdstrike", "sentinelone", "msdefender", "cortex_xdr", "guardicore", "fortinet", "paloalto_ngfw", "splunk", "grip"]}},
+     "technique_ids": {"type": "array", "maxItems": 10, "items": {"type": "string", "pattern": "^T\\d{4}(\\.\\d{3})?$"}},
+     "tactic_ids": {"type": "array", "maxItems": 5, "items": {"type": "string", "pattern": "^TA\\d{4}$"}},
+     "title_any": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/word"}},
+     "title_all": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/word"}},
+     "title_none": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/word"}},
+     "process_any": {"type": "array", "maxItems": 15, "items": {"$ref": "#/$defs/image"}},
+     "process_none": {"type": "array", "maxItems": 15, "items": {"$ref": "#/$defs/image"}},
+     "parent_any": {"type": "array", "maxItems": 15, "items": {"$ref": "#/$defs/image"}},
+     "ancestor_any": {"type": "array", "maxItems": 15, "items": {"$ref": "#/$defs/image"}},
+     "command_any": {"type": "array", "maxItems": 15, "items": {"$ref": "#/$defs/fragment"}},
+     "command_all": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/fragment"}},
+     "command_none": {"type": "array", "maxItems": 15, "items": {"$ref": "#/$defs/fragment"}},
+     "min_hosts": {"type": "integer", "minimum": 1, "maximum": 1000},
+     "min_alerts": {"type": "integer", "minimum": 1, "maximum": 10000}
+    }
+   },
+   "match_splunk": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["spl"],
+    "properties": {
+     "spl": {"type": "string", "maxLength": 2000, "description": "A read-only search: starts with search, names its index (never index=* or a wildcard index), no collect, outputlookup, sendemail, script or other writing or external commands."},
+     "min_rows": {"type": "integer", "minimum": 1, "maximum": 100000}
+    }
+   },
+   "word": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()/+:-]{1,58}[A-Za-z0-9)]$"},
+   "image": {"type": "string", "pattern": "^[a-z0-9][a-z0-9 ._()+-]{0,62}$"},
+   "fragment": {"type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[\\u0020-\\u007e]+$"}
+  }
+ },
+ "fields": {
+  "sources": "Which tools' alerts the rule looks at. Leave it out for every tool.",
+  "technique_ids": "MITRE ATT&CK technique ids. An alert matches when its technique id starts with one of them, so T1059 matches T1059.001.",
+  "tactic_ids": "MITRE ATT&CK tactic ids (TA0002). The alert's tactic must be one of them.",
+  "title_any": "At least one of these words or phrases is in the alert title or its technique name (case does not matter).",
+  "title_all": "Every one of these is in the alert title or technique name.",
+  "title_none": "None of these is in the alert title or technique name (to rule out low confidence or adware detections, for example).",
+  "process_any": "The process the alert is about is one of these file names.",
+  "process_none": "The process the alert is about is none of these file names (known benign tools).",
+  "parent_any": "The alerting process's parent is one of these file names.",
+  "ancestor_any": "The parent or the grandparent is one of these file names (ClickFix often runs Explorer > cmd > PowerShell).",
+  "command_any": "At least one fragment is in the alerting process's normalized command line.",
+  "command_all": "Every fragment is in the normalized command line.",
+  "command_none": "No fragment is in the normalized command line (benign installers, internal tooling).",
+  "min_hosts": "The rule fires only when matching alerts come from at least this many hosts in the time range (spread or worm behavior). Default 1.",
+  "min_alerts": "The rule fires only with at least this many matching alerts in the time range. Default 1.",
+  "spl": "For kind splunk: the read-only search that is run. It fires when it returns at least min_rows rows."
+ },
+ "matching": [
+  "Every condition that is set must hold (AND). Inside one list, any one entry is enough, except *_all lists (every entry) and *_none lists (no entry).",
+  "Title and technique conditions are checked on every alert. Process, parent, ancestor and command line conditions are checked only for alerts that already passed them, from the alert's stored detail. An alert without detail never matches a rule that has any process or command line condition.",
+  "A rule runs over the alerts in a hunt's time range (the last 24 hours, 7 days or 30 days); alerts an admin accepted as expected are left out. min_hosts and min_alerts count within that range.",
+  "Rules run on a schedule and on every hunt for free; the AI is only asked about alerts no rule explains."
+ ],
+ "fidelity_guidance": [
+  "Start from what the attacker cannot avoid: the process chain the lure creates (Explorer launching a script host for ClickFix, a browser for FileFix, an Office app for a malicious document, Quick Assist for help desk vishing) or the command line it must contain (a download, a decode, a WebDAV path).",
+  "Pair a broad technique with that evidence. A technique alone (T1059) matches every PowerShell alert; a technique plus ancestor explorer.exe plus a download fragment matches the attack.",
+  "Use *_none lists for the benign look-alikes you know about (well-known installers, management agents) instead of lowering severity.",
+  "Avoid fragments that are common in legitimate commands on their own (-w hidden, -file, http in a scheduled task). Prefer combinations (command_all) or lure-specific words.",
+  "Use min_hosts for spread: the same technique on 3 or more hosts in a day is worse than one.",
+  "Test before trusting: on the rule page, Test shows how many of the last 7 days' alerts and hosts a rule matches. A good rule for a rare attack matches nothing on a normal week."
+ ],
+ "limits": {
+  "rules_per_import": 50,
+  "name_max": 120,
+  "description_max": 600,
+  "what_to_do_max_items": 8,
+  "what_to_do_item_max": 300
+ },
+ "examples_note": "examples holds rules from open-ctem's built-in pack; when this file is downloaded from open-ctem they are filled in."
+}

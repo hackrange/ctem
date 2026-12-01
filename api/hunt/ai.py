@@ -54,12 +54,12 @@ def _extract_json(text: str):
     return json.loads(text[start:text.rfind("}" if text[start] == "{" else "]") + 1])
 
 
-async def ask_json(ai, prompt: str, max_tokens: int = 1500, timeout: float = 90.0):
+async def ask_json(ai, prompt: str, max_tokens: int = 1500, timeout: float = 90.0, purpose: str = "hunt"):
     """One call, one retry on bad JSON. None if the AI cannot be reached."""
     for attempt in (1, 2):
         try:
             reply = await ai.complete(prompt, system=_SYSTEM, max_tokens=max_tokens,
-                                      timeout=timeout, retries=2, purpose="hunt")
+                                      timeout=timeout, retries=2, purpose=purpose)
             return _extract_json(reply)
         except ValueError:
             if attempt == 1:

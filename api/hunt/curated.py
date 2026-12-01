@@ -3,7 +3,11 @@ already explain, and every high-fidelity finding it makes becomes a new rule so 
 
 A rule is generic so it can be reused anywhere: never a host, user, address or account, only what the pattern is.
   alert   matches the alerts CTEM keeps from every tool: MITRE techniques or tactics, title words, the source,
-          and optionally "on N or more hosts" or "N or more alerts" in the hunt's time range
+          and optionally "on N or more hosts" or "N or more alerts" in the hunt's time range. For high fidelity it
+          can also require the alerting process, its parent or grandparent, and words in its command line, and rule
+          out benign ones (the *_none lists); those are checked only on alerts the title or technique already picked,
+          from the alert's stored detail, and an alert without detail never matches them
+          (api/hunt/rule_framework.json describes every field, for people and for other AI tools)
   splunk  a read-only Splunk search with no host or user in it (the same guard as every hunt search)
 Nothing in a rule is ever run as code or SQL."""
 from __future__ import annotations
@@ -25,6 +29,14 @@ _TECH = re.compile(r"^T\d{4}(?:\.\d{3})?$")
 _TACTIC = re.compile(r"^TA\d{4}$")
 _WORD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()/+:-]{1,58}[A-Za-z0-9)]$")
 _PERSONAL = re.compile(r"[\\@]|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9a-f]{12,}\b", re.I)   # DOMAIN\user, mail, IPs, ids
+_IMAGE = re.compile(r"^[a-z0-9][a-z0-9 ._()+-]{0,62}$")   # a process file name (powershell.exe, bash), never a path
+_FRAGMENT = re.compile(r"^[\x20-\x7e]{2,80}$")              # a piece of a command line, printable
+# Command fragments may hold \ and @ (a WebDAV path is \\host@SSL\...), but never an address, a mailbox or an id
+_NOT_GENERIC = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|[\w.+-]+@[\w-]+\.[a-z]{2,}|\b[0-9a-f]{12,}\b", re.I)
+IMAGE_KEYS = ("process_any", "process_none", "parent_any", "ancestor_any")
+COMMAND_KEYS = (("command_any", 15), ("command_all", 5), ("command_none", 15))
+DETAIL_KEYS = (*IMAGE_KEYS, *(k for k, _ in COMMAND_KEYS))
+MAX_DETAIL = 2000   # alerts one rule may open the detail of, per run
 DAYS = {"24h": 1, "7d": 7, "30d": 30, "all": 3650}
 MAX_ISSUES = 20
 _SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}
@@ -38,6 +50,27 @@ def _clean_list(v, pattern, n, upper=False) -> list[str]:
         if x and pattern.match(x) and x not in out:
             out.append(x)
     return out[:n]
+
+
+def norm_command(text: str | None) -> str:
+    """A command line as rules compare it: lowercase, one space, without cmd's ^ and PowerShell's ` escapes or quotes,
+    which change nothing when it runs but hide words from a plain search (p^owe^rshell, i`ex, "iex")."""
+    return re.sub(r"\s+", " ", re.sub(r"[\^`\"]", "", str(text or "")).lower()).strip()
+
+
+def _fragments(v, n: int, names: set[str]) -> list[str]:
+    out = []
+    for x in (v if isinstance(v, list) else [])[:n]:
+        f = norm_command(x)
+        if not f:
+            continue
+        if not _FRAGMENT.match(f) or not re.search(r"[a-z0-9]", f):
+            raise ValueError("a command line word is 2 to 80 printable characters")
+        if _NOT_GENERIC.search(f) or set(re.findall(r"[a-z0-9][a-z0-9._-]*", f)) & names:
+            raise ValueError("a command line word must be generic: no address, mailbox, id, host or user in it")
+        if f not in out:
+            out.append(f)
+    return out
 
 
 def validate(kind: str, match: dict, names: set[str] | None = None) -> dict:
@@ -65,6 +98,16 @@ def validate(kind: str, match: dict, names: set[str] | None = None) -> dict:
                "min_alerts": min(max(int(match.get("min_alerts") or 1), 1), 10000)}
         if not (out["technique_ids"] or out["title_any"] or out["title_all"]):
             raise ValueError("an alert rule needs a MITRE technique or title words, not just a source or tactic")
+        # Only what's set is kept, so a rule without them keeps the fingerprint it always had
+        extra = {"title_none": words("title_none", 10)}
+        for k in IMAGE_KEYS:   # refused, never dropped: a dropped condition would widen the rule without a word
+            vals = [str(x).strip().lower() for x in (match.get(k) if isinstance(match.get(k), list) else [])[:15]]
+            if any(v and (not _IMAGE.match(v) or not generic(v) or v in names) for v in vals):
+                raise ValueError("a process is its file name, like powershell.exe or bash: never a path, host or user")
+            extra[k] = list(dict.fromkeys(v for v in vals if v))
+        for k, n in COMMAND_KEYS:
+            extra[k] = _fragments(match.get(k), n, names)
+        out.update({k: v for k, v in extra.items() if v})
         return out
     if kind == "splunk":
         from api.hunt.spl_guard import vet_spl
@@ -92,7 +135,54 @@ def alert_matches(m: dict, a: dict) -> bool:
         return False
     if m["title_any"] and not any(w.lower() in title for w in m["title_any"]):
         return False
+    if any(w.lower() in title for w in m.get("title_none") or []):
+        return False
     return all(w.lower() in title for w in m["title_all"])
+
+
+def needs_detail(m: dict) -> bool:
+    return any(m.get(k) for k in DETAIL_KEYS)
+
+
+def detail_matches(m: dict, facts: tuple[str, str, str, str]) -> bool:
+    """facts: (process, parent, grandparent, command line), names lowercase, the command line normalized."""
+    proc, parent, grand, cmd = facts
+    if not (proc or cmd):
+        return False   # no detail to judge by: a rule that needs it never matches on a guess
+    if m.get("process_any") and proc not in m["process_any"]:
+        return False
+    if proc and proc in (m.get("process_none") or []):
+        return False
+    if m.get("parent_any") and parent not in m["parent_any"]:
+        return False
+    if m.get("ancestor_any") and not ({parent, grand} - {""}) & set(m["ancestor_any"]):
+        return False
+    if m.get("command_any") and not any(f in cmd for f in m["command_any"]):
+        return False
+    if not all(f in cmd for f in m.get("command_all") or []):
+        return False
+    return not any(f in cmd for f in m.get("command_none") or [])
+
+
+async def _facts(db, alert: dict, cache: dict) -> tuple[str, str, str, str]:
+    key = alert["id"].partition("#")[0]
+    if key not in cache:
+        from api.hunt.alert_detail import _name
+        from api.routes.threat import _detail
+        d = await _detail(db, key) if alert.get("has_detail") else {}
+        name = lambda p: (_name(p) or "").lower()   # noqa: E731
+        cache[key] = (name(d.get("process")), name(d.get("parent")), name(d.get("grandparent")),
+                      norm_command((d.get("process") or {}).get("cmdline")))
+    return cache[key]
+
+
+async def matching(db, m: dict, alerts: list[dict], cache: dict | None = None) -> list[dict]:
+    """The alerts this rule's match picks: title and technique first, then (only for those) process and command line."""
+    hits = [a for a in alerts if alert_matches(m, a)]
+    if not needs_detail(m):
+        return hits
+    cache = {} if cache is None else cache
+    return [a for a in hits[:MAX_DETAIL] if detail_matches(m, await _facts(db, a, cache))]
 
 
 async def known_names(db) -> set[str]:
@@ -171,11 +261,11 @@ async def run(db, splunk, time_range: str, first_lookup: int) -> tuple[list[dict
         from api.core.alert_allow import accepted
         gone = await accepted(db, alerts, count=True)
         alerts = [a for a in alerts if a["id"] not in gone]
-    found_issues, now = [], datetime.now(timezone.utc)
+    found_issues, now, opened = [], datetime.now(timezone.utc), {}
     for rule in rules:
         try:
             if rule.kind == "alert":
-                hits = [a for a in alerts if alert_matches(rule.match, a)]
+                hits = await matching(db, rule.match, alerts, opened)
                 hosts = {a.get("hostname") for a in hits if a.get("hostname")}
                 if not hits or len(hits) < rule.match["min_alerts"] or len(hosts) < rule.match["min_hosts"]:
                     continue

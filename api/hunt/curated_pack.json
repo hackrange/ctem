@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "requires": "crowdstrike",
  "rules": [
   {
@@ -1508,6 +1508,931 @@
     "https://attack.mitre.org/techniques/T1567/002/",
     "https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a",
     "https://www.cisa.gov/stopransomware/ransomware-guide"
+   ]
+  },
+  {
+   "key": "clickfix-run-dialog-download",
+   "name": "ClickFix: Run dialog launched a script host or LOLBin that downloads or runs code",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "process_any": [
+     "powershell.exe",
+     "pwsh.exe",
+     "mshta.exe",
+     "cmd.exe",
+     "curl.exe",
+     "finger.exe",
+     "rundll32.exe",
+     "msiexec.exe",
+     "conhost.exe",
+     "wscript.exe",
+     "cscript.exe",
+     "bitsadmin.exe",
+     "certutil.exe",
+     "nslookup.exe",
+     "net.exe",
+     "regsvr32.exe"
+    ],
+    "command_any": [
+     "http://",
+     "https://",
+     "iex",
+     "invoke-expression",
+     "downloadstring",
+     "downloadfile",
+     "downloaddata",
+     "iwr ",
+     "irm ",
+     "invoke-webrequest",
+     "invoke-restmethod",
+     "frombase64string",
+     "-encodedcommand",
+     "-enc ",
+     "@ssl",
+     "davwwwroot",
+     "net.webclient",
+     "start-bitstransfer"
+    ],
+    "ancestor_any": [
+     "explorer.exe"
+    ]
+   },
+   "description": "ClickFix tricks a user into pasting a command into the Windows Run box (Win+R), so Explorer starts PowerShell, mshta, curl, finger, rundll32 or msiexec, directly or through cmd, with a download or encoded payload. Only alerts the EDR already raised are matched, and people almost never type download commands into Run.",
+   "what_to_do": [
+    "Isolate the host: the pasted command usually installs an infostealer or remote access tool within seconds.",
+    "Read the command line in the alert and block the domain or WebDAV host it reaches at the proxy and DNS.",
+    "Reset the user's passwords and revoke their browser sessions and tokens: stealers take saved logins and cookies.",
+    "Search the fleet for the same command line or domain on other hosts."
+   ],
+   "attack": [
+    "T1204.004",
+    "T1059.001",
+    "T1218.005",
+    "T1105"
+   ],
+   "references": [
+    "https://attack.mitre.org/techniques/T1204/004/",
+    "https://www.huntress.com/blog/dont-sweat-clickfix-techniques",
+    "https://cyberthreatintelligence.net/post/how-to-detect-clickfix-attacks-in-2026-runmru-process-lineage-and-the-variants-breaking-your-rules"
+   ]
+  },
+  {
+   "key": "clickfix-lure-words-in-command",
+   "name": "ClickFix: fake CAPTCHA or verification text inside a command line",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "process_any": [
+     "powershell.exe",
+     "pwsh.exe",
+     "mshta.exe",
+     "cmd.exe",
+     "curl.exe",
+     "finger.exe",
+     "rundll32.exe",
+     "msiexec.exe",
+     "conhost.exe",
+     "wscript.exe",
+     "cscript.exe",
+     "bitsadmin.exe",
+     "certutil.exe",
+     "nslookup.exe",
+     "net.exe",
+     "regsvr32.exe",
+     "bash",
+     "sh",
+     "zsh",
+     "osascript",
+     "curl"
+    ],
+    "command_any": [
+     "captcha",
+     "not a robot",
+     "i am not a robot",
+     "verify you are human",
+     "verification id",
+     "human verification",
+     "cloudflare",
+     "ray id",
+     "recaptcha",
+     "verify you are not a bot"
+    ]
+   },
+   "description": "ClickFix commands carry a comment such as \"I am not a robot - verification ID\" so the pasted text looks harmless in the Run box or Terminal. Verification or CAPTCHA wording inside a command line is the lure itself.",
+   "what_to_do": [
+    "Isolate the host and collect the full command line from the alert.",
+    "Block the download domain and look for it in proxy and DNS logs across the fleet.",
+    "Reset the user's passwords and revoke sessions; check for new remote access tools or scheduled tasks."
+   ],
+   "attack": [
+    "T1204.004",
+    "T1059"
+   ],
+   "references": [
+    "https://attack.mitre.org/techniques/T1204/004/",
+    "https://www.sentinelone.com/blog/how-clickfix-is-weaponizing-verification-fatigue-to-deliver-rats-infostealers/"
+   ]
+  },
+  {
+   "key": "filefix-browser-spawned-script",
+   "name": "FileFix: a browser launched a script host that downloads or runs code",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "parent_any": [
+     "chrome.exe",
+     "msedge.exe",
+     "firefox.exe",
+     "brave.exe",
+     "opera.exe",
+     "iexplore.exe"
+    ],
+    "process_any": [
+     "powershell.exe",
+     "pwsh.exe",
+     "mshta.exe",
+     "cmd.exe",
+     "wscript.exe",
+     "cscript.exe",
+     "curl.exe",
+     "finger.exe",
+     "conhost.exe"
+    ],
+    "command_any": [
+     "http://",
+     "https://",
+     "iex",
+     "invoke-expression",
+     "downloadstring",
+     "downloadfile",
+     "downloaddata",
+     "iwr ",
+     "irm ",
+     "invoke-webrequest",
+     "invoke-restmethod",
+     "frombase64string",
+     "-encodedcommand",
+     "-enc ",
+     "@ssl",
+     "davwwwroot",
+     "net.webclient",
+     "start-bitstransfer"
+    ]
+   },
+   "description": "FileFix moves ClickFix into the file upload window's address bar, so the browser itself starts PowerShell or mshta and the Run box history (RunMRU) shows nothing. A browser starting a script host with a download command is a strong sign of it, or of a drive-by exploit.",
+   "what_to_do": [
+    "Isolate the host and keep the browser history and downloads folder.",
+    "Block the site and payload domain; search proxy logs for other visitors.",
+    "Reset the user's credentials and revoke sessions."
+   ],
+   "attack": [
+    "T1204.004",
+    "T1059.001",
+    "T1189"
+   ],
+   "references": [
+    "https://blog.polyswarm.io/the-evolution-of-clickfix-mapping-the-growing-fix-family",
+    "https://www.huntress.com/blog/dont-sweat-clickfix-techniques"
+   ]
+  },
+  {
+   "key": "clickfix-webdav-rundll32",
+   "name": "Rundll32 or net use loading code from a WebDAV share (ClickFix WebDAV variant)",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "process_any": [
+     "rundll32.exe",
+     "net.exe",
+     "net1.exe",
+     "cmd.exe",
+     "regsvr32.exe"
+    ],
+    "command_any": [
+     "@ssl",
+     "davwwwroot",
+     "@80\\",
+     "@443\\",
+     "davclnt"
+    ]
+   },
+   "description": "A newer ClickFix variant avoids PowerShell: rundll32 loads a DLL straight from a WebDAV share (\\\\host@SSL\\...), or net use maps the share and runs a script from it. Running code from an internet WebDAV share has almost no legitimate use.",
+   "what_to_do": [
+    "Isolate the host and block the WebDAV host at the proxy and firewall.",
+    "Look for the DLL or script it loaded and for new persistence.",
+    "Consider blocking outbound WebDAV (the WebClient service) where it isn't needed."
+   ],
+   "attack": [
+    "T1218.011",
+    "T1204.004",
+    "T1105"
+   ],
+   "references": [
+    "https://www.cyberproof.com/blog/clickfix-keeps-evolving-rundll32-ordinal-execution-over-webdav/",
+    "https://atos.net/en/lp/cybershield/investigating-a-new-click-fix-variant"
+   ]
+  },
+  {
+   "key": "finger-exe-execution",
+   "name": "finger.exe used to fetch commands (ClickFix and loader tradecraft)",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "process_any": [
+     "finger.exe"
+    ]
+   },
+   "description": "finger.exe is a decades-old utility with no business use today. ClickFix campaigns use it to pull the next command over TCP port 79 and pipe it into cmd, delivering Lumma, NetSupport and other payloads.",
+   "what_to_do": [
+    "Isolate the host and block outbound TCP 79.",
+    "Find what the finger output was piped into and what that started.",
+    "Reset the user's credentials; consider blocking finger.exe with application control."
+   ],
+   "attack": [
+    "T1105",
+    "T1204.004"
+   ],
+   "references": [
+    "https://www.huntress.com/blog/dont-sweat-clickfix-techniques"
+   ]
+  },
+  {
+   "key": "nslookup-txt-payload",
+   "name": "nslookup TXT query used to fetch a payload (DNS smuggling)",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "process_any": [
+     "nslookup.exe"
+    ],
+    "ancestor_any": [
+     "cmd.exe",
+     "powershell.exe",
+     "pwsh.exe",
+     "explorer.exe",
+     "conhost.exe"
+    ],
+    "command_any": [
+     "-q=txt",
+     "-type=txt",
+     "-querytype=txt",
+     "set type=txt",
+     "-qt=txt"
+    ]
+   },
+   "description": "Recent ClickFix chains ask DNS for a TXT record and run the answer as the next command, so no web download appears. nslookup reading TXT records from a command interpreter is rare outside a few admin tasks.",
+   "what_to_do": [
+    "Isolate the host and check what ran after the lookup.",
+    "Block the queried domain at DNS and look for it across the fleet."
+   ],
+   "attack": [
+    "T1071.004",
+    "T1105",
+    "T1204.004"
+   ],
+   "references": [
+    "https://threadlinqs.com/blog/TL-2026-0118-clickfix-dns-smuggling/"
+   ]
+  },
+  {
+   "key": "headless-conhost-from-explorer",
+   "name": "Headless console host started from Explorer (hidden ClickFix command)",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "process_any": [
+     "conhost.exe",
+     "cmd.exe",
+     "powershell.exe",
+     "curl.exe"
+    ],
+    "ancestor_any": [
+     "explorer.exe"
+    ],
+    "command_any": [
+     "--headless"
+    ]
+   },
+   "description": "Newer ClickFix commands start conhost.exe --headless from the Run box so the console window never appears while cmd and curl fetch the payload. Explorer starting a headless console is not a normal user action.",
+   "what_to_do": [
+    "Isolate the host and read the child commands of the headless console.",
+    "Block the payload domain and reset the user's credentials."
+   ],
+   "attack": [
+    "T1564.003",
+    "T1204.004"
+   ],
+   "references": [
+    "https://www.huntress.com/blog/dont-sweat-clickfix-techniques",
+    "https://github.com/Sergio-Albea-Git/Threat-Hunting-KQL-Queries/blob/main/ClickFix-Commands/README.md"
+   ]
+  },
+  {
+   "key": "macos-clickfix-terminal",
+   "name": "macOS ClickFix: Terminal command downloads and runs a script",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "process_any": [
+     "bash",
+     "sh",
+     "zsh",
+     "curl",
+     "osascript"
+    ],
+    "command_any": [
+     "base64 -d |",
+     "base64 -d|",
+     "base64 --decode |",
+     "base64 --decode|",
+     "| bash",
+     "|bash",
+     "| sh",
+     "|sh",
+     "| zsh",
+     "|zsh"
+    ],
+    "command_none": [
+     "brew.sh",
+     "githubusercontent.com/homebrew",
+     "sh.rustup.rs",
+     "get.docker.com"
+    ]
+   },
+   "description": "Mac ClickFix lures have the user paste a curl or base64 command into Terminal that is piped straight into a shell; it installs AMOS and other stealers that take Keychain, browser and wallet data. Only alerts the EDR already raised are matched, and well-known installers are excluded.",
+   "what_to_do": [
+    "Isolate the Mac and check for new LaunchAgents and files in /tmp, ~/Library and /Users/Shared.",
+    "Reset the user's passwords and revoke browser sessions; treat the Keychain as exposed.",
+    "Block the download domain."
+   ],
+   "attack": [
+    "T1204.004",
+    "T1059.004",
+    "T1555.001"
+   ],
+   "references": [
+    "https://ransom-isac.org/blog/macos-clickfix-amos-campaign/",
+    "https://thehackernews.com/2026/08/over-250-clickfix-domains-use-browser.html"
+   ]
+  },
+  {
+   "key": "macos-osascript-password-prompt",
+   "name": "macOS fake password prompt from osascript (stealer)",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1056",
+     "T1555",
+     "T1204"
+    ],
+    "process_any": [
+     "osascript",
+     "bash",
+     "sh",
+     "zsh"
+    ],
+    "command_all": [
+     "display dialog",
+     "hidden answer"
+    ],
+    "command_any": [
+     "password"
+    ]
+   },
+   "description": "Mac stealers such as AMOS show a fake system dialog through osascript to get the login password, which unlocks the Keychain. Legitimate software doesn't ask for the password this way.",
+   "what_to_do": [
+    "Isolate the Mac; treat the login password, Keychain, browser logins and crypto wallets as stolen.",
+    "Reset the password from another device and revoke sessions."
+   ],
+   "attack": [
+    "T1056.002",
+    "T1555.001"
+   ],
+   "references": [
+    "https://ransom-isac.org/blog/macos-clickfix-amos-campaign/",
+    "https://www.netskope.com/blog/macos-clickfix-lures-deploy-applescript-stealer-persistent-rat"
+   ]
+  },
+  {
+   "key": "quick-assist-handoff-to-rmm",
+   "name": "Remote access tool started from a Quick Assist session (help desk vishing)",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1219",
+     "T1059",
+     "T1105",
+     "T1204",
+     "T1218"
+    ],
+    "ancestor_any": [
+     "quickassist.exe"
+    ]
+   },
+   "description": "Help desk impersonation calls get the user to open Quick Assist, then the caller installs a lasting remote access tool or runs commands; Talos saw this lead to ransomware in 2026. Any alert under a Quick Assist session means the remote person is acting on the host.",
+   "what_to_do": [
+    "End the Quick Assist session and isolate the host.",
+    "Ask the user who called and from what number; warn the help desk.",
+    "Remove any remote access tool installed and reset the user's credentials."
+   ],
+   "attack": [
+    "T1219",
+    "T1566.004"
+   ],
+   "references": [
+    "https://blog.talosintelligence.com/ir-trends-q3-2026/"
+   ]
+  },
+  {
+   "key": "office-spawns-downloader",
+   "name": "Office app started a script host that downloads or runs code",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1140",
+     "T1202",
+     "T1036",
+     "T1071",
+     "T1129"
+    ],
+    "parent_any": [
+     "winword.exe",
+     "excel.exe",
+     "powerpnt.exe",
+     "outlook.exe",
+     "onenote.exe",
+     "msaccess.exe",
+     "mspub.exe"
+    ],
+    "process_any": [
+     "powershell.exe",
+     "pwsh.exe",
+     "cmd.exe",
+     "mshta.exe",
+     "wscript.exe",
+     "cscript.exe",
+     "rundll32.exe",
+     "regsvr32.exe",
+     "certutil.exe",
+     "curl.exe",
+     "bitsadmin.exe"
+    ],
+    "command_any": [
+     "http://",
+     "https://",
+     "iex",
+     "invoke-expression",
+     "downloadstring",
+     "downloadfile",
+     "downloaddata",
+     "iwr ",
+     "irm ",
+     "invoke-webrequest",
+     "invoke-restmethod",
+     "frombase64string",
+     "-encodedcommand",
+     "-enc ",
+     "@ssl",
+     "davwwwroot",
+     "net.webclient",
+     "start-bitstransfer"
+    ]
+   },
+   "description": "A document or email that makes Word, Excel, Outlook or OneNote start PowerShell or mshta with a download is a malicious attachment running; productivity apps don't download code that way.",
+   "what_to_do": [
+    "Isolate the host and find the document or email that opened it.",
+    "Purge the email from every mailbox and block the sender and the download domain."
+   ],
+   "attack": [
+    "T1566.001",
+    "T1204.002",
+    "T1059.001"
+   ],
+   "references": [
+    "https://attack.mitre.org/techniques/T1566/001/"
+   ]
+  },
+  {
+   "key": "comsvcs-lsass-minidump",
+   "name": "LSASS dumped with comsvcs.dll MiniDump",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1003",
+     "T1218",
+     "T1055"
+    ],
+    "process_any": [
+     "rundll32.exe"
+    ],
+    "command_all": [
+     "comsvcs",
+     "minidump"
+    ]
+   },
+   "description": "rundll32 comsvcs.dll MiniDump writes LSASS memory to a file using only built-in Windows parts, a favorite of ransomware crews for stealing every cached password on the host.",
+   "what_to_do": [
+    "Isolate the host, find and delete the dump file.",
+    "Reset every account that logged on to the host recently, privileged ones first."
+   ],
+   "attack": [
+    "T1003.001",
+    "T1218.011"
+   ],
+   "references": [
+    "https://attack.mitre.org/techniques/T1003/001/"
+   ]
+  },
+  {
+   "key": "kernel-driver-service-from-user-path",
+   "name": "Kernel driver service created from a user or temp folder (EDR killer)",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1543",
+     "T1562",
+     "T1068",
+     "T1014",
+     "T1569"
+    ],
+    "process_any": [
+     "sc.exe",
+     "cmd.exe",
+     "powershell.exe"
+    ],
+    "command_all": [
+     "type= kernel"
+    ],
+    "command_any": [
+     "\\temp\\",
+     "\\appdata\\",
+     "\\users\\public\\",
+     "\\programdata\\",
+     "\\downloads\\"
+    ]
+   },
+   "description": "EDR killers load a vulnerable signed driver (BYOVD) as a kernel service from a dropped file, then use it to stop security tools before ransomware runs. Real drivers install from System32, not from temp or user folders.",
+   "what_to_do": [
+    "Isolate the host immediately; ransomware often follows within hours.",
+    "Check whether the EDR sensor is still reporting on this and nearby hosts.",
+    "Enable the Microsoft vulnerable driver blocklist."
+   ],
+   "attack": [
+    "T1543.003",
+    "T1562.001",
+    "T1068"
+   ],
+   "references": [
+    "https://mine2.io/blog/2026-03-18-edr-killers-deception-survives/",
+    "https://web-assets.esetstatic.com/wls/en/papers/threat-reports/eset-threat-report-h12026.pdf"
+   ]
+  },
+  {
+   "key": "package-install-secret-harvest",
+   "name": "Package install script reading secrets (npm supply chain worm)",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1552",
+     "T1105",
+     "T1195",
+     "T1567",
+     "T1041"
+    ],
+    "ancestor_any": [
+     "node.exe",
+     "node",
+     "npm",
+     "bun",
+     "bun.exe",
+     "npm.cmd"
+    ],
+    "command_any": [
+     "trufflehog",
+     ".npmrc",
+     "gh auth token",
+     "npm_token",
+     "github_token",
+     "aws_secret_access_key",
+     ".aws/credentials",
+     ".git-credentials",
+     "gcloud auth print-access-token"
+    ]
+   },
+   "description": "Worms in the Shai-Hulud family run from an npm install hook and hunt the developer's machine for npm, GitHub and cloud tokens to publish more poisoned packages. A package install reading those secrets is the worm, not a build step.",
+   "what_to_do": [
+    "Isolate the machine and rotate its npm, GitHub and cloud credentials from a clean device.",
+    "Find the package and version that ran and remove it from lockfiles.",
+    "Check the developer's GitHub for new repositories, workflows or published packages."
+   ],
+   "attack": [
+    "T1195.002",
+    "T1552.001",
+    "T1567"
+   ],
+   "references": [
+    "https://unit42.paloaltonetworks.com/monitoring-npm-supply-chain-attacks/",
+    "https://www.zscaler.com/blogs/security-research/tracking-shai-hulud-inside-chaindrop-npm-worm"
+   ]
+  },
+  {
+   "key": "browser-credentials-by-script",
+   "name": "Browser or password store read by a script host (infostealer)",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1555",
+     "T1539",
+     "T1552"
+    ],
+    "process_any": [
+     "powershell.exe",
+     "pwsh.exe",
+     "python.exe",
+     "pythonw.exe",
+     "node.exe",
+     "wscript.exe",
+     "cscript.exe",
+     "mshta.exe",
+     "rundll32.exe",
+     "regsvr32.exe",
+     "msbuild.exe",
+     "osascript"
+    ]
+   },
+   "description": "Infostealers, often installed by ClickFix, read saved browser passwords, cookies and password stores from a script host or LOLBin; the stolen sessions are a leading way into companies in 2026. Browsers and password managers read their own stores, scripts don't.",
+   "what_to_do": [
+    "Isolate the host.",
+    "Reset every password saved in the user's browsers and revoke all their sessions and tokens (SSO, email, SaaS).",
+    "Find how the stealer arrived (a pasted command, a download) and block it."
+   ],
+   "attack": [
+    "T1555.003",
+    "T1539"
+   ],
+   "references": [
+    "https://lyrie.ai/research/research/infostealer-identity-breach-defense-playbook-2026"
+   ]
+  },
+  {
+   "key": "amsi-bypass",
+   "name": "AMSI bypass attempted in PowerShell",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "title_any": [
+     "amsi"
+    ]
+   },
+   "description": "Turning off the Antimalware Scan Interface lets PowerShell run malicious script unscanned; admin scripts never need to.",
+   "what_to_do": [
+    "Isolate the host and read the PowerShell that followed.",
+    "Look for the same script on other hosts."
+   ],
+   "attack": [
+    "T1562.001"
+   ],
+   "references": [
+    "https://attack.mitre.org/techniques/T1562/001/"
+   ]
+  },
+  {
+   "key": "zerologon-netlogon-exploit",
+   "name": "Zerologon or Netlogon exploitation attempt",
+   "kind": "alert",
+   "severity": "critical",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "title_any": [
+     "zerologon",
+     "netlogon"
+    ]
+   },
+   "description": "Zerologon lets an attacker on the network take over a domain controller's machine account and the whole domain; attempts mean someone inside is going for domain admin.",
+   "what_to_do": [
+    "Find the source host of the attempt and isolate it.",
+    "Check that every domain controller has the Netlogon secure channel fixes and enforcement mode on.",
+    "Review domain controller logons and replication right after the attempt."
+   ],
+   "attack": [
+    "T1210",
+    "T1068"
+   ],
+   "references": [
+    "https://attack.mitre.org/techniques/T1210/"
+   ]
+  },
+  {
+   "key": "script-from-downloaded-archive",
+   "name": "Script run straight from a downloaded archive (zip, rar, 7z, iso)",
+   "kind": "alert",
+   "severity": "high",
+   "match": {
+    "sources": [
+     "crowdstrike"
+    ],
+    "technique_ids": [
+     "T1059",
+     "T1204",
+     "T1105",
+     "T1218",
+     "T1027",
+     "T1036"
+    ],
+    "process_any": [
+     "wscript.exe",
+     "cscript.exe",
+     "mshta.exe"
+    ],
+    "ancestor_any": [
+     "explorer.exe"
+    ],
+    "command_any": [
+     ".zip.",
+     "\\temp\\7z",
+     "\\temp\\rar$",
+     "\\temp\\wz",
+     ".iso\\",
+     ".img\\",
+     ".vhd\\",
+     ".vhdx\\"
+    ]
+   },
+   "description": "Phishing mails a zip (\"invoice\", \"invite\") holding a .js, .vbs or .hta; double-clicking it runs the script from the temporary folder Windows extracts it to. Business scripts don't run from inside a downloaded archive.",
+   "what_to_do": [
+    "Isolate the host and find the email or download the archive came from.",
+    "Purge the email from every mailbox and block the sender and any domain the script reached.",
+    "Consider making .js, .vbs and .hta open in Notepad by default."
+   ],
+   "attack": [
+    "T1204.002",
+    "T1566.001",
+    "T1059.007"
+   ],
+   "references": [
+    "https://attack.mitre.org/techniques/T1204/002/",
+    "https://attack.mitre.org/techniques/T1553/005/"
    ]
   }
  ]

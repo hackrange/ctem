@@ -11,12 +11,36 @@
     <p class="page-header__sub">Generic, reusable detections. Hunts run these first, for free, and only pay the AI for what they don't
       explain; each high-fidelity AI finding becomes a new rule so the same finding never costs tokens twice.</p>
   </div>
-  <button type="button" class="btn btn--primary" id="tr-new">Add a rule</button>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <button type="button" class="btn btn--primary" id="tr-new">Add a rule</button>
+    <button type="button" class="btn btn--ghost" id="tr-import-open">Import rules</button>
+    <a class="btn btn--ghost" href="/api/v1/threat-rules/framework" download title="Give this file to any AI to write rules this page can import">Rule framework</a>
+    <a class="text-sm" href="/api/v1/threat-rules/framework?vocabulary=true" download
+       title="The framework plus the alert titles, techniques and process names this install sees (no hosts, people or addresses)">with alert vocabulary</a>
+  </div>
 </div>
 {% include "partials/admin_tabs.html" %}
 <div class="panel"><div id="tr-body" style="overflow:auto"><p class="text-sm text-muted" style="padding:14px">Loading...</p></div></div>
+<div class="panel" id="tr-import" hidden style="margin-top:16px;max-width:860px">
+  <div class="panel__header"><span class="panel__title">Import rules</span></div>
+  <div style="padding:14px;display:grid;gap:10px">
+    <p class="text-sm text-muted" style="margin:0">Paste or upload the JSON another AI wrote from the Rule framework file ({"rules":[...]}). Each rule is
+      checked like one typed here and added turned off, for you to test, review and turn on.</p>
+    <input type="file" id="tr-import-file" accept=".json,application/json" class="text-sm">
+    <textarea id="tr-import-json" class="input text-mono" rows="8" style="width:100%" aria-label="Rules JSON"></textarea>
+    <div><button type="button" class="btn btn--primary" id="tr-import-go">Import</button> <button type="button" class="btn btn--ghost" id="tr-import-cancel">Cancel</button></div>
+    <div id="tr-import-out" class="text-sm" role="status"></div>
+  </div>
+</div>
 <div class="panel" id="tr-edit" hidden style="margin-top:16px;max-width:860px">
   <div class="panel__header"><span class="panel__title" id="tr-edit-title">Rule</span></div>
+  <div id="tr-ai" hidden style="padding:14px 14px 0;display:grid;gap:8px">
+    <label class="text-sm">Describe what to detect and the AI drafts high-fidelity rules from this install's own alerts
+      <textarea id="tr-ai-ask" class="input" rows="3" maxlength="2000" style="width:100%"
+        placeholder="e.g. ClickFix and FileFix: a pasted command from the Run box or a browser that downloads and runs a payload"></textarea></label>
+    <div><button type="button" class="btn btn--ghost" id="tr-ai-go">Draft with AI</button> <span id="tr-ai-msg" class="text-sm" role="status"></span></div>
+    <div id="tr-ai-out"></div>
+  </div>
   <form id="tr-form" style="padding:14px;display:grid;gap:10px">
     <label class="text-sm">Name <input id="tr-name" class="input" maxlength="120" required style="width:100%"></label>
     <div style="display:flex;gap:12px;flex-wrap:wrap">
@@ -24,12 +48,14 @@
       <label class="text-sm">Severity <select id="tr-sev" class="filter-select"><option>critical</option><option selected>high</option><option>medium</option><option>low</option></select></label>
       <label class="text-sm"><input type="checkbox" id="tr-enabled" checked> Enabled</label>
     </div>
-    <label class="text-sm">Match (JSON). Alert: <span class="text-mono">{"technique_ids":["T1482"],"title_any":["nltest"],"sources":["crowdstrike"],"min_hosts":1}</span>;
-      Splunk: <span class="text-mono">{"spl":"search index=... | stats count by host"}</span>. Never a host, user or address: rules must be generic.
+    <label class="text-sm">Match (JSON). Alert: <span class="text-mono">{"technique_ids":["T1059"],"ancestor_any":["explorer.exe"],"process_any":["powershell.exe"],"command_any":["iex","http"]}</span>;
+      Splunk: <span class="text-mono">{"spl":"search index=... | stats count by host"}</span>. Also title_none, process_none, parent_any, command_all, command_none,
+      min_hosts, min_alerts (see the Rule framework). Never a host, user or address: rules must be generic.
       <textarea id="tr-match" class="input text-mono" rows="5" style="width:100%"></textarea></label>
     <label class="text-sm">Why it matters <textarea id="tr-desc" class="input" rows="2" maxlength="600" style="width:100%"></textarea></label>
     <label class="text-sm">What to do (one per line) <textarea id="tr-todo" class="input" rows="3" style="width:100%"></textarea></label>
-    <div><button type="submit" class="btn btn--primary">Save</button> <button type="button" class="btn btn--ghost" id="tr-cancel">Cancel</button>
+    <div><button type="submit" class="btn btn--primary">Save</button> <button type="button" class="btn btn--ghost" id="tr-try">Test on 30 days</button>
+      <button type="button" class="btn btn--ghost" id="tr-cancel">Cancel</button>
       <span id="tr-msg" class="text-sm" role="status"></span></div>
   </form>
 </div>

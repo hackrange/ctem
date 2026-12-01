@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.39.3  
+> Version: 1.40.0  
 > License: MIT
 
 ## Install
@@ -85,7 +85,7 @@ impact       = CVSS and asset criticality                                       
 |---|---|
 | Risk grades | A-F with % for every device and user |
 | CVE chaining | Hosts with reachable findings in one subnet form likely chains, scored 0 to 10 from their worst CVSS; pivot points are ranked by how many chains fixing them would cut, then KEV, then risk |
-| Threat Curated Rules | Generic detections the AI learns from its high-fidelity findings, plus 45 built-in ones for common and current attacks added once CrowdStrike is enabled; hunts run them first for free and only pay the AI for what's new (Admin > Threat Curated Rules) |
+| Threat Curated Rules | Generic detections the AI learns from its high-fidelity findings, plus 63 built-in ones for common and current attacks (ClickFix and its FileFix, WebDAV, finger, DNS and macOS variants, help desk vishing, EDR killers, npm worms, infostealers) added once CrowdStrike is enabled; hunts run them first for free and only pay the AI for what's new. A rule can require the alerting process, its parent or grandparent and words in its command line, and rule out benign ones, so it fires on the attack and not on admin work. **Add a rule** can ask the AI to draft rules from a description, each tested on the last 30 days of alerts before you save it; **Rule framework** downloads a JSON file any other AI can write rules from, and **Import rules** takes its answer (imported rules start off for review) (Admin > Threat Curated Rules) |
 | Cloud findings | CSPM checks graded on their own terms (severity, public exposure, identity), with provider, account, region, resource and ARN, and the tool's fix steps in the Fix queue (Rapid7 InsightCloudSec, read-only) |
 | Audit Log | Admin > Audit Log: sign-ins (success, each refusal and why, MFA enrollment, sign-out, with address and browser; never a password, code or a typed name that matches no account), integration changes (who, vendor, name and the names of the settings changed, never their values), and the other actions marked audited in this README; CSV export is formula-injection safe |
 | View as | Admins see CTEM as one person does to check their access: read-only, 30 minutes at most, never as another admin, all in the Audit Log (Admin > Users) |
