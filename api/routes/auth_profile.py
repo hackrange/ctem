@@ -38,6 +38,16 @@ async def totp_status(current_user: User = Depends(get_current_user)):
     return {"totp_enabled": bool(current_user.totp_enabled)}
 
 
+def _fresh_sign_in(request: Request, user: User) -> None:
+    import time
+
+    from api.auth import step_up
+    signed = request.session.get("signed_in_at")
+    if step_up.active_until(request, user) is None and (
+            not isinstance(signed, int) or time.time() - signed > step_up.SSO_FRESH_SECONDS):
+        raise HTTPException(403, detail="Sign out and back in, then set up your authenticator within 10 minutes.")
+
+
 @router.post("/api/v1/auth/totp/setup")
 async def self_totp_setup(
     request: Request,
@@ -51,6 +61,10 @@ async def self_totp_setup(
             raise HTTPException(400, detail="Enter your current authenticator code to replace it")
         await local.verify_totp(current_user.username, body.current_code, current_user.totp_secret, str(current_user.id),
                                 current_user.totp_seal)
+    elif not current_user.password_hash:
+        # An SSO-only account's first authenticator becomes its step-up factor. Ask for the same proof step-up asks of it
+        # now (a sign-in under 10 minutes old), so someone holding the session can't enroll their own and pass step-up.
+        _fresh_sign_in(request, current_user)
     secret = local.generate_totp_secret()
     request.session["totp_pending"] = encrypt(secret)
     uri = local.totp_provisioning_uri(secret, current_user.username)

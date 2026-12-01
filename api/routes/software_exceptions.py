@@ -41,10 +41,11 @@ class ExceptionBody(BaseModel):
 async def _pair(db, u: User, title_id: uuid.UUID, device_id: uuid.UUID) -> tuple[SoftwareTitle, Device]:
     if not can(u, "software.manage"):
         raise HTTPException(404)
-    t, d = await db.get(SoftwareTitle, str(title_id)), await db.get(Device, str(device_id))
-    if t is None or d is None:
+    from api.routes.devices import _visible_device
+    t = await db.get(SoftwareTitle, str(title_id))
+    if t is None:
         raise HTTPException(404)
-    return t, d
+    return t, await _visible_device(device_id, u, db)   # 404 for absent and not yours alike, as set_exceptions does
 
 
 @router.put("/{title_id}/exceptions/{device_id}")

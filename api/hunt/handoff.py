@@ -49,7 +49,9 @@ def ticket_text(issue: dict) -> tuple[str, str, str]:
         *[f"  {n}. {s}" for n, s in enumerate(issue.get("what_to_do", []), 1)],
         "", f"Raised by open-ctem Threat Hunt at {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC",
     ]
-    plain = "\n".join(lines)
+    # Text in the data can steer what the AI writes: a link in it must not arrive clickable in a ticket or an email
+    from api.hunt.ai import defang
+    subject, plain = defang(subject), defang("\n".join(lines))
     return subject, plain, f"<pre style=\"font-family:monospace\">{html.escape(plain)}</pre>"
 
 

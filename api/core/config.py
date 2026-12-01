@@ -4,6 +4,9 @@ from functools import lru_cache
 from typing import Literal
 
 from pydantic import Field, field_validator
+
+_PLACEHOLDER_SECRETS = {"changeme", "change-me", "change_me", "secret", "secret_key", "secretkey", "password", "default",
+                        "your-secret-key", "your_secret_key", "replace-me", "replace_me"}
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -65,7 +68,7 @@ class Settings(BaseSettings):
     public_url: str | None = None
     # The reverse proxy whose X-Forwarded-For / -Proto are believed (a hostname; empty = none). See api/core/trusted_proxy.py
     trusted_proxy_host: str = Field("", max_length=253, pattern=r"^[A-Za-z0-9.-]*$")
-    app_version: str = "1.44.1"
+    app_version: str = "1.44.2"
     # Country assumed for directory phone numbers with no country of their own (ISO 3166 alpha-2)
     phone_default_region: str = Field("US", pattern=r"^[A-Za-z]{2}$")
     # Comma-separated prefixes of admin/alt accounts that belong to a person (sulocal_jdoe -> jdoe)
@@ -119,6 +122,16 @@ class Settings(BaseSettings):
             bytes.fromhex(clean)
         except ValueError:
             raise ValueError("must be valid hexadecimal")
+        return clean
+
+    @field_validator("secret_key")
+    @classmethod
+    def _not_a_placeholder(cls, v: str) -> str:
+        # It signs sessions and CSRF tokens: the example file's placeholder (or a stock word) would let anyone mint a
+        # session. Only known placeholders are refused, so no working installation stops starting.
+        clean = v.strip()
+        if not clean or "REPLACE_" in clean.upper() or clean.lower() in _PLACEHOLDER_SECRETS:
+            raise ValueError("SECRET_KEY is still a placeholder: set it to a random value (openssl rand -hex 32)")
         return clean
 
     @field_validator("oidc_issuer", mode="before")

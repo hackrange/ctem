@@ -10,6 +10,7 @@ from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
 
 log = logging.getLogger("open-ctem.splunk")
+SEARCH_MAX_SECONDS = 90   # one hunt search, at most
 
 
 def legacy_ssl_mode(config: dict) -> str:
@@ -78,11 +79,14 @@ class SplunkConnector(BaseConnector):
         params = {
             "search": spl, "output_mode": "json", "exec_mode": "oneshot",
             "count": max_rows, "earliest_time": earliest, "latest_time": latest,
+            # Splunk finalizes the search after this long, the same moment CTEM stops waiting for it: a heavy search
+            # (or one steered to "all time") can't keep running on the search head after CTEM has given up
+            "max_time": SEARCH_MAX_SECONDS,
         }
         async with safe_client(verify=self._verify) as client:
             resp = await client.post(
                 f"{self._base}/services/search/jobs",
-                auth=(self._username, self._password), data=params, timeout=90.0,
+                auth=(self._username, self._password), data=params, timeout=float(SEARCH_MAX_SECONDS),
             )
             resp.raise_for_status()
         return resp.json().get("results", [])[:max_rows]

@@ -100,10 +100,14 @@ class _Encrypted(TypeDecorator):
     cache_ok = True
     kind = ""
 
-    def __init__(self, context: str = "") -> None:
-        """context: name the column ("table.column") to bind its values to it, for columns holding secrets."""
+    def __init__(self, context: str = "", strict: bool = False) -> None:
+        """context: name the column ("table.column") to bind its values to it, for columns holding secrets.
+        strict: a stored value that isn't an encrypted envelope is refused (read as None), never taken as legacy
+        plaintext: for columns whose every row is sealed, so someone who can write the database but doesn't hold the
+        key can't plant a value the app would trust (and the startup reseal would then make look genuine)."""
         super().__init__()
         self.context = context
+        self.strict = strict
 
     def open(self, value: str) -> str:
         """Strict decrypt of a stored value as this column would (raises on failure)."""
@@ -113,6 +117,9 @@ class _Encrypted(TypeDecorator):
         return encrypt(plaintext, kind=self.kind, context=self.context)
 
     def _unseal(self, value: str | None) -> str | None:
+        if self.strict and value is not None and not looks_sealed(value):
+            log.warning("unencrypted value refused in %s", self.context or self.kind)
+            return None
         return safe_decrypt(value, kind=self.kind, context=self.context)
 
 

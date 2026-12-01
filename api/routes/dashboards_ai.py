@@ -128,11 +128,40 @@ def _question(out) -> dict | None:
     return {"available": True, "question": q, "options": ["".join(ch for ch in o if ch not in "<>") for o in opts if o]} if q else None
 
 
+PER_USER_HOUR = 30   # dashboard AI questions one person may ask in an hour: plenty for building, not for draining the budget
+_local_counts: dict[str, list[float]] = {}   # when Redis can't count
+
+
+async def _within_limit(u) -> bool:
+    """Count this person's dashboard AI question; False once they're over the hourly limit. The AI budget is shared
+    with hunts and alert analysis, so one account looping on these routes mustn't use it up for everyone."""
+    import time
+
+    from api.auth import local
+    key = f"dash_ai:{u.id}"
+    try:
+        r = local._redis()
+        try:
+            n = await r.incr(key)
+            if n == 1:
+                await r.expire(key, 3600)
+        finally:
+            await r.aclose()
+        return n <= PER_USER_HOUR
+    except Exception:  # noqa: BLE001 -- Redis down: count in this process instead of letting it run free
+        now = time.monotonic()
+        seen = [t for t in _local_counts.get(key, []) if now - t < 3600] + [now]
+        _local_counts[key] = seen
+        return len(seen) <= PER_USER_HOUR
+
+
 async def _ask(db, u, prompt: str, max_tokens: int):
     from api.hunt.ai import _extract_json, get_ai
     ai = await get_ai(db)
     if ai is None:
         return None, None
+    if not await _within_limit(u):
+        return True, f"You've used the dashboard AI {PER_USER_HOUR} times this hour. Try again later."
     try:
         reply = await ai.complete(prompt, system=_SYSTEM, max_tokens=max_tokens, timeout=60.0, retries=1, purpose="dashboards")
     except Exception as exc:  # noqa: BLE001 -- the reason is fixed text, never the provider's

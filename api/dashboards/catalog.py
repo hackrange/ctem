@@ -101,6 +101,7 @@ class Ctx:
     decider: bool
     filtered: bool = False            # a widget filter narrowed the devices (snapshot trends can't follow it)
     export: bool = False              # a CSV download: a list widget returns every row, not just the ones shown
+    vulns: bool = True                # may see vulnerability detail (vulns.view); vuln.* and risk.* metrics need it
     access: str = ""                  # device_scope.access_key: changes when this person's tags or assignments do
 
     @property
@@ -115,7 +116,7 @@ class Ctx:
     @property
     def rights_key(self) -> str:
         """What else changes a widget's answer for this viewer: the data they may see, and a full CSV export."""
-        return f"g{int(self.grc)}t{int(self.threats)}d{int(self.decider)}" + ("x" if self.export else "")
+        return f"g{int(self.grc)}t{int(self.threats)}d{int(self.decider)}v{int(self.vulns)}" + ("x" if self.export else "")
 
 
 @dataclass(frozen=True)
@@ -127,7 +128,7 @@ class Metric:
     params: tuple[Param, ...]
     run: Callable[[Ctx, dict], Awaitable[dict]]
     description: str = ""
-    needs: str | None = None          # "grc" | "threats": hidden from people who can't see that data
+    needs: str | None = None          # "grc" | "threats" | "vulns": hidden from people who can't see that data
     per_user: bool = False            # result depends on the person even for fleet-wide roles (e.g. own requests)
     filterable: bool = True           # counts devices, so widget filters (tags, sources...) apply
     as_number: Callable[[Ctx, dict], Awaitable[dict]] | None = None   # a chart that can also show as one number
@@ -148,13 +149,20 @@ class Metric:
 REGISTRY: dict[str, Metric] = {}
 
 
+VULN_FAMILIES = ("vuln", "risk")   # vulnerability detail: only for people who can open the vulnerability pages
+
+
 def metric(m: Metric) -> Metric:
+    if m.needs is None and m.id.split(".", 1)[0] in VULN_FAMILIES:
+        from dataclasses import replace
+        m = replace(m, needs="vulns")
     REGISTRY[m.id] = m
     return m
 
 
 def allowed(m: Metric, ctx: Ctx) -> bool:
-    return m.needs is None or (m.needs == "grc" and ctx.grc) or (m.needs == "threats" and ctx.threats)
+    return m.needs is None or (m.needs == "grc" and ctx.grc) or (m.needs == "threats" and ctx.threats) or (
+        m.needs == "vulns" and ctx.vulns)
 
 
 async def context(db: AsyncSession, user, everything: bool = False) -> Ctx:
@@ -166,7 +174,7 @@ async def context(db: AsyncSession, user, everything: bool = False) -> Ctx:
     scope = None if everything else await device_scope(user, db)
     return Ctx(db=db, user=user, scope=scope,
                grc=can(user, "grc.view"),
-               threats=can(user, "threat.alerts"), decider=can(user, "exceptions.decide"),
+               threats=can(user, "threat.alerts"), decider=can(user, "exceptions.decide"), vulns=can(user, "vulns.view"),
                access="" if scope is None else await access_key(user, db))
 
 

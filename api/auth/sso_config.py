@@ -141,19 +141,29 @@ def env_overrides() -> dict:
     return {"auth_mode": _env_mode(), "oidc": _env_config() is not None}
 
 
+def _issuer_of(config: dict) -> str | None:
+    try:
+        return issuer_for(config.get("provider"), config.get("fields") or {})
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def validate(body: dict, existing: dict, roles: set[str]) -> dict:
     """Admin input -> stored config. Raises ValueError with a message safe to show."""
     provider = body.get("provider")
     if provider not in PROVIDERS:
         raise ValueError("Pick an identity provider")
     fields = {f["key"]: str((body.get("fields") or {}).get(f["key"], "")).strip()[:256] for f in PROVIDERS[provider]["fields"]}
-    issuer_for(provider, fields)  # raises ValueError with a friendly message
+    issuer = issuer_for(provider, fields)  # raises ValueError with a friendly message
     client_id = str(body.get("client_id", "")).strip()
     if not re.fullmatch(r"[A-Za-z0-9._:/@-]{4,256}", client_id):
         raise ValueError("Client ID looks wrong")
     secret = body.get("client_secret")
     if secret in (None, "", "__KEEP__"):
-        secret = existing.get("client_secret", "") if existing.get("provider") == provider else ""
+        # The stored secret only goes back to the identity provider it was made for: pointing the issuer somewhere
+        # else needs the secret typed again, or the next sign-in would hand it to that other host
+        secret = existing.get("client_secret", "") if existing.get("provider") == provider and \
+            _issuer_of(existing) == issuer else ""
     secret = str(secret)
     if not 8 <= len(secret) <= 1024 or any(ord(c) < 32 for c in secret):
         raise ValueError("Enter the client secret")

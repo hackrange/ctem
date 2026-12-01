@@ -34,7 +34,10 @@ _Batch = TypeAdapter(Annotated[Union[LdapBatch, Rapid7Batch, CrowdStrikeBatch, S
 
 async def _json_body(request: Request, model):
     # Parse by hand so unauthenticated callers never get schema hints back
-    if int(request.headers.get("content-length") or 0) > _MAX_BODY:
+    declared = (request.headers.get("content-length") or "0").strip()
+    if not declared.isdigit():   # not a number: refused, never a 500
+        raise HTTPException(400, detail="Invalid payload")
+    if int(declared) > _MAX_BODY:
         raise HTTPException(413, detail="Payload too large")
     raw = await request.body()
     if len(raw) > _MAX_BODY:
@@ -46,7 +49,7 @@ async def _json_body(request: Request, model):
         # Locations and error types only; pydantic's message would echo input, passwords included
         log.info("collector payload rejected: %s", [(e["loc"], e["type"]) for e in exc.errors(include_input=False)][:10])
         raise HTTPException(400, detail="Invalid payload") from None
-    except ValueError:
+    except (ValueError, RecursionError):   # RecursionError: JSON nested too deep to parse
         log.info("collector payload rejected: not JSON")
         raise HTTPException(400, detail="Invalid payload") from None
 
@@ -122,8 +125,8 @@ async def info(db: AsyncSession = Depends(get_session)):
     from api.collector.login import password_off
     from api.core.config import get_settings
     s = get_settings()
-    return {"service": "open-ctem", "version": s.app_version,
-            "password_login": not await password_off(db), "mfa_required": s.mfa_required}
+    # Not whether MFA is required: that tells a password sprayer which installs to try, and the installer doesn't need it
+    return {"service": "open-ctem", "version": s.app_version, "password_login": not await password_off(db)}
 
 
 @router.post("/login-check")

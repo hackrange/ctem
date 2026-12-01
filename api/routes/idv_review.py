@@ -65,6 +65,20 @@ async def _connector(db: AsyncSession, r: IdvRequest, need_actions: bool = True)
     return get_connector("persona", cfg.config or {})
 
 
+def _same_person(me: User, person: User | None, r) -> bool:
+    """Whether the approver is the person the request verifies. A sign-in account and the directory person it belongs
+    to are often two rows, so they match on the same row, Okta id, email or UPN (keyed hashes), any one of them."""
+    if person is None:
+        return bool(r.okta_id and me.okta_id and r.okta_id == me.okta_id)
+    if person.id == me.id:
+        return True
+    for a, b in ((me.okta_id, person.okta_id), (me.okta_id, r.okta_id)):
+        if a and b and a == b:
+            return True
+    mine = {h for h in (me.email_hash, me.upn_hash) if h}
+    return bool(mine & {h for h in (person.email_hash, person.upn_hash) if h})
+
+
 def _audit(db, me: User, action: str, kind: str, rid: str, detail: str) -> None:
     from api.models.settings import AuditLog
     db.add(AuditLog(actor_user_id=str(me.id), actor_username=me.username, action=action, resource_type=kind,
@@ -87,6 +101,8 @@ async def review(request_id: uuid.UUID, body: Review, me: User = Depends(approve
     person = await db.get(User, r.user_id) if r.user_id else None
     if r.state != "review" and not unproven(r, person):
         raise HTTPException(409, detail="Only a request waiting for review can be approved or declined")
+    if _same_person(me, person, r):   # nobody decides their own verification
+        raise HTTPException(403, detail="Another approver has to decide your own verification")
     conn = await _connector(db, r)
     try:
         status = await conn.review(r.inquiry_id, approve, f"CTEM ({me.username}): {reasons[body.reason]}. {body.note}")

@@ -192,6 +192,14 @@ def _no_links(text: str) -> str:
     return _LINK.sub("[link removed]", text)
 
 
+def defang(text: str) -> str:
+    """Links and web addresses written so mail clients and ticket tools can't make them clickable, the usual way to
+    pass an indicator on (hxxps://bad[.]example/x): the analyst still reads it, nobody clicks it by accident."""
+    def one(m):
+        return re.sub(r"(?i)^http", "hxxp", m.group(0)).replace(".", "[.]")
+    return _LINK.sub(one, text or "")
+
+
 def _row_text(lookup: dict) -> str:
     """Every value the lookup really returned (rows only, never the AI-written search), lowercased."""
     if lookup.get("error"):

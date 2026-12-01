@@ -10,7 +10,7 @@ import time
 import collector_common as cc
 import collector_crypto as crypto
 
-AGENT_VERSION = "1.8.3"
+AGENT_VERSION = "1.8.4"
 CONF_DIR = os.environ.get("OCTEM_CONF_DIR", "/etc/open-ctem-collector")
 STATE_DIR = os.environ.get("STATE_DIRECTORY", "/var/lib/open-ctem-collector")
 MODULES = {"ldap": "collector_ldap", "rapid7_console": "collector_rapid7",
@@ -160,9 +160,16 @@ class Shipper:
         pin = self.pins.get(m["kind"]) or {}
         return pin if pin.get("digest") == mine else None
 
+    # TLS trust is decided on this box (the approval file), never by what CTEM sends: a CTEM that has been taken over
+    # must not be able to swap in its own certificate pin or CA and read the credentials these connections carry.
+    LOCAL_ONLY = ("pin", "hec_pin", "ca_file")
+
     def settings_for(self, m):
         pin = self.approved(m)
-        return None if pin is None else {**m["settings"], **pin.get("resolved", {}), "pin": pin.get("pin")}
+        if pin is None:
+            return None
+        sent = {k: v for k, v in m["settings"].items() if k not in self.LOCAL_ONLY}
+        return {**sent, **pin.get("resolved", {}), **{k: pin.get(k) for k in self.LOCAL_ONLY}}
 
     def secrets(self):
         """Unseal everything CTEM sent for us. Plaintext lives in memory only."""

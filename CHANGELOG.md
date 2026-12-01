@@ -7,6 +7,25 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.44.2] - 2026-12-01
+
+Security hardening from an internal code review. Shipper 1.8.4.
+
+### Security
+- An account that signs in only through SSO must have signed in within the last 10 minutes to set up its first authenticator.
+- Dashboard widgets that show vulnerability or risk detail need the vulnerability view permission. They no longer appear in the catalog for roles without it.
+- The dashboard AI routes are limited per person per hour, so one account can't use up the AI budget other features share.
+- The app refuses to start if `SECRET_KEY` is empty or still a placeholder, such as the value in the example file.
+- An unencrypted value in an integration's stored settings is refused, never read as genuine settings, and never sealed at startup. An installation upgrading from a release that predates encrypted settings must start once on an earlier release first.
+- The shipper takes certificate pins and CA files only from its own approval file. Values sent by the server are ignored.
+- A kept SSO client secret is dropped when the issuer changes. It has to be entered again.
+- The public shipper information endpoint no longer says whether MFA is enforced.
+- Software exceptions check that the person may see the asset, as the rest of the asset routes do.
+- An approver can't decide an identity verification about themselves.
+- Links in hunt tickets and emails are defanged, and links are stripped from learned rule descriptions.
+- Splunk hunt searches end on the search head when CTEM stops waiting for them.
+- Deeply nested JSON or a malformed `Content-Length` on the shipper routes gets a 400, not a server error.
+
 ## [1.44.1] - 2026-12-01
 
 ### Fixed

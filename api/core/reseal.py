@@ -70,7 +70,7 @@ async def reseal_secrets(db: AsyncSession) -> int:
         col = model.__table__.c[name]
         rows = (await db.execute(select(col.table.c.id, type_coerce(col, Text)).where(col.isnot(None)))).all()
         for row_id, stored in rows:
-            plain = _plain(stored, legacy_ok=True)
+            plain = _plain(stored, legacy_ok=not getattr(col.type, "strict", False))   # a strict column never adopts plaintext
             if plain is None:
                 skipped += not stored.startswith(enc._V2)
                 continue
