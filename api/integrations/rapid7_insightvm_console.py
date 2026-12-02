@@ -112,13 +112,20 @@ class ConsoleMixin:
             cves = v.get("cves", [])
             if not cves:
                 continue
+            if v.get("id") and v.get("severity"):   # the console's own check: its severity, for console findings
+                mine = (await db.execute(select(Vulnerability).where(Vulnerability.source == "rapid7_insightvm",
+                                                                     Vulnerability.source_vuln_id == v["id"]))).scalars().first()
+                if mine is not None:
+                    mine.severity = mine.severity or v["severity"]
+                    continue
             cve_id = cves[0][:32]
             if (await db.execute(select(Vulnerability).where(Vulnerability.cve_id == cve_id))).scalars().first():
                 continue
             cvss = (v.get("cvss") or {}).get("v3", {}).get("score") or (v.get("cvss") or {}).get("v2", {}).get("score") or 0.0
             db.add(Vulnerability(cve_id=cve_id, cvss_base=float(cvss), title=(v.get("title") or cve_id)[:512],
                                  description=(v.get("description") or {}).get("text") if isinstance(v.get("description"), dict) else v.get("description"),
-                                 source="rapid7_insightvm", source_vuln_id=v.get("id"), cve_ids=[c[:32] for c in cves[:500]]))
+                                 source="rapid7_insightvm", source_vuln_id=v.get("id"), cve_ids=[c[:32] for c in cves[:500]],
+                                 severity=v.get("severity")))
             count += 1
         await db.commit()
         return count

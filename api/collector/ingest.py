@@ -134,10 +134,8 @@ async def track_run(db: AsyncSession, cfg: IntegrationConfig, run_id: str, count
         if KIND_FOR_VENDOR.get(cfg.vendor) == "crowdstrike" and job.started_at:
             await _crowdstrike_finished(db, cfg, run_id, job.started_at)
         if KIND_FOR_VENDOR.get(cfg.vendor) == "rapid7_console" and job.started_at:
-            from api.core.software_ingest import prune_run
-            if await prune_run(db, "rapid7_insightvm", job.started_at) is not None:   # a software pass mirrors the console
-                from api.collector.software_resend import restore
-                await restore(db, str(cfg.id))   # and ends a "send software sooner" request
+            from api.collector.ingest_r7 import run_finished
+            await run_finished(db, cfg, run_id, job.started_at)
     return job
 
 
@@ -208,17 +206,9 @@ async def apply_batch(db: AsyncSession, batch: LdapBatch | Rapid7Batch | CrowdSt
         if batch.detections:
             await cs._cache_threats([d.model_dump(exclude_none=True) for d in batch.detections], db)
         return n + len(batch.detections)
-    from api.integrations.base import pulls
-    from api.integrations.rapid7_insightvm import InsightVMConnector
+    from api.collector.ingest_r7 import apply as rapid7
     cfg = await db.get(IntegrationConfig, integration_id) if integration_id else None
-    want = (cfg.config if cfg else None) or {}   # the integration's Pull options: what it was set not to bring is dropped
-    conn = InsightVMConnector({})
-    n = await conn._console_upsert_assets([a.model_dump(exclude_none=True) for a in batch.assets], db)
-    if pulls(want, "vulns"):
-        n += await conn._console_upsert_vulns([v.model_dump(exclude_none=True) for v in batch.vulnerabilities], db)
-    if batch.software and pulls(want, "software"):
-        from api.core.software_ingest import upsert
-        n += await upsert(db, [s.model_dump(exclude_none=True) for s in batch.software], "rapid7_insightvm")
+    n = await rapid7(db, batch, cfg)
     return n
 
 

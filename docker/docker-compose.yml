@@ -61,6 +61,11 @@ services:
 
   db:
     image: timescale/timescaledb:2.32.0-pg16  # pinned so a backup restores onto the same extension version
+    # Postgres puts parallel query workers' shared hash tables in /dev/shm; Docker's 64 MB default runs out under a
+    # few big dashboard queries at once ("could not resize shared memory segment ... No space left on device")
+    shm_size: ${DB_SHM_SIZE:-2g}
+    # The app opens up to 4 processes x 60 pooled connections, plus the worker's: past Postgres's default 100
+    command: ["postgres", "-c", "max_connections=${DB_MAX_CONNECTIONS:-300}"]
     environment:
       POSTGRES_DB: ${DB_NAME:-openctem}
       POSTGRES_USER: ${DB_USER:-openctem}

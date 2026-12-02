@@ -47,6 +47,7 @@ class Vulnerability(Base, UUIDPrimaryKey, TimestampMixin):
     # infra (hosts, network, cloud) | code (SAST, packages, secrets, IaC) | web (DAST): see api.core.finding_domain
     domain: Mapped[str] = mapped_column(String(8), nullable=False, default="infra", server_default=text("'infra'"), index=True)
     source_vuln_id: Mapped[str | None] = mapped_column(String(256))
+    severity: Mapped[str | None] = mapped_column(String(16))   # the scanner's own word for it (Rapid7: Critical, Severe...)
     cve_ids: Mapped[list | None] = mapped_column(JSON)   # every CVE a scanner check covers (cve_id is the first)
     # Devices with an open finding, refreshed by each scoring run (global view only)
     affected_devices: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False, index=True)
@@ -79,6 +80,8 @@ class Finding(Base, UUIDPrimaryKey, TimestampMixin):
     first_detected: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # when a source stopped reporting it
+    # When the scan behind its current open/closed state ran: an older scan from another feed never flips it back
+    scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_note: Mapped[str | None] = mapped_column(String(200))   # why CTEM closed it (api/integrations/scanner_merge.py)
 
     # Composite risk (recalculated by scoring engine)

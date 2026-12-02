@@ -68,22 +68,6 @@ class LdapComputer(_Lax):
         return v.rstrip("$") if isinstance(v, str) else v
 
 
-class R7Os(_Lax):
-    name: Short | None = None
-
-
-class R7Tag(_Lax):
-    type: Literal["custom", "location", "owner", "criticality"] = "custom"
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
-
-
-class R7Asset(_Lax):
-    hostName: Annotated[str, StringConstraints(strip_whitespace=True, max_length=253)] | None = None
-    ip: Annotated[str, StringConstraints(strip_whitespace=True, max_length=45)] | None = None
-    os: Short | R7Os | None = None
-    tags: list[R7Tag] | None = Field(None, max_length=100)  # None: an older shipper, keep existing tags
-
-
 class R7Software(_Lax):
     """One software version the console found, and the assets it's on (hostnames or IPs)."""
     vendor: Annotated[str, StringConstraints(strip_whitespace=True, max_length=256)] | None = None
@@ -98,27 +82,6 @@ class R7Software(_Lax):
     md5: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Fa-f0-9]{32}$")] | None = None
     hosts: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=253)]] = Field(
         default_factory=list, max_length=5000)
-
-
-class R7Score(_Lax):
-    score: float | None = Field(None, ge=0, le=10)
-
-
-class R7Cvss(_Lax):
-    v2: R7Score | None = None
-    v3: R7Score | None = None
-
-
-class R7Desc(_Lax):
-    text: Annotated[str, StringConstraints(max_length=20000)] | None = None
-
-
-class R7Vuln(_Lax):
-    id: Annotated[str, StringConstraints(max_length=256)] | None = None
-    title: Annotated[str, StringConstraints(max_length=512)] | None = None
-    cves: list[Annotated[str, StringConstraints(pattern=r"^CVE-\d{4}-\d{4,}$")]] = Field(default_factory=list, max_length=200)
-    cvss: R7Cvss | None = None
-    description: Annotated[str, StringConstraints(max_length=20000)] | R7Desc | None = None
 
 
 class _Signal(_Lax):
@@ -242,13 +205,6 @@ class LdapBatch(_Batch):
     kind: Literal["ldap"]
     users: list[LdapUser] = Field(default_factory=list, max_length=MAX_BATCH)
     computers: list[LdapComputer] = Field(default_factory=list, max_length=MAX_BATCH)
-
-
-class Rapid7Batch(_Batch):
-    kind: Literal["rapid7_console"]
-    assets: list[R7Asset] = Field(default_factory=list, max_length=MAX_BATCH)
-    vulnerabilities: list[R7Vuln] = Field(default_factory=list, max_length=MAX_BATCH)
-    software: list[R7Software] = Field(default_factory=list, max_length=MAX_BATCH)   # newer shippers
 
 
 Txt = lambda n: Annotated[str, StringConstraints(strip_whitespace=True, max_length=n, pattern=r"^[^<>\x00-\x1f]*$")]  # noqa: E731
@@ -495,3 +451,6 @@ class NetProbeResult(_Lax):
 class NetProbeBatch(_Batch):
     kind: Literal["netprobe"]
     probes: list[NetProbeResult] = Field(default_factory=list, max_length=MAX_BATCH)
+
+
+from api.collector.schemas_r7 import R7Asset, R7Vuln, Rapid7Batch  # noqa: E402,F401  (moved; kept importable here)

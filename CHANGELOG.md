@@ -7,6 +7,19 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.52.0] - 2026-12-02
+
+Shipper 1.9.0.
+
+### Added
+- Rapid7 console findings through the shipper: "Findings every (hours, 0 = off)" reads the current findings of hosts the console scanned since the last pass, and "Findings, every host, every (hours)" (24 by default) reads every host's. CTEM opens what a host's list has and closes what it no longer lists, counting only checks at the integration's minimum severity. Off until it's set, so upgrading a shipper changes nothing by itself.
+- Newest scan wins between InsightVM's cloud feed and the console: each finding keeps the time of the scan that last opened or closed it, and an older scan from either feed no longer flips it back.
+- The console source is incremental between its whole passes: only hosts whose details changed are sent (every host once a day), software is re-read only for hosts scanned since the last pass (CTEM prunes just those hosts), and the vulnerability catalog reads only its newest additions, falling back to the daily whole read with a warning if the console ignores the date order.
+- Vulnerabilities keep the scanner's own severity (Rapid7: Critical, Severe, Moderate).
+
+### Fixed
+- Dashboards could take minutes or never load: the database container had Docker's 64 MB of shared memory while Postgres was tuned to run up to 32 parallel workers per query, so big dashboard queries failed with "could not resize shared memory segment". The database now gets 2 GB (`DB_SHM_SIZE`) and allows 300 connections (`DB_MAX_CONNECTIONS`; the app's pools can open more than Postgres's default 100). Both apply when the database container is next recreated.
+
 ## [1.51.0] - 2026-12-02
 
 ### Added

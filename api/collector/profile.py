@@ -40,6 +40,8 @@ class Rapid7Settings(_Source):
     username: Short
     vuln_catalog_hours: int = Field(24, ge=1, le=168)
     software_hours: int = Field(24, ge=0, le=168)   # 0 turns software collection off
+    findings_hours: int = Field(0, ge=0, le=168)    # shipper 1.9.0: hosts scanned since the last pass; 0 = off
+    findings_full_hours: int = Field(24, ge=1, le=168)   # every host's findings, so nothing missed stays wrong
 
 
 OnOff = Literal["on", "off"]

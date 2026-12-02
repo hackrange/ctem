@@ -11,7 +11,7 @@ from api.core.config import get_settings
 AGENT_DIR = Path(__file__).parent / "agent"
 # Fixed list, so nothing outside the agent folder can ever be pulled into a download
 AGENT_FILES = ("ctem_collector.py", "collector_core.py", "collector_setup.py", "collector_crypto.py",
-               "collector_common.py", "collector_ldap.py", "collector_rapid7.py", "collector_crowdstrike.py",
+               "collector_common.py", "collector_ldap.py", "collector_rapid7.py", "collector_rapid7_inc.py", "collector_crowdstrike.py",
                "collector_cs_alert.py", "collector_cs_actions.py", "collector_cs_extras.py", "collector_cs_hunt.py", "collector_cs_policies.py", "collector_splunk.py", "collector_netprobe.py",
                "Dockerfile")
 _URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d{1,5})?$")

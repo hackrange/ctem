@@ -12,6 +12,7 @@ from api.integrations.base import BaseConnector, load_sync_state, pulls, registe
 from api.integrations.rapid7_insightvm_console import ConsoleMixin
 from api.models.integration import Vendor
 from api.core import fixes
+from api.integrations.rapid7_scan import _aware, mark, may_close, may_open
 
 log = logging.getLogger("open-ctem.rapid7-insightvm")
 
@@ -250,6 +251,7 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
             vuln.cvss_vector = (v.get("cvss_v3_vector") or v.get("cvss_v2_vector") or "")[:256] or None
             vuln.attack_vector = _attack_vector(v)
             vuln.exploit_available = bool(v.get("exploits"))
+            vuln.severity = str(v.get("severity") or "")[:16] or vuln.severity
         await db.flush()
         for row in (await db.execute(select(Vulnerability.source_vuln_id, Vulnerability.id).where(
                 Vulnerability.source == "rapid7_insightvm",
@@ -290,7 +292,7 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
             dev.os_version = (a.get("os_version") or "")[:128] or dev.os_version
             dev.mac_address = (a.get("mac") or "")[:17] or dev.mac_address
             seen = r7.parse_dt(a.get("last_assessed_for_vulnerabilities") or a.get("last_scan_end"))
-            if seen and (dev.last_seen is None or seen > dev.last_seen):
+            if seen and (dev.last_seen is None or seen > _aware(dev.last_seen)):
                 dev.last_seen = seen
             if a.get("ip"):
                 dev.ip, dev.ip_hash = a["ip"], search_hash(a["ip"])
@@ -304,6 +306,7 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
             if pruned is not None and seen is not None and seen <= pruned:
                 continue   # cleaned up as gone and not scanned since: an old scan never brings its findings back
 
+            scan = min(_aware(seen) or datetime.now(timezone.utc), datetime.now(timezone.utc))   # this answer's scan (newest wins)
             existing = {f.vuln_id: f for f in (await db.execute(select(Finding).where(
                 Finding.device_id == dev.id, Finding.source == "rapid7_insightvm"))).scalars()}
             seen_now: dict[str, set[str]] = {}   # vuln id -> ports it was found on in this answer
@@ -323,8 +326,11 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
                     db.add(finding)
                     existing[vuln_id] = finding
                 if finding.status == FindingStatus.remediated:
+                    if not may_open(finding, scan):
+                        continue   # the console saw a newer scan of this host without it
                     finding.status = FindingStatus.open  # it came back, sadly
                     finding.closed_at = finding.closed_note = None   # whatever closed it, Rapid7 still sees it
+                mark(finding, scan)
                 finding.first_detected = r7.parse_dt(f.get("first_found"))
                 finding.last_seen = r7.parse_dt(f.get("last_found"))
                 # Found on a listening port, or by a local check with none tied to it (a fact from this scan)
@@ -344,16 +350,17 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
                 count += 1
             for f in a.get("remediated", []):
                 vuln_id = vuln_ids.get(f.get("vulnerability_id"))
-                if vuln_id is not None and vuln_id in existing:
+                if vuln_id is not None and vuln_id in existing and may_close(existing[vuln_id], scan):
                     existing[vuln_id].status = FindingStatus.remediated
+                    mark(existing[vuln_id], scan)
             if getattr(self, "last_mode", "full") == "full" and vuln_ids:
-                _close_unlisted(a, existing.values(), FindingStatus)
+                _close_unlisted(a, existing.values(), FindingStatus, scan)
             await fixes.save(db, solutions)
             await db.commit()
         return count
 
 
-def _close_unlisted(asset: dict, findings, FindingStatus) -> None:
+def _close_unlisted(asset: dict, findings, FindingStatus, scan=None) -> None:
     """A full answer lists all Rapid7 still has on the host; whatever it dropped unannounced is gone too."""
     listed = {str(f.get("vulnerability_id")) for f in asset.get("same", []) + asset.get("new", [])}
     now = datetime.now(timezone.utc)
@@ -363,7 +370,10 @@ def _close_unlisted(asset: dict, findings, FindingStatus) -> None:
         sid = row.source_id or ""
         aid, _, vid = sid.partition(":")
         if aid == str(asset["id"]) and vid and vid not in listed and len(sid) < 256:   # a cut-off id can't be matched
+            if scan is not None and not may_close(row, scan):
+                continue   # the console saw a newer scan that still lists it
             row.status, row.closed_at = FindingStatus.remediated, now
+            mark(row, scan)
             row.closed_note = "Rapid7 no longer lists it on this host"
 
 
