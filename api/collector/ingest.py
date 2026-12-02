@@ -60,8 +60,13 @@ async def authenticate(request: Request, db: AsyncSession) -> CollectorToken:
         log.warning("collector %s used from unlisted ip %s", tok.id, ip)
         raise _deny()
     await _rate_limit(tok.id)
-    tok.last_seen = datetime.now(timezone.utc)
-    tok.last_seen_ip = ip
+    now = datetime.now(timezone.utc)
+    last = tok.last_seen if tok.last_seen is None or tok.last_seen.tzinfo else tok.last_seen.replace(tzinfo=timezone.utc)
+    if last is None or now - last >= timedelta(seconds=60) or tok.last_seen_ip != ip:
+        # Its own short transaction: left pending, the row stayed locked until the upload's batch committed, so a
+        # box's other uploads and check-ins queued behind one slow batch and timed out at the proxy (504)
+        tok.last_seen, tok.last_seen_ip = now, ip
+        await db.commit()
     return tok
 
 

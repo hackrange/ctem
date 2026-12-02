@@ -1,6 +1,7 @@
 """SSRF-safe outbound HTTP client. DNS-pinned, blocks private/metadata IPs."""
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import os
 import socket
@@ -38,7 +39,13 @@ class SSRFBlocked(ValueError):
 
 
 class SSRFUnresolvable(ValueError):
-    """Destination doesn't resolve (yet)."""
+    """Destination doesn't resolve (yet). transient: the resolver failed for now (try again), not "no such name"."""
+    transient = False
+
+
+# A resolver that's briefly unavailable shouldn't fail a long sync: the transport tries again after these pauses
+_DNS_RETRY_SECONDS = (1.0, 3.0, 8.0)
+_TRANSIENT_DNS = {socket.EAI_AGAIN} | ({socket.EAI_SYSTEM} if hasattr(socket, "EAI_SYSTEM") else set())
 
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
@@ -80,7 +87,9 @@ def _resolve_and_validate(host: str) -> str | None:
     try:
         info = socket.getaddrinfo(host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
     except socket.gaierror as e:
-        raise SSRFUnresolvable(f"DNS resolution failed for {host!r}") from e
+        err = SSRFUnresolvable(f"DNS resolution failed for {host!r}")
+        err.transient = e.errno in _TRANSIENT_DNS
+        raise err from e
     addrs = [sockaddr[0] for *_, sockaddr in info]
     # Every answer must be clean, or a mixed record set could sneak one through
     if not addrs or any(_is_blocked(a) for a in addrs):
@@ -95,7 +104,14 @@ class _SSRFTransport(httpx.AsyncHTTPTransport):
         if request.url.scheme not in ("http", "https"):
             raise SSRFBlocked(f"Only http/https allowed, got {request.url.scheme!r}")
         host = request.url.host
-        ip = _resolve_and_validate(host)
+        for pause in (*_DNS_RETRY_SECONDS, None):
+            try:
+                ip = _resolve_and_validate(host)
+                break
+            except SSRFUnresolvable as e:
+                if not e.transient or pause is None:
+                    raise
+                await asyncio.sleep(pause)
         if ip is not None:
             # Pin: connect to the vetted IP, keep Host and TLS SNI on the name. A copy is sent, so the client's own
             # request keeps the name and redirects are judged (and resolved) against it, not against the IP

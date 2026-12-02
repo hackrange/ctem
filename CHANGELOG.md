@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.52.1] - 2026-12-02
+
+### Fixed
+- A shipper's uploads and check-ins could time out at the proxy (504) together: every request updated the shipper's "last seen" in the same transaction as its batch, so one slow batch held that row locked while the box's other sources and check-ins waited. The heartbeat is now saved on its own right away, at most once a minute.
+- One momentary DNS failure (the resolver answering "try again") failed a whole sync, such as a long InsightVM full sync. Outbound fetches now retry a temporary DNS failure three times over about 12 seconds; a name that doesn't exist still fails at once, and every answer is checked against blocked addresses as before.
+
 ## [1.52.0] - 2026-12-02
 
 Shipper 1.9.0.
