@@ -19,8 +19,12 @@ MAX_ASSETS = 200_000   # a runaway answer stops here, with a warning on the card
 MAX_PAGES = MAX_ASSETS // PAGE + 10   # and a trickle (one new asset per full page) stops here
 # (path, paging style, extra params): v4.0 first, then v3.0
 ASSETS = (("/api/v4.0/assets", "start_at", {"expand": "labels"}), ("/api/v3.0/assets", "offset", {}))
-RULES = (("/api/v4.0/visibility/policy/rules", "offset", {}), ("/api/v3.0/visibility/policy/rules", "offset", {}))
+RULES = (("/api/v4.0/visibility/policy/rules", "start_at", {}), ("/api/v3.0/visibility/policy/rules", "offset", {}))
 LABEL_GROUPS = (("/api/v4.0/label-groups", "offset", {}), ("/api/v3.0/visibility/label-groups", "offset", {}))
+# Enforcement mode lives on the agent list, not on the asset
+AGENTS = (("/api/v4.0/agents", "offset_max",
+           {"fields": "asset_id,enforcement_mode,enforcement_operating_mode,status,alerts"}),)
+INCIDENT_DAYS = 7
 
 
 def _os(asset: dict) -> str | None:
@@ -65,10 +69,25 @@ class GuardicoreConnector(BaseConnector):
             if rules is None:
                 self.warnings.append("this Guardicore has no policy rules API, so segmentation can't lower risk scores")
                 return
-            groups = gp.groups_of(await self._pages(token, LABEL_GROUPS) or [])
-            index = gp.Index(rules, groups)
+            groups_raw = await self._pages(token, LABEL_GROUPS) or []
+            groups = gp.groups_of(groups_raw)
+            try:
+                agents = gp.agents_of(await self._pages(token, AGENTS) or [])
+            except httpx.HTTPStatusError as e:   # without it no host counts as enforcing: no discount, but a listing
+                agents = {}
+                self.warnings.append(f"couldn't read agents' enforcement mode (Guardicore answered {e.response.status_code}); "
+                                     "segmentation won't lower scores")
+            for a in assets:
+                a["_enforcement"] = agents.get(str(a.get("id") or ""))
+            index = gp.Index(rules, groups, members=gp.has_memberships(assets))
             rows, unjudged = gp.per_device(index, assets, getattr(self, "_devices", {}))
             await gp.store(db, rows)
+            try:   # the Firewall tab's listing; scoring's rows are already in
+                await gp.store_views(db, gp.views(rules, groups_raw, groups, assets, getattr(self, "_devices", {})))
+            except Exception:
+                await db.rollback()
+                log.warning("Guardicore rule listing failed", exc_info=True)
+                self.warnings.append("couldn't list the segmentation rules for the Firewall tab; the last listing stays for up to a week")
             if index.skipped:
                 self.warnings.append(f"{index.skipped} rule target(s) name label groups that couldn't be read; "
                                      "their blocks don't lower scores")
@@ -113,7 +132,8 @@ class GuardicoreConnector(BaseConnector):
         server that ignores the offset would otherwise hand back page one forever)."""
         out, seen, at = [], set(), 0
         for _ in range(MAX_PAGES):
-            params = {**extra, **({"limit": PAGE, "offset": at} if style == "offset" else {"max_results": PAGE, "start_at": at})}
+            params = {**extra, **({"limit": PAGE, "offset": at} if style == "offset" else
+                                  {"max_results": PAGE, "offset": at} if style == "offset_max" else {"max_results": PAGE, "start_at": at})}
             resp = await client.get(f"{self._base}{path}", headers={"Authorization": f"Bearer {token}"}, params=params)
             if resp.status_code == 404 and at == 0:
                 return None
@@ -134,17 +154,28 @@ class GuardicoreConnector(BaseConnector):
         return out
 
     async def _list_incidents(self, token: str) -> list[dict]:
-        """Pull recent policy violations and lateral movement incidents."""
-        async with safe_client() as client:
-            resp = await client.get(
-                f"{self._base}/api/v3.0/incidents",
-                headers={"Authorization": f"Bearer {token}"},
-                params={"limit": 500, "severity": "HIGH,MEDIUM"},
-            )
-        if resp.status_code == 404:
+        """Recent incidents (the list is v3.0 only, and wants a time window in epoch milliseconds). Optional: a
+        refusal is a note on the card, never the end of the sync."""
+        import time
+
+        import httpx
+        now = int(time.time() * 1000)
+        try:
+            async with safe_client() as client:
+                resp = await client.get(f"{self._base}/api/v3.0/incidents", headers={"Authorization": f"Bearer {token}"},
+                                        params={"from_time": now - INCIDENT_DAYS * 86_400_000, "to_time": now, "limit": 500})
+            if resp.status_code == 404:
+                return []
+            resp.raise_for_status()
+            body = resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            code = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else None
+            log.warning("Guardicore incidents failed: %s", type(e).__name__)
+            self.warnings = [*getattr(self, "warnings", []),
+                             f"couldn't read incidents{f' (Guardicore answered {code})' if code else ''}; assets and rules still synced"]
             return []
-        resp.raise_for_status()
-        return resp.json().get("objects", [])
+        objs = body.get("objects") if isinstance(body, dict) else None
+        return [i for i in objs if isinstance(i, dict)] if isinstance(objs, list) else []
 
     async def _upsert(self, assets: list[dict], db: AsyncSession) -> int:
         from api.models.device import Device, DeviceType
@@ -193,15 +224,16 @@ class GuardicoreConnector(BaseConnector):
 
         for inc in incidents[:200]:
             key = f"threat_alert_guardicore_{inc.get('id', '')}"
+            side = lambda k: inc[k].get("name") if isinstance(inc.get(k), dict) else None  # noqa: E731
             payload = {
                 "source": "guardicore",
                 "id": inc.get("id"),
                 "severity": inc.get("severity", ""),
                 "type": inc.get("incident_type", ""),
                 "description": inc.get("description"),
-                "source_asset": inc.get("source_asset", {}).get("name"),
-                "destination_asset": inc.get("destination_asset", {}).get("name"),
-                "affected_assets": [a.get("name") for a in inc.get("affected_assets", [])],
+                "source_asset": side("source_asset"),
+                "destination_asset": side("destination_asset"),
+                "affected_assets": [a.get("name") for a in inc.get("affected_assets") or [] if isinstance(a, dict)][:50],
             }
             result = await db.execute(select(AppSetting).where(AppSetting.key == key))
             setting = result.scalar_one_or_none() or AppSetting(key=key, is_sensitive=False)

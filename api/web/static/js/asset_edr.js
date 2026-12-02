@@ -1,9 +1,8 @@
-// The asset page's Firewall, USB and Posture tabs (admins and cyber): the host firewall's effective ruleset, the
+// The asset page's Firewall, USB and Posture tabs (admins and cyber): every firewall layer (asset_firewall.js), the
 // device control (USB) policy and the EDR's posture checks (disk encryption among them), as the EDR reported them. A tab appears only when the EDR reports that policy for this asset.
 // Everything shown goes through esc().
 window.AssetEdr = (() => {
   const $ = id => document.getElementById(id);
-  const CHIP = { Allow: 'chip--low', Block: 'chip--critical', Watch: 'chip--medium' };
 
   function addTab(key, label) {
     const bar = document.querySelector('.dev-tabs');
@@ -25,37 +24,6 @@ window.AssetEdr = (() => {
   }
 
   const when = t => (t ? `Reported ${esc(new Date(t).toLocaleString())}` : '');
-
-  function firewall(panel, d) {
-    let showOff = false;
-    const draw = () => {
-      const rules = d.rules.filter(r => showOff || r.enabled);
-      const hidden = d.rules.length - rules.length;
-      panel.innerHTML = `<div class="panel__header" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-          <span class="panel__title">Host firewall rules <span class="chip ${d.enforced ? 'chip--low' : 'chip--medium'}" style="font-size:.7rem;vertical-align:middle">${esc(d.state)}</span></span>
-          <span style="display:flex;gap:10px;align-items:center"><span class="text-sm text-muted">${when(d.reported_at)}</span>
-            <label class="tk-radio text-sm"><input type="checkbox" id="fw-off"${showOff ? ' checked' : ''}> Disabled rules${hidden ? ` (${hidden})` : ''}</label></span></div>
-        <p class="text-sm text-muted" style="margin:8px 14px">Evaluated top to bottom; the first rule that matches decides. ${d.enforced ? '' : 'The policy isn\'t enforced, so these rules only describe what it would do.'}</p>
-        <div style="overflow:auto"><table class="data-table"><thead><tr><th>#</th><th>Action</th><th>Direction</th><th>Protocol</th>
-          <th>Remote address</th><th>FQDN</th><th>Remote port</th><th>Local address</th><th>Local port</th><th>Rule</th></tr></thead><tbody>
-        ${rules.map(r => `<tr${r.enabled ? '' : ' style="opacity:.55"'}${r.default ? ' class="fw-default"' : ''}>
-            <td class="text-sm text-muted">${r.n == null ? '' : esc(r.n)}</td>
-            <td><span class="chip ${CHIP[r.action] || 'chip--info'}">${esc(r.action)}</span>${
-              r.logged ? '<div class="text-muted" style="font-size:.7rem;margin-top:2px" title="Falcon logs each match">Logged</div>' : ''}</td>
-            <td class="text-sm">${esc(r.direction)}</td><td class="text-sm">${esc(r.protocol)}</td>
-            <td class="text-sm text-mono">${esc(r.remote)}</td>
-            <td class="text-sm text-mono">${r.fqdn ? esc(r.fqdn) : '<span class="text-muted">--</span>'}</td>
-            <td class="text-sm text-mono">${esc(r.remote_port)}</td>
-            <td class="text-sm text-mono">${esc(r.local)}</td><td class="text-sm text-mono">${esc(r.local_port)}</td>
-            <td class="text-sm">${r.default ? `<i>${esc(r.name)}</i>` : esc(r.name || '')}${r.enabled ? '' : ' <span class="text-muted">(disabled)</span>'}${
-              r.program ? `<div style="font-size:.75rem">Program: <span class="text-mono">${esc(r.program)}</span></div>` : ''}${
-              r.description ? `<div class="text-muted" style="font-size:.75rem">${esc(r.description)}</div>` : ''}</td></tr>`).join('')
-          || '<tr><td colspan="10" class="text-muted text-sm" style="text-align:center;padding:14px">No rules reported.</td></tr>'}
-        </tbody></table></div>`;
-      $('fw-off').onchange = e => { showOff = e.target.checked; draw(); };
-    };
-    draw();
-  }
 
   function usb(panel, d) {
     const cls = d.classes || [];
@@ -137,10 +105,10 @@ window.AssetEdr = (() => {
     if (window.AssetPentest && AssetPentest.mount) AssetPentest.mount(panel, d);
   }
 
-  async function one(id, kind, label, draw) {
+  async function one(id, kind, label, draw, path) {
     let d;
     try {
-      const r = await fetch(`/api/v1/devices/${encodeURIComponent(id)}/${kind}`, { headers: { Accept: 'application/json' } });
+      const r = await fetch(`/api/v1/devices/${encodeURIComponent(id)}/${path || kind}`, { headers: { Accept: 'application/json' } });
       if (!r.ok) return;   // not for this viewer, or not reported
       d = await r.json();
     } catch (e) { return; }
@@ -154,7 +122,7 @@ window.AssetEdr = (() => {
   // An existing panel of the page (the cloud firewall) shown as a tab instead
   function adopt(key, label, panel) {
     const bar = document.querySelector('.dev-tabs');
-    if (!bar || !panel || $(`tab-${key}`)) return;
+    if (!bar || !panel || $(`tab-${key}`) || (key === 'cloud' && AssetFirewall.shown())) return;   // the Firewall tab has it
     const tab = document.createElement('button');
     Object.assign(tab, { type: 'button', id: `tab-${key}`, textContent: label });
     tab.setAttribute('role', 'tab');
@@ -171,7 +139,7 @@ window.AssetEdr = (() => {
   }
 
   function mount(id) {
-    one(id, 'firewall', 'Firewall', firewall);
+    one(id, 'firewall', 'Firewall', AssetFirewall.draw, 'firewall/effective');   // every layer: host, cloud, segmentation
     one(id, 'usb', 'USB', usb);
     one(id, 'posture', 'Posture', posture);
     one(id, 'pentest', 'Pentest', pentest);

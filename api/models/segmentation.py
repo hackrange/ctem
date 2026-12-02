@@ -19,3 +19,15 @@ class DeviceSegmentation(Base):
     # [{"name", "kind": "block"|"allow", "protos": [...]|None, "ports": [[lo, hi]...]|None, "except": [[lo, hi]...]}]
     rules: Mapped[list] = mapped_column(JSON, nullable=False)
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class DeviceRuleView(Base):
+    """The rules a segmentation tool applies to a device, as shown on its Firewall tab (api/core/firewall_view.py).
+    Display only: scoring never reads it. No foreign key, for the same reason as above."""
+    __tablename__ = "device_rule_view"
+
+    device_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), primary_key=True)       # guardicore
+    # {"state": "Enforced"|..., "rules": [{"action", "direction", "protocol", "ports", "remote", "program", "name"}]}
+    body: Mapped[dict] = mapped_column(JSON, nullable=False)
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

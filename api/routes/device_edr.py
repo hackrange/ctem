@@ -90,6 +90,16 @@ async def device_firewall(device_id: uuid.UUID, u: User = Depends(require("devic
     return {"available": True, "edr": d.edr_vendor, **ruleset(pol)}
 
 
+@router.get("/{device_id}/firewall/effective")
+async def device_firewall_effective(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
+                                    db: AsyncSession = Depends(get_session)):
+    """Every firewall layer on this host in one list: host firewall, cloud firewall and segmentation, a rule the
+    layers share shown once with each layer's tag (api/core/firewall_view.py)."""
+    from api.core.firewall_view import of_device
+    d = await _device(device_id, u, db)
+    return await of_device(db, d)
+
+
 @router.get("/{device_id}/usb")
 async def device_usb(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
                      db: AsyncSession = Depends(get_session)):

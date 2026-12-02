@@ -7,6 +7,19 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.47.0] - 2026-12-02
+
+### Added
+- The asset page's Firewall tab shows every firewall layer on the host in one list: the host firewall (tagged by its EDR, CS for CrowdStrike), the cloud firewall (Cloud) and segmentation (GC for Guardicore). A rule two layers share is one row carrying both tags. Each layer shows whether it's enforced and when it was reported, and the list filters by layer, direction and disabled rules. Cloud rows say when a port is open to the internet.
+- Guardicore keeps, per device, the rules that apply to it for that tab: inbound rules aimed at it or at anyone, and outbound rules naming it as the source, with labels, groups and assets shown by name.
+
+### Changed
+- For admins and cyber, the separate Cloud Firewall tab is folded into the Firewall tab; everyone else still sees it.
+- Guardicore follows its published v4.0 API: rules are read a page at a time by start_at (only the first page was read before), a rule counts only once published unchanged, only an allow in an override section can cancel a block, label groups are matched by the membership Guardicore reports for each asset, and a host counts as enforcing only when the agent list says Enforcing, online, with no alert that enforcement is paused, offline or partial.
+
+### Fixed
+- Guardicore syncs failed with 400 on the incidents list, so no assets or rules were read. The incidents call now sends the time window it requires, and a refusal is a note on the card instead of a failed sync.
+
 ## [1.46.0] - 2026-12-02
 
 ### Added
