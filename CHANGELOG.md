@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.46.0] - 2026-12-02
+
+### Added
+- Guardicore segmentation rules lower risk scores where they really block. Each sync reads the rules (and the label groups they name) with GETs only and keeps the rules that cover each device. A flaw on a listening service is discounted 40% only when every port it listens on is blocked from any source by an enabled, published, unscheduled block rule aimed at the device itself, no allow rule could reach any of those ports, and the device's agent reports it enforces policy. The reason names the rule. Anything that can't be read fails closed (no discount), a device that two Guardicore assets map to gets none, rules not reported for a week stop counting, and the card warns when the rules, some label groups, or some agents' enforcement can't be read.
+- Guardicore uses its v4.0 API, with assets read along with their labels, and falls back to v3.0 on older servers.
+
+### Fixed
+- Guardicore never adjusted risk scores. The setting it wrote didn't exist on devices and the scoring discount was never switched on, even though the README said Guardicore policies adjust scores.
+
 ## [1.45.1] - 2026-12-02
 
 ### Fixed

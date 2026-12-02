@@ -28,6 +28,7 @@ class ControlContext:
     usb_blocked: bool | None = None
     memory_flaw: bool = False               # the flaw is memory corruption (what exploit mitigations target)
     host_firewall: tuple | None = None      # (factor, reason) for this finding's ports
+    segmentation: tuple | None = None       # (factor, reason): a segmentation tool blocks this finding's ports (api/scoring/segmentation.py)
     threat_actors: list | None = None       # adversaries the EDR's threat intel ties to this flaw
     port_closed: str | None = None          # NodeZero tested the host and the port wasn't open: why, for the reason
     device_type: str | None = None          # workstation, server...: a client-side flaw is reached differently on each
@@ -72,7 +73,10 @@ def apply_multipliers(base_score: float, ctx: ControlContext) -> tuple[float, li
     elif ctx.host_firewall_blocks_vector:
         score *= 0.5
         reasons.append("Host firewall blocks attack vector (-50%)")
-    if ctx.network_segmentation_blocks:
+    if ctx.segmentation:
+        score *= ctx.segmentation[0]
+        reasons.append(ctx.segmentation[1])
+    elif ctx.network_segmentation_blocks:
         score *= 0.6
         reasons.append("Network segmentation blocks path (-40%)")
     if ctx.edr_active:

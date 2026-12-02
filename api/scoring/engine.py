@@ -59,6 +59,20 @@ async def _edr_facts(device: Device, db: AsyncSession) -> dict:
             "firewall": get(device.edr_firewall_policy, "firewall"), "usb_blocked": device.usb_storage_blocked}
 
 
+async def _segmentation_rows(device: Device, db: AsyncSession) -> list:
+    """The segmentation rules covering this host, once per host."""
+    from api.models.segmentation import DeviceSegmentation as S
+    return [(r, at) for r, at in (await db.execute(select(S.rules, S.reported_at).where(S.device_id == str(device.id)))).all()]
+
+
+def _segmentation_for(rows: list, f):
+    """Only a flaw on a listening service has ports a segmentation rule can close."""
+    if not rows or f.exposure != "listening" or not f.ports:
+        return None
+    from api.scoring.segmentation import verdict
+    return verdict(rows, f.ports)
+
+
 def _edr_context(edr: dict, f) -> dict:
     """The ControlContext fields for one finding on that host."""
     from api.scoring import edr_controls as ec
@@ -119,6 +133,7 @@ async def _recalculate_device(device: Device, db: AsyncSession) -> RiskScore:
     await risk_model.load(db)   # which model, and its weights
     days_offline = _days_since(device.last_seen)
     edr = await _edr_facts(device, db)
+    seg = await _segmentation_rows(device, db)
     from api.scoring import admin_signin
     admin = admin_signin.factor(device, await admin_signin.context(db))   # an admin signs in here: their creds are exposed
     for f in findings:
@@ -135,6 +150,7 @@ async def _recalculate_device(device: Device, db: AsyncSession) -> RiskScore:
             threat_actors=(f.vuln.threat_actors or None) if f.vuln else None,
             port_closed=port_closed_note(f), admin_signin=admin,
             **_edr_context(edr, f),
+            segmentation=_segmentation_for(seg, f),
         )
         findings_data.append({
             "cvss_base": f.vuln.cvss_base or 0.0,

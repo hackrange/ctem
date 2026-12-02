@@ -201,5 +201,6 @@ class DeviceScoreMark(Base):
 
 
 from api.models import agent_seen as _agent_seen  # noqa: E402,F401 -- its tables travel with Device's
+from api.models import segmentation as _segmentation  # noqa: E402,F401
 from api.core import source_seen as _source_seen  # noqa: E402
 _source_seen.install()

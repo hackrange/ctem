@@ -127,7 +127,10 @@ def reachability(cfg: dict, ctx, device_type: str, is_reachable: bool | None = N
     if ctx.host_firewall and ctx.exposure == "listening":
         value *= ctx.host_firewall[0]
         why += f"; {ctx.host_firewall[1]}"
-    if ctx.network_segmentation_blocks:
+    if ctx.segmentation and ctx.exposure == "listening":
+        value *= ctx.segmentation[0]
+        why += f"; {ctx.segmentation[1]}"
+    elif ctx.network_segmentation_blocks:
         value *= 0.6
         why += "; network segmentation blocks the path"
     return min(1.0, value), why
