@@ -170,9 +170,36 @@ def build_report(s: dict, text: dict, how: str, meta: dict) -> bytes:
     return _doc(story, meta, r, "Findings report", f"Findings report: {v.get('title') or ''}", font, bold)
 
 
-def _decision(r: _Report) -> Table:
-    """One box to tick, with its date where it needs one."""
+def _answer(r: _Report, value: str | None, style: str = "cell") -> Paragraph:
+    """A submitted answer printed in full (a form box would cut a long one off on paper)."""
+    v = (value or "").strip()
+    return Paragraph(r.t(v, 4000).replace("\n", "<br/>") if v else "<i>No answer</i>", r.s[style])
+
+
+def _attested(r: _Report, a: dict) -> list:
+    """Who attested, to what, from where, and whether the stored response still matches its seal."""
+    ok = a.get("seal_ok")
+    rows = [[r.p(k, "small"), r.p(v, "cell", 600)] for k, v in (
+        ("Name", a.get("full_name")), ("Job title", a.get("job_title")), ("Team", a.get("team")), ("Email", f"{a.get('email') or ''} ({'confirmed with a code sent to it' if a.get('email_verified') else 'not confirmed'})"),
+        ("Signed as", a.get("signature")), ("Submitted", a.get("submitted_at")), ("From address", a.get("ip")),
+        ("Browser", a.get("user_agent")), ("Statement", a.get("statement")))]
+    rows.append([r.p("Seal", "small"), Paragraph(
+        f'<font color="{"#2e7d32" if ok else "#c62828"}"><b>{"Intact: unchanged since it was submitted" if ok else "Broken: the stored response was changed after it was submitted"}</b></font>'
+        f"<br/>{r.t(a.get('seal'))}", r.s["cell"])])
+    return [KeepTogether([r.p("ATTESTATION", "h2"), _grid(rows, [FRAME_W * 0.2, FRAME_W * 0.8], head=False, zebra=False)])]
+
+
+def _decision(r: _Report, answers: dict | None = None) -> Table:
+    """One box to tick, with its date where it needs one; a submitted response shows what was proposed."""
     w = FRAME_W - 12
+    if answers is not None:
+        pick, date = answers.get("proposal") or "", answers.get("proposal_date") or ""
+        rows = [[r.p("[x]" if pick == key else "[ ]", "cell"), r.p(label, "cell"), r.p(date if pick == key and dated else "", "cell")]
+                for key, label, dated in (("fix", "Fix by", True), ("exception", "Exception until", True),
+                                          ("controls", "Keep, with the added controls listed above", False))]
+        t = Table(rows, colWidths=[22, w - 22 - 1.3 * inch - 8, 1.3 * inch + 8])
+        t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("BACKGROUND", (0, 0), (-1, -1), SOFT)]))
+        return t
     rows = [[Field("check", f"decision_{key}", 12, 12, tooltip=label), r.p(label, "cell"),
              Field("text", f"decision_{key}_date", 1.3 * inch, tooltip=f"{label}: date (YYYY-MM-DD)") if dated else ""]
             for key, label, dated in (("fix", "Fix by", True), ("exception", "Exception until", True),
@@ -196,15 +223,19 @@ def _signoff(r: _Report) -> Table:
     return t
 
 
-def build_rfi(s: dict, text: dict, how: str, meta: dict) -> bytes:
+def build_rfi(s: dict, text: dict, how: str, meta: dict, answers: dict | None = None, attest: dict | None = None) -> bytes:
+    """The fillable form; with answers (a response sent through its link) the answers printed in full instead."""
+    from api.core.rfi_form import questions
     font, bold, mono, uni = _fonts()
     r = _Report(uni, (font, bold, mono))
     v, acc = s["vuln"], meta["accent_color"]
     now = datetime.now(timezone.utc)
     story = _head(r, s, "REQUEST FOR INFORMATION")
-    ref = f"RFI-{now:%Y%m%d}-{str(v.get('id') or '')[:8].upper()}"
+    ref = meta.get("ref") or f"RFI-{now:%Y%m%d}-{str(v.get('id') or '')[:8].upper()}"
+    filled = answers is not None
     story += [Spacer(1, 6), _grid([[r.p("Reference", "small"), r.p(ref, "cell"), r.p("Issued", "small"), r.p(f"{now:%Y-%m-%d}", "cell")],
-                                   [r.p("To", "small"), Field("text", "owner", FRAME_W * 0.46 - 18, tooltip="Owner of the affected resources"),
+                                   [r.p("To", "small"), r.p(", ".join(x for x in ((attest or {}).get("full_name"), (attest or {}).get("job_title")) if x), "cell") if filled
+                                    else Field("text", "owner", FRAME_W * 0.46 - 18, tooltip="Owner of the affected resources"),
                                     r.p("Response due", "small"),
                                     r.p(f"{now + timedelta(days=14):%Y-%m-%d}", "cell")],
                                    [r.p("From", "small"), r.p(meta["prepared_by"], "cell"), r.p("Affected", "small"), r.p(f"{s['total']} resource(s)", "cell")]],
@@ -218,18 +249,18 @@ def build_rfi(s: dict, text: dict, how: str, meta: dict) -> bytes:
               r.p("The kind of data decides how much exposure is acceptable. Mark each row and name the resources it applies to.", "small")]
     rows = [[r.p(h, "small") for h in ("Type of data", "What it means, with an example", "Yes / No / Unsure", "Which resources")]]
     rows += [[r.p(a, "cell"), Paragraph(f"{r.t(b)} <i>Example: {r.t(c)}</i>", r.s["cell"]),
+              _answer(r, answers.get(f"data{i}_held")) if filled else
               Field("choice", f"data{i}_held", FRAME_W * 0.18 - 18, options=["Not answered", "Yes", "No", "Unsure"], value="Not answered", tooltip=f"{a}: held?"),
-              Field("area", f"data{i}_where", FRAME_W * 0.22 - 18, 34, tooltip=f"{a}: which resources")]
+              _answer(r, answers.get(f"data{i}_where")) if filled else Field("area", f"data{i}_where", FRAME_W * 0.22 - 18, 34, tooltip=f"{a}: which resources")]
              for i, (a, b, c) in enumerate(DATA_CLASSES, start=1)]
     story.append(_grid(rows, [FRAME_W * 0.19, FRAME_W * 0.41, FRAME_W * 0.18, FRAME_W * 0.22]))
-    n = 0
+    numbered = questions(text)
     for part, sec in enumerate(RFI_SECTIONS, start=2):
-        qs = [q for q in text.get("questions") or [] if q["section"] == sec]
-        if not qs:
-            continue
+        qs = [q for q in numbered if q["section"] == sec]
         for i, q in enumerate(qs):
-            n += 1
-            ans = Field("area", f"q{n}", FRAME_W - 16, 0.75 * inch, tooltip=f"Answer to question {n}")
+            n = q["n"]
+            ans = _callout(r, [_answer(r, answers.get(q["id"]), "body")], "#9aa4b2") if filled else \
+                Field("area", q["id"], FRAME_W - 16, 0.75 * inch, tooltip=f"Answer to question {n}")
             head = [r.p(f"PART {part}. {sec.upper()}", "h2")] if i == 0 else []   # a part's heading stays with its first question
             story.append(KeepTogether(head + [Paragraph(f"<b>{n}. {r.t(q['question'])}</b>", r.s["body"]),
                                               r.p(f"Why we ask: {q['why']}", "small") if q.get("why") else Spacer(1, 1),
@@ -245,7 +276,11 @@ def build_rfi(s: dict, text: dict, how: str, meta: dict) -> bytes:
         story += addr + [r.p("For each address above: who is meant to reach it, and what do they get back today?", "body")]
     story += [r.p(f"AFFECTED RESOURCES ({s['total']})", "h2"), _resources(r, s)]
     story += [KeepTogether([r.p("NOTES AND EVIDENCE ATTACHED", "h2"),
+                            _answer(r, answers.get("notes"), "body") if filled else
                             Field("area", "notes", FRAME_W - 4, 1.1 * inch, tooltip="Anything else, and the evidence you attached")])]
-    story += [KeepTogether([r.p("DECISION AND SIGN-OFF", "h2"), _decision(r), Spacer(1, 6), _signoff(r)]),
-              Spacer(1, 10), r.p(HOW.get(how, ""), "small")]
+    story += [KeepTogether([r.p("DECISION AND SIGN-OFF", "h2"), r.p("Proposed by the owner:", "small") if filled else Spacer(1, 1),
+                            _decision(r, answers), Spacer(1, 6), _signoff(r)])]
+    if attest:
+        story += _attested(r, attest)
+    story += [Spacer(1, 10), r.p(HOW.get(how, ""), "small")]
     return _doc(story, meta, r, "Request for information", f"RFI: {v.get('title') or ''}", font, bold)

@@ -15,6 +15,7 @@
     <div id="v-badges" style="display:flex;align-items:center;gap:8px"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end" id="v-pdfs" hidden>
       <a class="btn btn--ghost btn--sm" id="v-report-pdf" data-pdf download title="Executive summary, risk with real-world examples, heat chart, fixes and every affected resource">Findings report (PDF)</a>
+      <button type="button" class="btn btn--primary btn--sm" id="v-rfi-send" hidden title="A link to a fillable form the owner can answer online, save as they go, and attest to">Send RFI link</button>
       <a class="btn btn--ghost btn--sm" id="v-rfi-pdf" data-pdf download title="A formal request for information to the owner: data types held, questions challenging the setup, and a decision sign-off">RFI (PDF)</a>
     </div>
   </div>
@@ -55,6 +56,7 @@
   </div>
   <div id="affected-table"></div>
 </div>
+<div id="v-rfi-links" hidden></div>
 {% endblock %}
 
 {% block extra_scripts %}
@@ -64,6 +66,7 @@
 <script src="{{ static('js/asset_detail.js') }}"></script>
 <script src="{{ static('js/ticket_modal.js') }}"></script>
 <script src="{{ static('js/exception_modal.js') }}"></script>
+<script src="{{ static('js/rfi_links.js') }}"></script>
 <script>
 const R = DataTable.R;
 const $ = id => document.getElementById(id);
@@ -135,6 +138,7 @@ async function loadVuln() {
     $('v-report-pdf').href = `/api/v1/vulns/${encodeURIComponent(v.id)}/report.pdf`;
     $('v-rfi-pdf').href = `/api/v1/vulns/${encodeURIComponent(v.id)}/rfi.pdf`;
     $('v-pdfs').hidden = false;
+    if (!rfiMounted) { rfiMounted = true; RfiLinks.mount($('v-rfi-links'), v.id, $('v-rfi-send')); }   // the send button shows only for those who may
   }
 }
 
@@ -241,7 +245,7 @@ $('affected-table').addEventListener('click', e => {
 
 // Exceptions and false positives: admin and cyber create them for the ticked assets (or all, or a tag); anyone
 // else who can see them sends a request that cyber or an admin approves
-let canExcept = false, canDecide = false;
+let canExcept = false, canDecide = false, rfiMounted = false;
 const picked = new Map();   // finding id -> {id: device id, hostname}
 function pickedLabel() {
   const n = picked.size ? ` (${picked.size})` : '';

@@ -273,5 +273,5 @@
   }
   const PICK_HEAD = '<input type="checkbox" data-pick-all aria-label="Select all on this page" title="Select all on this page">';
 
-  window.CtemFindings = { proof, exceptionForm, post, picker, PICK_HEAD };
+  window.CtemFindings = { proof, exceptionForm, post, picker, PICK_HEAD, dialog, button };
 })();

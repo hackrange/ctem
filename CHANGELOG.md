@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.53.0] - 2026-12-02
+
+### Added
+- Send an RFI as a link: from a vulnerability's page, "Send RFI link" makes a link to an online form that anyone holding it can answer without a CTEM account, for 1 to 30 days. CTEM can email the link to the owner, or you copy it; it is shown once and only a hash of its key is kept. The key travels in the link's #fragment, so it never reaches server logs or other sites.
+- The form is modern and works on phones and in dark mode: a progress bar, a section list that ticks off as parts are finished, Yes / No / Unsure buttons for each type of data, text boxes that grow, a proposal (fix by, time-limited exception, or keep with added controls), and notes. Answers save to the server as they are typed, field by field, so two people can work on it at once, nobody's work is lost, and the next person to open the link sees everything so far with who last edited each answer.
+- Submitting needs every question answered and an attestation: full name, job title, work email, both statements agreed, and the name typed again as a signature. When email is set up, a 6-digit code sent to that email must be entered too (10 minutes, 5 tries, at most 5 codes an hour per link), so the record shows the attester controls the address. CTEM records the time, network address and browser, locks the response, and seals it with an HMAC: the response view and PDF say whether it is still unchanged. The person who sent the link is emailed when it is answered. After submission the link shows only that it was answered, not the answers.
+- What a link shows is fixed when it is made and kept small: the check, the plain-language explanation, the questions, and each affected resource's name, type, environment and region. Never account numbers, public addresses, scores or other findings.
+- The vulnerability's page lists its requests for information with their status (sent, opened, answered, expired, withdrawn), the answers so far or as submitted with who edited what, the attestation and seal, a PDF with the answers printed in full and the attestation, and Withdraw. Reading them follows the vulnerability's page permissions and asset scope; sending and withdrawing need permission to change vulnerabilities. Making and withdrawing links are audited. The form's calls are rate limited per address.
+
 ## [1.52.7] - 2026-12-02
 
 ### Changed
