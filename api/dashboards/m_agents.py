@@ -23,6 +23,8 @@ TOOLS = {"crowdstrike": "edr", "sentinelone": "edr", "msdefender": "edr", "corte
 EDR_NAMES = {"msdefender": ("msdefender", "defender")}
 JOINED = Param("joined", "Directory", ("any", "ad", "not_ad"),
                labels={"any": "All devices", "ad": "Joined to the directory (AD)", "not_ad": "Not joined to the directory"})
+# the same choice in a sentence ("12 of 40 devices joined to the directory"), not the picker's label
+DEVICES = {"any": "devices", "ad": "devices joined to the directory", "not_ad": "devices not joined to the directory"}
 DAYS = Param("days", "Reporting within", ("14", "7", "30"), labels={"7": "7 days", "14": "14 days", "30": "30 days"})
 
 
@@ -146,9 +148,8 @@ async def _table(ctx, p):
         n, rep, silent = await _tool_counts(ctx, base, online, t, cut)
         label = _tool_label(t) + ("" if connected[t] else " (integration off)")
         rows.append([label, n, rep, _cell(silent), _cell(n - rep - silent), _cell(n - rep)])
-    who = JOINED.labels[p["joined"]].lower()
     return {"columns": cols, "rows": rows, "hrefs": [None] * len(rows),
-            "headline": f"{up:,} of {total:,} devices that can run an agent were online in the last {days} days ({who})",
+            "headline": f"{up:,} of {total:,} {DEVICES[p['joined']]} that can run an agent were online in the last {days} days",
             "note": f"Online: seen by any tool, the directory or the network probe in {days} days. Tool rows count online devices only."}
 
 
@@ -167,13 +168,13 @@ async def _number(ctx, p):
             connected = await _connected(ctx.db)
             reps = [_states(t, cut)[1] for t in TOOLS if t in connected]
             n = await _no_data(ctx, base, online, or_(*reps) if reps else None, up)
-        return {"value": n, "note": f"{MEASURE.labels[m]}, {JOINED.labels[p['joined']].lower()}, {days} days"}
+        return {"value": n, "note": f"{MEASURE.labels[m]}: {DEVICES[p['joined']]} that can run an agent, {days}-day window"}
     if tool not in await _connected(ctx.db):
         return {"value": None, "note": f"{_tool_label(tool)} isn't connected"}
     total, rep, silent = await _tool_counts(ctx, base, online, tool, cut)
     n = {"gap": total - rep, "not_installed": total - rep - silent, "silent": silent, "reporting": rep}[m]
-    return {"value": n, "note": f"{_tool_label(tool)}: {MEASURE.labels[m].lower()} of {total:,} online devices "
-                              f"({JOINED.labels[p['joined']].lower()}, {days} days)"}
+    return {"value": n, "note": f"{_tool_label(tool)}: {MEASURE.labels[m].lower()} of {total:,} online "
+                              f"{DEVICES[p['joined']]} ({days}-day window)"}
 
 
 C = "Coverage and tagging"

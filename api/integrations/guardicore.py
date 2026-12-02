@@ -8,10 +8,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.core.ssrf import safe_client
 from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
-from api.core.device_match import add_source, find_device
+from api.core.device_match import add_source, find_device, host_os, type_from_os
 from api.core.device_claim import claim_device
 
 log = logging.getLogger("open-ctem.guardicore")
+PAGE = 1000
+MAX_ASSETS = 200_000   # a runaway answer stops here, with a warning on the card
+MAX_PAGES = MAX_ASSETS // PAGE + 10   # and a trickle (one new asset per full page) stops here
+
+
+def _os(asset: dict) -> str | None:
+    """The asset's OS name. Centra versions spell it differently: a plain "os" string or an "os_info" object."""
+    info = asset.get("os_info")
+    if isinstance(info, dict):
+        for k in ("full_name", "os_display_name", "type"):
+            if isinstance(info.get(k), str) and info[k].strip():
+                return info[k].strip()[:128]
+    v = asset.get("os")
+    return v.strip()[:128] if isinstance(v, str) and v.strip() else None
 
 
 @register(Vendor.guardicore)
@@ -26,6 +40,7 @@ class GuardicoreConnector(BaseConnector):
             return False
 
     async def sync(self, db: AsyncSession) -> int:
+        self.warnings: list[str] = []
         token = await self._get_token()
         assets = await self._list_assets(token)
         incidents = await self._list_incidents(token)
@@ -45,14 +60,28 @@ class GuardicoreConnector(BaseConnector):
         return resp.json()["access_token"]
 
     async def _list_assets(self, token: str) -> list[dict]:
+        """Every asset, a page at a time. Ends on a short page, at total_count, or when a page brings nothing new
+        (a server that ignores offset would otherwise hand back page one forever)."""
+        out, seen, offset = [], set(), 0
         async with safe_client() as client:
-            resp = await client.get(
-                f"{self._base}/api/v3.0/assets",
-                headers={"Authorization": f"Bearer {token}"},
-                params={"limit": 5000},
-            )
-        resp.raise_for_status()
-        return resp.json().get("objects", [])
+            for _ in range(MAX_PAGES):
+                resp = await client.get(f"{self._base}/api/v3.0/assets", headers={"Authorization": f"Bearer {token}"},
+                                        params={"limit": PAGE, "offset": offset})
+                resp.raise_for_status()
+                body = resp.json()
+                page = [a for a in body.get("objects") or [] if isinstance(a, dict)]
+                fresh = [a for a in page if str(a.get("id") or a.get("name")) not in seen]
+                seen.update(str(a.get("id") or a.get("name")) for a in fresh)
+                out += fresh
+                total = body.get("total_count")
+                if len(out) >= MAX_ASSETS:
+                    self.warnings = [*getattr(self, "warnings", []), f"stopped at {MAX_ASSETS:,} assets"]
+                    return out[:MAX_ASSETS]
+                if len(page) < PAGE or not fresh or (isinstance(total, int) and len(out) >= total):
+                    return out
+                offset += len(page)
+        self.warnings = [*getattr(self, "warnings", []), f"stopped after {MAX_PAGES:,} pages"]
+        return out
 
     async def _list_incidents(self, token: str) -> list[dict]:
         """Pull recent policy violations and lateral movement incidents."""
@@ -83,9 +112,14 @@ class GuardicoreConnector(BaseConnector):
                 continue
             dev = await find_device(db, name)
             if dev is None:
-                dev = await claim_device(db, name, device_type=DeviceType.server, source="guardicore")
+                # Guardicore protects workstations too: the OS and the device-type evidence decide, not "server"
+                dev = await claim_device(db, name[:253], device_type=DeviceType.unknown, source="guardicore")
                 await db.flush()
             add_source(dev, "guardicore")
+            os_name = _os(a)
+            if os_name:
+                dev.os = host_os(dev.os, os_name)   # an EDR's or scanner's OS wins; Guardicore fills a gap
+                dev.device_type = type_from_os(dev.os, dev.device_type)
 
             # Mark as network-segmented by Guardicore
             tag_check = await db.execute(

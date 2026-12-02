@@ -7,6 +7,13 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.45.1] - 2026-12-02
+
+### Fixed
+- Guardicore reads every asset a page at a time. Before, it read only the first 5,000 and silently dropped the rest. Paging stops on a short page, at the reported total, or when a page brings nothing new. A runaway answer stops at 200,000 assets, with a warning on the card.
+- A new asset that only Guardicore knows starts as an unidentified device, and its OS from Guardicore decides its type. Before, every one was made a server, workstations included.
+- The security tool coverage table's headline and number widgets' notes read as a sentence ("of 11,034 devices joined to the directory"). Before, they repeated the picker's label in parentheses ("(joined to the directory (ad))").
+
 ## [1.45.0] - 2026-12-01
 
 ### Added
