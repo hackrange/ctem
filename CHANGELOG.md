@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.52.6] - 2026-12-02
+
+### Changed
+- The findings report, RFI and threat alert PDF buttons show that they are working: the button greys out and is disabled, with a spinning wheel and the seconds so far ("Preparing... 12s"), since an AI-written report can take up to a minute. When the PDF arrives it downloads and the page says so; if it fails (signed out, no access, too slow) the page says why instead of nothing happening.
+
 ## [1.52.5] - 2026-12-02
 
 ### Added

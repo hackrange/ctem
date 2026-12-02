@@ -12,7 +12,7 @@
     <h1 class="page-header__title" id="al-title" style="overflow-wrap:anywhere">Loading...</h1>
     <p class="page-header__sub" id="al-sub"></p>
   </div>
-  <div id="al-actions" style="display:flex;align-items:center;gap:8px"></div>
+  <div id="al-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"></div>
 </div>
 
 <div class="panel" id="al-story-panel" style="margin-bottom:16px;display:none;border-left:4px solid var(--severity-high)">
@@ -99,5 +99,6 @@
 <script src="{{ static('js/threat_alert_allow.js') }}"></script>
 <script src="{{ static('js/attack_map.js') }}"></script>
 <script src="{{ static('js/threat_graph.js') }}"></script>
+<script src="{{ static('js/pdf_download.js') }}"></script>
 <script src="{{ static('js/threat_alert.js') }}"></script>
 {% endblock %}

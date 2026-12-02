@@ -13,9 +13,9 @@
   </div>
   <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
     <div id="v-badges" style="display:flex;align-items:center;gap:8px"></div>
-    <div style="display:flex;gap:8px" id="v-pdfs" hidden>
-      <a class="btn btn--ghost btn--sm" id="v-report-pdf" download title="Executive summary, risk with real-world examples, heat chart, fixes and every affected resource">Findings report (PDF)</a>
-      <a class="btn btn--ghost btn--sm" id="v-rfi-pdf" download title="A formal request for information to the owner: data types held, questions challenging the setup, and a decision sign-off">RFI (PDF)</a>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end" id="v-pdfs" hidden>
+      <a class="btn btn--ghost btn--sm" id="v-report-pdf" data-pdf download title="Executive summary, risk with real-world examples, heat chart, fixes and every affected resource">Findings report (PDF)</a>
+      <a class="btn btn--ghost btn--sm" id="v-rfi-pdf" data-pdf download title="A formal request for information to the owner: data types held, questions challenging the setup, and a decision sign-off">RFI (PDF)</a>
     </div>
   </div>
 </div>
@@ -60,6 +60,7 @@
 {% block extra_scripts %}
 <script src="{{ static('js/data_table.js') }}"></script>
 <script src="{{ static('js/asset_cloud.js') }}"></script>
+<script src="{{ static('js/pdf_download.js') }}"></script>
 <script src="{{ static('js/asset_detail.js') }}"></script>
 <script src="{{ static('js/ticket_modal.js') }}"></script>
 <script src="{{ static('js/exception_modal.js') }}"></script>
