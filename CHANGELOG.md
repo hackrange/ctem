@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.52.3] - 2026-12-02
+
+### Changed
+- The shipper's Rapid7 console findings fields say which hosts each reads: "Findings, hosts scanned since the last pass, every (hours; 0 = off)" (the frequent, light pass) and "Findings, all hosts, every (hours)" (the daily whole read). The old labels made the two easy to swap.
+
 ## [1.52.2] - 2026-12-02
 
 Shipper 1.9.1.
