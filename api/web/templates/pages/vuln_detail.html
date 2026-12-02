@@ -11,7 +11,13 @@
     <h1 class="page-header__title" id="v-title">Loading...</h1>
     <p class="page-header__sub" id="v-sub"></p>
   </div>
-  <div id="v-badges" style="display:flex;align-items:center;gap:8px"></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
+    <div id="v-badges" style="display:flex;align-items:center;gap:8px"></div>
+    <div style="display:flex;gap:8px" id="v-pdfs" hidden>
+      <a class="btn btn--ghost btn--sm" id="v-report-pdf" download title="Executive summary, risk with real-world examples, heat chart, fixes and every affected resource">Findings report (PDF)</a>
+      <a class="btn btn--ghost btn--sm" id="v-rfi-pdf" download title="A formal request for information to the owner: data types held, questions challenging the setup, and a decision sign-off">RFI (PDF)</a>
+    </div>
+  </div>
 </div>
 
 <div class="panel" id="v-info-panel">
@@ -124,15 +130,29 @@ async function loadVuln() {
   if (v.domain === 'cloud') $('a-search').placeholder = 'Resource';
   if (!table) startAffected();
   if (v.domain === 'code' || v.domain === 'web' || v.domain === 'cloud') showFound(v);   // cloud: where it is and how to fix it
+  if (/^[0-9a-f-]{36}$/i.test(v.id || '')) {   // both PDFs follow this page's own permissions and asset scope
+    $('v-report-pdf').href = `/api/v1/vulns/${encodeURIComponent(v.id)}/report.pdf`;
+    $('v-rfi-pdf').href = `/api/v1/vulns/${encodeURIComponent(v.id)}/rfi.pdf`;
+    $('v-pdfs').hidden = false;
+  }
 }
 
 // For Code and Web app findings: the scanner's write-up, evidence and fix, from the most recent open finding
 async function showFound(v) {
   try {
-    const r = await fetch(`/api/v1/vulns/${encodeURIComponent(vulnId)}/findings?status=active&sort=last_seen&order=desc&limit=1`, { headers: { Accept: 'application/json' } });
-    const f = r.ok ? ((await r.json()).findings || [])[0] : null;
+    const one = async st => {
+      const r = await fetch(`/api/v1/vulns/${encodeURIComponent(vulnId)}/findings?status=${st}&sort=last_seen&order=desc&limit=1`, { headers: { Accept: 'application/json' } });
+      return r.ok ? ((await r.json()).findings || [])[0] : null;
+    };
+    let f = await one('active'), closed = false;
+    if (!f) {   // nothing open: show the latest closed one and say why the open list is empty, instead of a blank page
+      f = await one('all');
+      closed = !!f;
+      if (closed && $('a-status').value === 'active') { $('a-status').value = 'all'; if (table) table.reload(); }
+    }
     if (!f || !f.details) return;
-    $('v-found').innerHTML = AssetDetail.panel({ ...f, title: v.title, vuln_id: vulnId });
+    const why = closed ? `<div class="text-sm" role="status" style="background:var(--accent-dim);border-radius:8px;padding:8px 12px;margin-bottom:10px">Nothing is open for this vulnerability. The latest finding is <b>${esc(String(f.status || '').replace(/_/g, ' '))}</b>; the list below shows all statuses.</div>` : '';
+    $('v-found').innerHTML = why + AssetDetail.panel({ ...f, title: v.title, vuln_id: vulnId });
     // The tool's headline facts in Details: the advisory's own score next to the grade here, reach, and the fix
     const d = f.details, slot = $('v-info-tool');
     if (slot) {
@@ -235,6 +255,7 @@ const syncPicks = CtemFindings.picker({
 });
 const openForm = kind => CtemFindings.exceptionForm({
   vulnId, label: $('v-title').textContent, devices: [...picked.values()], canDecide, kind,
+  noun: { web: 'site', code: 'repository', cloud: 'resource' }[vdomain] || 'device',
   onDone: () => { picked.clear(); pickedLabel(); table && table.reload(); },
 });
 $('ex-btn').addEventListener('click', () => openForm('exception'));

@@ -7,6 +7,20 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.52.5] - 2026-12-02
+
+### Added
+- Findings report and RFI PDFs on every vulnerability's page. The findings report has a plain-language executive summary with an everyday example, a recommendation (fix now, fix soon, or acceptable with controls), what it means technically, potential risks each with a real-world example, how an attacker could use it, a heat chart of environment by age, recommended fixes simplest first, the scanning tool's own guidance, compensating controls, questions that challenge the current setup, the public addresses to check and every affected resource. The request for information is a formal request to the resources' owner: its purpose, the types of data the resources hold (public, internal, confidential, PII, SPII, PHI, PCI, secrets, regulated) to mark per resource, questions by section (business need, exposure and access, compensating controls, monitoring and response, remediation and exception) each with why it is asked and space to answer, where the current setup adds risk, what an exception needs, and a decision and sign-off block. When AI is turned on it writes the narrative for both audiences from the finding's kinds and counts only (never names, accounts, addresses or hosts), its reply is checked before use and cached until the facts change; without AI, or if it doesn't answer in time, built-in text for the kind of finding (public storage, other public cloud, web, code, infrastructure) is used, and each PDF says which wrote it. Both PDFs follow the page's permissions and asset scope; asking for a fresh AI answer needs permission to change vulnerabilities.
+- Cloud findings list the public addresses to check: where a resource would answer from the internet (storage bucket, static website and a typical file, AI service and OpenAI endpoints, Azure storage, queues and notification topics), worked out from its type, name and region and never fetched by CTEM. They show in the affected list, the finding's details and both PDFs.
+
+### Changed
+- Creating an exception says exactly what it covers: only the vulnerabilities named, never others, and then where. From the vulnerability list the default is now only the assets each vulnerability is open on today (one exception per vulnerability on exactly those devices, sites, repositories or resources). Every asset, or every asset with a tag, are still offered and say that they include assets found or tagged later. The wording uses the right kind of asset for the tab (site, repository, resource).
+- The vulnerability list hides vulnerabilities with nothing affected on every tab, Web apps included (it used to show them there by default). Clear "With affected sites" to see them.
+
+### Fixed
+- A vulnerability whose findings were all closed (for example, marked false positive) showed an empty page. It now shows the latest finding with its status, says nothing is open, and lists all statuses.
+- Environments in reports are read from the resource's own name before its account's, so a staging bucket in a production account counts as staging.
+
 ## [1.52.4] - 2026-12-02
 
 ### Fixed

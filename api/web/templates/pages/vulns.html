@@ -120,10 +120,10 @@ Object.entries(FILTERS).forEach(([k, id]) => { if (initial.get(k)) $(id).value =
 // Where the affected assets are (a Sites link, or the Location picker)
 const where = {};
 Object.entries(LocationFilter.CHIPS).forEach(([k, [re]]) => { const v = initial.get(k); if (k !== 'subnet' && v && re.test(v)) where[k] = v; });
-// "With affected ..." starts checked for Infrastructure and Code, unchecked for Web apps (a site scan's findings
-// matter even before they map to an asset); a link's own choice wins on load
+// "With affected ..." starts checked on every type: a vulnerability with nothing open anywhere is history, not work
+// (web findings always map to a site now); a link's own choice wins on load
 function affectedDefault() {
-  $('filter-affected').checked = vkind !== 'web';
+  $('filter-affected').checked = true;
   const lbl = $('filter-affected-label');
   if (lbl) lbl.textContent = { code: 'With affected repositories', web: 'With affected sites' }[vkind] || 'With affected devices';
 }
@@ -203,7 +203,7 @@ syncPicks = CtemFindings.picker({
   entry: v => ({ vulnId: v.id, label: v.cve_id || v.title }),
 });
 $('ex-btn').addEventListener('click', () => CtemFindings.exceptionForm({
-  vulns: [...picked.values()], canDecide: true,
+  vulns: [...picked.values()], canDecide: true, noun: { web: 'site', code: 'repository', cloud: 'resource' }[vkind] || 'device',
   onDone: () => { picked.clear(); pickedLabel(); table && table.reload(false); },
 }));
 

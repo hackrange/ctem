@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.52.4  
+> Version: 1.52.5  
 > License: MIT
 
 ## Install
@@ -97,6 +97,8 @@ impact       = CVSS and asset criticality                                       
 | KEV + EPSS enrichment | Daily CISA KEV flags and FIRST EPSS scores, refreshed again after every sync (`THREAT_FEEDS_ENABLED=false` to turn off) |
 | Drill-down lists | Device and vulnerability lists with server-side paging, sorting, search, and detail pages (devices -> findings, vulnerabilities -> affected devices) |
 | CSV export | Every list exports all matching rows with its current filters and sort; formula-injection safe |
+| Findings report and RFI | Each vulnerability downloads as a findings report PDF (plain-language executive summary with an everyday example, potential risks, environment-by-age heat chart, fixes simplest first, compensating controls, every affected resource) and a request-for-information PDF for the owner (what types of data the resources hold, from public to PII, SPII, PHI, PCI and secrets; questions that challenge the setup; what an exception needs; sign-off). AI writes the narrative when it is turned on, from kinds and counts only, never names, accounts or addresses; built-in text otherwise. Same permissions and asset scope as the page |
+| Public addresses to check | Cloud findings list the public addresses a resource would answer on (storage buckets and websites, AI service endpoints, queues, topics), worked out from its type and name and never fetched, so security can check whether it is really exposed |
 | No indexing | `X-Robots-Tag` noindex/noai on every response, robots meta on every page, `/robots.txt` disallows all crawlers including AI crawlers |
 | NodeZero reachability | ×2.0 if confirmed exploitable, ×0.3 if confirmed safe |
 | Identity blast radius | Privileged AD group membership raises user risk score |

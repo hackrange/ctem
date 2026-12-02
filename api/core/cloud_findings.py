@@ -12,8 +12,10 @@ def view(f, cvss: float | None) -> dict | None:
     """The finding's cloud details with the reasons for its score, or None for any other kind of finding."""
     if getattr(f, "domain", None) != "cloud":
         return None
+    from api.core.cloud_urls import public_urls
     d = dict(f.details or {})
     d["score_why"] = cloud_score.score(f.details, cvss)[1]
+    d["public_urls"] = public_urls(d)   # where security checks whether it is really exposed
     return d
 
 

@@ -5,6 +5,11 @@
   const SIGNAL = { public: ['high', 'Public or internet-facing'], identity: ['medium', 'Identity or admin rights'], hygiene: ['info', 'Logging or housekeeping'] };
   const mono = v => (v ? `<span class="text-mono text-sm">${esc(v)}</span>` : '');
   const signals = x => (x.signals || []).filter(s => SIGNAL[s]).map(s => `<span class="chip chip--${SIGNAL[s][0]}" style="font-size:.7rem">${esc(SIGNAL[s][1])}</span>`).join(' ');
+  // Public addresses worked out from the resource's type and name: links for security to check, never fetched by CTEM
+  const safeUrl = u => /^https?:\/\/[^\s"'<>]+$/i.test(u || '');
+  const urls = x => (x.public_urls || []).filter(u => safeUrl(u.url));
+  const urlList = x => urls(x).map(u => `<div class="text-sm" style="margin-bottom:4px"><a class="dt-link text-mono" style="overflow-wrap:anywhere" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(u.url)}</a><div class="text-muted">${esc(u.what)}: ${esc(u.note)}</div></div>`).join('');
+  const firstUrl = x => { const u = urls(x); return u.length ? `<a class="dt-link text-mono text-sm" style="overflow-wrap:anywhere" href="${esc(u[0].url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(u[0].url)}</a>${u.length > 1 ? ` <span class="text-muted text-sm">+${u.length - 1}</span>` : ''}` : ''; };
   const account = x => (x.account || x.account_id ? `${esc(x.account || x.account_id)}${x.account && x.account_id ? ` <span class="text-sm text-muted text-mono">${esc(x.account_id)}</span>` : ''}` : '');
 
   // h: { info, txt, R, tagChips }
@@ -48,6 +53,7 @@
       { label: 'Account', render: f => h.dim(f, account(x(f))) },
       { label: 'Region', render: f => h.dim(f, esc(x(f).region || '')) },
       { label: 'Type', render: f => h.dim(f, esc(x(f).resource_type || '')) },
+      { label: 'Public address', render: f => h.dim(f, firstUrl(x(f))) },
       { label: 'Grade', sort: 'risk_score', firstOrder: 'desc', render: f => h.dim(f, `${h.R.grade(f.risk_grade)} ${h.R.score(f.composite_score)}`) },
       { label: 'Status', sort: 'status', render: status },
       { label: 'Age', sort: 'age', firstOrder: 'desc', render: f => h.dim(f, h.R.age(f)) },
@@ -65,6 +71,7 @@
       ${links.length ? `<div style="margin-top:6px">${links.map(u => `<div><a class="dt-link text-sm" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a></div>`).join('')}</div>` : ''}</div>` : '';
     const body = [
       row('About', signals(x)),
+      row('Public addresses to check', urls(x).length ? `${urlList(x)}<div class="text-sm text-muted">Worked out from the resource's type and name; open one to see whether it really answers.</div>` : ''),
       row('Provider', esc(x.provider || '')), row('Account', account(x)), row('Region', esc(x.region || '')),
       row('Resource type', esc(x.resource_type || '')), row('Resource ID', mono(x.resource)), row('ARN or cloud ID', mono(x.arn)),
       row('Tool tags', (x.tags || []).map(t => `<span class="chip chip--info" style="font-size:.7rem">${esc(t)}</span>`).join(' ')),

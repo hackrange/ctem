@@ -124,8 +124,24 @@
     }));
   }
 
+  // Where each vulnerability is open now: [{vulnId, ids}] (at most 500 assets each, the server's limit for one exception)
+  async function whereFound(vulns, say) {
+    const items = [];
+    for (const [i, v] of vulns.entries()) {
+      if (vulns.length > 1) say(`Finding where each is open (${i + 1} of ${vulns.length})...`);
+      const r = await fetch(`${API}/vulns/${encodeURIComponent(v.vulnId)}/findings?status=active&limit=500`, { headers: { Accept: 'application/json' } });
+      if (!r.ok) return { error: `Couldn't read where ${v.label} is open.` };
+      const j = await r.json();
+      const ids = [...new Set((j.findings || []).map(f => f.device_id).filter(Boolean))];
+      if ((j.total || 0) > 500) return { error: `${v.label} is open in more than 500 places: choose every one, or a tag.` };
+      if (ids.length) items.push({ vulnId: v.vulnId, ids });
+    }
+    return items.length ? { items } : { error: 'None of these is open anywhere now, so there is nothing to cover.' };
+  }
+
   // ── Exception form ────────────────────────────────────────────────────────
-  // opts: { vulnId, label, devices: [{id, hostname}], canDecide, onDone, vulns?: [{vulnId, label, deviceId}] }
+  // opts: { vulnId, label, devices: [{id, hostname}], canDecide, onDone, vulns?: [{vulnId, label, deviceId}], noun? }
+  // noun: what the assets are called (device, site, repository, resource); the default is device.
   // `vulns` with devices (device page, several findings ticked): one exception per vulnerability on that device.
   // `vulns` without devices (vulnerability list): one exception per vulnerability, for all devices or a tag.
   function exceptionForm(opts) {
@@ -140,14 +156,21 @@
     const min = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
     const dflt = new Date(Date.now() + (fp ? 364 : 90) * 864e5).toISOString().slice(0, 10);
     const n = fleet ? 0 : opts.devices.length;
-    const scopes = fleet ? [['all', 'Every device, including ones found later'], ['tag', 'Every device with a tag, including ones tagged later']]
+    const noun = ['device', 'site', 'repository', 'resource'].includes(opts.noun) ? opts.noun : 'device';
+    const nouns = noun === 'repository' ? 'repositories' : `${noun}s`;
+    const these = fleet && opts.vulns.length > 1 ? 'these vulnerabilities' : 'this vulnerability';
+    // Every choice covers only the vulnerabilities named above; what changes is where. Broad choices say so.
+    const wide = [['all', `Every ${noun} with ${these}, including ${nouns} found with it later`],
+      ['tag', `Every ${noun} with ${these} and a tag, including ${nouns} tagged later`]];
+    const scopes = fleet ? [['found', `Only the ${nouns} ${these.replace('these', 'each of these')} is on now`], ...wide]
       : many ? [] : [
-      n === 1 ? ['finding', `Just ${opts.devices[0].hostname || 'this device'}`] : ['devices', `The ${n} selected devices`],
-      ...(opts.canDecide ? [['all', 'Every device, including ones found later'], ['tag', 'Every device with a tag, including ones tagged later']] : []),
+      n === 1 ? ['finding', `Just ${opts.devices[0].hostname || `this ${noun}`}`] : ['devices', `The ${n} selected ${nouns}`],
+      ...(opts.canDecide ? wide : []),
     ];
     d.body.innerHTML = `
       ${opts.canDecide ? '' : '<div class="tk-note">Cyber or an admin will review this. You can follow it under <a href="/exceptions">Exceptions</a>.</div>'}
       ${scopes.length > 1 ? `<div class="form-group"><span class="form-label">Covers</span>
+        <div class="text-sm text-muted" style="margin-bottom:4px">Only ${esc(these)}, never other vulnerabilities. Choose where:</div>
         ${scopes.map(([v, l], i) => `<label class="tk-radio" style="margin:4px 0"><input type="radio" name="ex-scope" value="${v}" ${i ? '' : 'checked'}> ${esc(l)}</label>`).join('')}
         <div id="ex-tag-wrap" hidden style="margin-top:6px"><select id="ex-tag" class="form-input"><option value="">Loading tags...</option></select></div></div>` : ''}
       ${fp ? '<div class="tk-note">A false positive stops counting. Findings from GitHub Code Review are marked there too once this is approved; GCR shows it at once and CTEM after the next sync.</div>' : ''}
@@ -180,7 +203,13 @@
       const scope = scopeVal();
       if (scope === 'tag' && !$('ex-tag').value) return msg('Pick a tag.', true);
       const base = { reason, compensating_controls: fp ? null : ($('ex-comp').value.trim() || null), expires_on: until, kind: fp ? 'false_positive' : 'exception' };
-      const items = fleet ? opts.vulns.map(v => ({ ...base, vuln_id: v.vulnId, scope, device_ids: [], tag_id: scope === 'tag' ? $('ex-tag').value : null }))
+      let found = null;   // 'found': each vulnerability's open findings now, as an exception on exactly those assets
+      if (fleet && scope === 'found') {
+        found = await whereFound(opts.vulns, t => msg(t));
+        if (found.error) return msg(esc(found.error), true);
+      }
+      const items = found ? found.items.map(x => ({ ...base, vuln_id: x.vulnId, scope: 'devices', device_ids: x.ids }))
+        : fleet ? opts.vulns.map(v => ({ ...base, vuln_id: v.vulnId, scope, device_ids: [], tag_id: scope === 'tag' ? $('ex-tag').value : null }))
         : many ? opts.vulns.map(v => ({ ...base, vuln_id: v.vulnId, scope: 'finding', device_ids: [v.deviceId] }))
         : [{ ...base, vuln_id: opts.vulnId, scope, device_ids: ['finding', 'devices'].includes(scope) ? opts.devices.map(x => x.id) : [],
              tag_id: scope === 'tag' ? $('ex-tag').value : null }];

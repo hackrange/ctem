@@ -104,6 +104,7 @@ def create_app() -> FastAPI:
     from api.routes.integrations import router as integrations_router
     from api.routes.cmdb import router as cmdb_router
     from api.routes.vulns import router as vulns_router
+    from api.routes.vuln_reports import router as vuln_reports_router
     from api.routes.threat import router as threat_router
     from api.routes.grc import router as grc_router
     from api.routes.tokens import router as tokens_router
@@ -192,6 +193,7 @@ def create_app() -> FastAPI:
     app.include_router(integrations_router)
     app.include_router(cmdb_router)
     app.include_router(vulns_router)
+    app.include_router(vuln_reports_router)
     app.include_router(threat_router)
     app.include_router(grc_router)
     app.include_router(tokens_router)
