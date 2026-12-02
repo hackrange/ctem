@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.52.4] - 2026-12-02
+
+### Fixed
+- Guardicore threat alerts were nearly empty (no title, description, host or time): the connector read fields Guardicore's v3.0 incident list doesn't have. Alerts now say what happened from the incident's tags, such as "Policy violation: <rule> (<host> to <address>)" or "Connection from a Known Malware address (<address>) to <host>", with a summary of who connected to what (inside or outside, and the country), the policy rule or reputation hit, the App and Env labels, and when it started and ended. The flagged address is named on the side it's on, so inbound and outbound are told apart. Alerts refresh on the next Guardicore sync.
+
 ## [1.52.3] - 2026-12-02
 
 ### Changed

@@ -4,6 +4,7 @@ tries the v4.0 API first and falls back to v3.0 on an older server."""
 from __future__ import annotations
 
 import logging
+import re
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -225,19 +226,12 @@ class GuardicoreConnector(BaseConnector):
         from sqlalchemy import select
         import json
 
+        from api.integrations.guardicore_incidents import alert
         for inc in incidents[:200]:
-            key = f"threat_alert_guardicore_{inc.get('id', '')}"
-            side = lambda k: inc[k].get("name") if isinstance(inc.get(k), dict) else None  # noqa: E731
-            payload = {
-                "source": "guardicore",
-                "id": inc.get("id"),
-                "severity": inc.get("severity", ""),
-                "type": inc.get("incident_type", ""),
-                "description": inc.get("description"),
-                "source_asset": side("source_asset"),
-                "destination_asset": side("destination_asset"),
-                "affected_assets": [a.get("name") for a in inc.get("affected_assets") or [] if isinstance(a, dict)][:50],
-            }
+            if not isinstance(inc.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", inc["id"]):
+                continue   # the id is the alert's key and its page's address
+            key = f"threat_alert_guardicore_{inc['id']}"
+            payload = alert(inc)
             result = await db.execute(select(AppSetting).where(AppSetting.key == key))
             setting = result.scalar_one_or_none() or AppSetting(key=key, is_sensitive=False)
             setting.value = json.dumps(payload)
