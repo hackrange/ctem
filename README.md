@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.47.0  
+> Version: 1.47.1  
 > License: MIT
 
 ## Install
@@ -133,7 +133,7 @@ Every source is matched to the same device row by host name, however it spells i
 | CrowdStrike Falcon | EDR + Threat | Devices (with AD site, OUs, public and LAN address, MAC from shipper 1.6.0), alerts with full detail |
 | SentinelOne | EDR | Devices, threat data |
 | Tanium | Endpoint | Inventory, users, disk encryption, last patch installed and patch scan age, software, Comply CVE findings with proof (read only, GET) |
-| Guardicore | Microsegmentation | Every asset with its labels and label groups, a page at a time; each agent's enforcement mode; segmentation rules per device (see below); the last week of incidents, when the account can read them (management URL, username and password; API v4.0, or v3.0 on older servers) |
+| Guardicore | Microsegmentation | Every powered-on asset with its labels and label groups, a page at a time; each agent's enforcement mode; segmentation rules per device (see below); the last week of incidents, when the account can read them (management URL, username and password; API v4.0, or v3.0 on older servers) |
 | Splunk | SIEM | Notable events, SPL catalog, which hosts sent events in the last 30 days (one read-only `metadata` search per sync) |
 | Microsoft Defender | EDR | Devices, alerts |
 | Palo Alto Cortex XDR | EDR + Threat | Incidents, findings |

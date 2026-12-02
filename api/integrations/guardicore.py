@@ -18,7 +18,8 @@ PAGE = 1000
 MAX_ASSETS = 200_000   # a runaway answer stops here, with a warning on the card
 MAX_PAGES = MAX_ASSETS // PAGE + 10   # and a trickle (one new asset per full page) stops here
 # (path, paging style, extra params): v4.0 first, then v3.0
-ASSETS = (("/api/v4.0/assets", "start_at", {"expand": "labels"}), ("/api/v3.0/assets", "offset", {}))
+# Powered-on assets only: Guardicore keeps every asset it ever saw, off and deleted ones included
+ASSETS = (("/api/v4.0/assets", "start_at", {"expand": "labels", "status": "on"}), ("/api/v3.0/assets", "offset", {"status": "on"}))
 RULES = (("/api/v4.0/visibility/policy/rules", "start_at", {}), ("/api/v3.0/visibility/policy/rules", "offset", {}))
 LABEL_GROUPS = (("/api/v4.0/label-groups", "offset", {}), ("/api/v3.0/visibility/label-groups", "offset", {}))
 # Enforcement mode lives on the agent list, not on the asset
@@ -116,7 +117,8 @@ class GuardicoreConnector(BaseConnector):
         out = await self._pages(token, ASSETS)
         if out is None:
             raise RuntimeError("Guardicore answered 404 for its assets list on both the v4.0 and v3.0 API")
-        return out
+        # a server that ignores the filter still says each asset's status: off and deleted ones aren't devices
+        return [a for a in out if str(a.get("status") or "on").lower() == "on"]
 
     async def _pages(self, token: str, tries) -> list[dict] | None:
         """Every object from the first of these endpoints the server has (None when it has none of them)."""

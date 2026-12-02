@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.47.1] - 2026-12-02
+
+### Fixed
+- Guardicore read every asset it ever saw, powered-off and deleted ones included, and made a device for each one no other tool knew. It now asks for powered-on assets only, and skips any asset that reports another status.
+
 ## [1.47.0] - 2026-12-02
 
 ### Added
