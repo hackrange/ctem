@@ -24,6 +24,9 @@ RISKY_CATEGORIES = ("anonym", "newly_reg", "newly reg", "hacking", "p2p", "peer"
 FW_LIMITS = ("destAddresses", "destIpCategories", "destIpGroups", "destCountries", "destIpv6Groups", "nwServices",
              "nwServiceGroups", "nwApplications", "nwApplicationGroups", "appServices", "srcIps", "srcIpGroups", "srcIpv6Groups",
              "locations", "locationGroups", "users", "groups", "departments", "devices", "deviceGroups")
+# Any of these limits an SSL rule to some traffic: a rule with one isn't "everything"
+SSL_LIMITS = ("destIpGroups", "destIpCategories", "sourceIpGroups", "urls", "locations", "locationGroups", "departments",
+              "devices", "deviceGroups", "platforms", "userAgentTypes", "zpaAppSegments", "workloadGroups")
 SUPER_ADMINS_OK = 5
 
 
@@ -56,7 +59,8 @@ async def devices(conn, db: AsyncSession) -> int:
         if len(got) < 5000:
             break
         page += 1
-    zdx = set()
+    zdx: dict[str, str] = {}   # host key: ZDX device id
+    twice: set[str] = set()    # names ZDX has more than once (reimaged, reused): no link, never another person's machine
     offset = None
     for _ in range(50):
         params = {"limit": 1000, **({"offset": offset} if offset else {})}
@@ -64,10 +68,17 @@ async def devices(conn, db: AsyncSession) -> int:
         if not isinstance(got, dict):
             break
         # ZDX names a device "HOSTNAME(make model OS ...)": the host is the part before the bracket
-        zdx |= {host_key(str(d.get("name") or "").split("(", 1)[0].strip()) for d in got.get("devices") or [] if isinstance(d, dict)} - {None}
+        for d in got.get("devices") or []:
+            k = host_key(str(d.get("name") or "").split("(", 1)[0].strip()) if isinstance(d, dict) else None
+            if k and str(d.get("id") or "").isdigit():
+                if k in zdx and zdx[k] != str(d["id"])[:32]:
+                    twice.add(k)
+                zdx[k] = str(d["id"])[:32]
         offset = got.get("next_offset")
         if not offset:
             break
+    for k in twice:
+        zdx.pop(k, None)
     latest: dict[str, dict] = {}   # the inventory can list a device more than once: keep the copy seen last
     for d in rows:
         u = str(d.get("udid") or "")[:128]
@@ -92,7 +103,10 @@ async def devices(conn, db: AsyncSession) -> int:
         z.registration_state = str(d.get("registrationState") or "")[:32] or None
         z.tunnel_status = str(d.get("unifiedTunnelStatus") or "")[:64] or None
         z.last_seen = _when(d.get("last_seen_time") or d.get("keepAliveTime"))
-        z.zdx = z.host_key in zdx
+        z.zdx, z.zdx_id = z.host_key in zdx or z.host_key in twice, zdx.get(z.host_key)
+        if dev is not None and (z.registration_state or "").lower() == "registered":
+            from api.core.device_match import add_source
+            add_source(dev, SOURCE, z.last_seen or True)   # ZC in Sources, with the agent's own last check-in
         db.add(z)
     for udid, z in have.items():   # gone from Zscaler's inventory
         if udid not in seen:
@@ -154,7 +168,8 @@ async def policy(conn, db: AsyncSession) -> int:
     for r in ssl:
         kind = str((r.get("action") or {}).get("type") or "").upper()
         cats = [str(c).upper() for c in r.get("urlCategories") or []]
-        broad = (not cats or "ANY" in cats) and not r.get("users") and not r.get("groups") and not r.get("cloudApplications")
+        broad = ((not cats or "ANY" in cats) and not r.get("users") and not r.get("groups") and not r.get("cloudApplications")
+                 and not any(r.get(k) for k in SSL_LIMITS))
         if on(r) and "DO_NOT" in kind and broad and not r.get("defaultRule"):
             f.append(("zia_ssl_bypass_broad", f"zia:ssl:{r.get('id')}", "high", f"SSL rule \"{r.get('name')}\" skips inspection for everything",
                       f"Enabled SSL inspection rule (order {r.get('order')}) does not inspect traffic of any category for everyone, "

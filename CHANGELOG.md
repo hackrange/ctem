@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.49.0] - 2026-12-02
+
+### Added
+- Devices with a registered Zscaler Client Connector show ZC in Sources, with the agent's last check-in as that source's last report.
+- Zscaler stores each agent's ZIA, ZPA and ZDX health from Zscaler's service-status export, read at most once every 20 hours.
+- An asset's Zscaler tab, left of Context: the agent and its service health; live ZDX for troubleshooting (app scores, one app's timings and network path hop by hop, device health, adapters, events); and, for admins and cyber, the agent's live details including when and why protection was turned off. Live reads are cached and capped per hour.
+
+### Fixed
+- The Zscaler "SSL rule skips inspection for everything" finding ignored a rule's destination and other limits, so a bypass for one site was reported as a bypass for everything.
+
 ## [1.48.0] - 2026-12-02
 
 ### Added

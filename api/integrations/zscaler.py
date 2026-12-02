@@ -25,7 +25,8 @@ log = logging.getLogger("open-ctem.zscaler")
 API = "https://api.zsapi.net"
 _VANITY = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 # The only paths CTEM reads (prefix match). Client Connector's getOtp and getPasswords return secrets: never.
-ALLOWED = ("/zcc/papi/public/v1/getDevices", "/zia/api/v1/urlFilteringRules", "/zia/api/v1/sslInspectionRules",
+ALLOWED = ("/zcc/papi/public/v1/getDevices", "/zcc/papi/public/v1/getDeviceDetails", "/zcc/papi/public/v1/downloadServiceStatus",
+           "/zia/api/v1/urlFilteringRules", "/zia/api/v1/sslInspectionRules",
            "/zia/api/v1/firewallFilteringRules", "/zia/api/v1/webDlpRules", "/zia/api/v1/adminUsers", "/zia/api/v1/adminRoles",
            "/zia/api/v1/urlCategories", "/zdx/v1/devices")
 FORBIDDEN = re.compile(r"getOtp|getPasswords|/deeptraces?|/submit|/discan|/activate", re.I)
@@ -82,12 +83,25 @@ class ZscalerConnector(BaseConnector):
         async with safe_client() as client:
             resp = await client.get(url, params=params, headers={"Authorization": f"Bearer {await self._get_token()}",
                                                                  "Accept": "application/json"})
-        if resp.status_code in (401, 403, 404) and optional:
+        if resp.status_code in (401, 403, 404, 429) and optional:   # 429: Zscaler's rate limit, the rest goes on
             log.info("Zscaler %s: HTTP %s (not licensed or not in the API client's role)", path.split("?")[0], resp.status_code)
             self.notes.append(f"{path.split('?')[0].rsplit('/', 1)[-1]}: HTTP {resp.status_code}, not in the API client's role or not licensed")
             return None
         resp.raise_for_status()
         return resp.json()
+
+    async def get_text(self, path: str, params: dict | None = None, timeout: float = 120.0) -> str | None:
+        """One GET on an allowed path that answers with a file (CSV); None when refused or rate limited."""
+        url = API + path
+        if not allowed("GET", url, self._vanity()):
+            raise RuntimeError(f"CTEM never calls {path.split('?')[0]}")
+        async with safe_client(timeout=timeout) as client:
+            resp = await client.get(url, params=params, headers={"Authorization": f"Bearer {await self._get_token()}"})
+        if resp.status_code in (401, 403, 404, 429):
+            self.notes.append(f"{path.rsplit('/', 1)[-1]}: HTTP {resp.status_code}")
+            return None
+        resp.raise_for_status()
+        return resp.content[:64 * 1024 * 1024].decode("utf-8-sig", errors="replace")
 
     async def test_connection(self) -> bool:
         try:
@@ -99,7 +113,9 @@ class ZscalerConnector(BaseConnector):
     async def sync(self, db: AsyncSession) -> int:
         from api.integrations import zscaler_posture
         self.notes = []
+        from api.integrations import zscaler_health
         n = await zscaler_posture.devices(self, db)
+        await zscaler_health.pull(self, db)
         n += await zscaler_posture.policy(self, db)
         if self.notes:
             log.info("Zscaler notes: %s", "; ".join(self.notes[:8]))

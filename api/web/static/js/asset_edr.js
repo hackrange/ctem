@@ -4,6 +4,8 @@
 window.AssetEdr = (() => {
   const $ = id => document.getElementById(id);
 
+  // Added tabs sit by rank whichever loads first (Zscaler just left of Context); unranked ones keep load order
+  const RANK = { zscaler: 90, context: 100 };
   function addTab(key, label) {
     const bar = document.querySelector('.dev-tabs');
     if (!bar || $(`tab-${key}`)) return null;
@@ -13,7 +15,8 @@ window.AssetEdr = (() => {
     tab.setAttribute('aria-controls', `dev-${key}-panel`);
     tab.setAttribute('aria-selected', 'false');
     tab.onclick = () => AssetSoftware.show(key);
-    bar.appendChild(tab);
+    tab.dataset.rank = RANK[key] ?? 50;
+    bar.insertBefore(tab, [...bar.children].find(b => Number(b.dataset.rank) > Number(tab.dataset.rank)) || null);
     const panel = document.createElement('div');
     Object.assign(panel, { className: 'panel', id: `dev-${key}-panel`, hidden: true });
     panel.setAttribute('role', 'tabpanel');

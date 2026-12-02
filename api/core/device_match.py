@@ -136,7 +136,7 @@ def remember_fqdn(dev, name: str | None) -> None:
 SOURCE_SLUG = re.compile(r"[a-z0-9_]{1,64}")   # a feed's name as stored in Device.sources (",a,b,")
 SOURCE_CODES = {"ldap": "AD", "rapid7_insightvm": "R7", "crowdstrike": "CS", "qualys": "QL",
                 "msdefender": "MDE", "sentinelone": "S1", "cortex_xdr": "XDR", "tanium": "TAN",
-                "guardicore": "GC", "rapid7_appsec": "R7-APP", "rapid7_cloudsec": "R7-CLOUD",
+                "guardicore": "GC", "zscaler": "ZC", "rapid7_appsec": "R7-APP", "rapid7_cloudsec": "R7-CLOUD",
                 "aws": "AWS", "azure": "AZ", "oci": "OCI",
                 "github_code_review": "GCR", "okta": "OKTA"}
 
