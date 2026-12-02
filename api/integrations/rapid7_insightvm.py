@@ -315,9 +315,25 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
                 vuln_id = vuln_ids.get(f.get("vulnerability_id"))
                 if vuln_id is not None and vuln_id in existing:
                     existing[vuln_id].status = FindingStatus.remediated
+            if getattr(self, "last_mode", "full") == "full" and vuln_ids:
+                _close_unlisted(a, existing.values(), FindingStatus)
             await fixes.save(db, solutions)
             await db.commit()
         return count
+
+
+def _close_unlisted(asset: dict, findings, FindingStatus) -> None:
+    """A full answer lists all Rapid7 still has on the host; whatever it dropped unannounced is gone too."""
+    listed = {str(f.get("vulnerability_id")) for f in asset.get("same", []) + asset.get("new", [])}
+    now = datetime.now(timezone.utc)
+    for row in findings:
+        if row.status not in (FindingStatus.open, FindingStatus.in_progress):
+            continue
+        sid = row.source_id or ""
+        aid, _, vid = sid.partition(":")
+        if aid == str(asset["id"]) and vid and vid not in listed and len(sid) < 256:   # a cut-off id can't be matched
+            row.status, row.closed_at = FindingStatus.remediated, now
+            row.closed_note = "Rapid7 no longer lists it on this host"
 
 
 def _attack_vector(v: dict) -> str | None:

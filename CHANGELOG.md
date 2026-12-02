@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.49.1] - 2026-12-02
+
+### Fixed
+- InsightVM findings that Rapid7 stopped listing without calling them remediated (an upgraded browser whose old install is gone, say) stayed open in CTEM forever, and their Proof said Rapid7 had no current proof. The full sync now closes any open finding Rapid7 no longer lists on that host, with the note "Rapid7 no longer lists it on this host"; if Rapid7 lists it again it reopens. Incremental syncs still close only what Rapid7 reports as remediated.
+
 ## [1.49.0] - 2026-12-02
 
 ### Added
