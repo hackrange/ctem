@@ -10,6 +10,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from api.core.pdf_fields import Field
 from api.core.vuln_report_bank import DATA_CLASSES, RFI_SECTIONS
 from api.hunt.report_pdf import FRAME_W, LINE, MARGIN, SOFT, _fonts, _logo, _pages, _Report
 
@@ -169,6 +170,32 @@ def build_report(s: dict, text: dict, how: str, meta: dict) -> bytes:
     return _doc(story, meta, r, "Findings report", f"Findings report: {v.get('title') or ''}", font, bold)
 
 
+def _decision(r: _Report) -> Table:
+    """One box to tick, with its date where it needs one."""
+    w = FRAME_W - 12
+    rows = [[Field("check", f"decision_{key}", 12, 12, tooltip=label), r.p(label, "cell"),
+             Field("text", f"decision_{key}_date", 1.3 * inch, tooltip=f"{label}: date (YYYY-MM-DD)") if dated else ""]
+            for key, label, dated in (("fix", "Fix by", True), ("exception", "Exception until", True),
+                                      ("controls", "Keep, with the added controls listed above", False))]
+    t = Table(rows, colWidths=[22, w - 22 - 1.3 * inch - 8, 1.3 * inch + 8])
+    t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                           ("BACKGROUND", (0, 0), (-1, -1), SOFT), ("LEFTPADDING", (0, 0), (-1, -1), 4)]))
+    return t
+
+
+def _signoff(r: _Report) -> Table:
+    """Name, typed signature and date for each role."""
+    w = FRAME_W
+    rows = [[r.p(h, "small") for h in ("Role", "Name", "Signature (type your name)", "Date")]]
+    for key, role in (("owner", "Resource owner"), ("security", "Security reviewer"), ("approver", "Risk approver")):
+        rows.append([r.p(role, "cell"), Field("text", f"sign_{key}_name", w * 0.28 - 18, tooltip=f"{role}: name"),
+                     Field("text", f"sign_{key}_signature", w * 0.32 - 18, tooltip=f"{role}: signature"),
+                     Field("text", f"sign_{key}_date", w * 0.18 - 18, tooltip=f"{role}: date (YYYY-MM-DD)")])
+    t = _grid(rows, [w * 0.22, w * 0.28, w * 0.32, w * 0.18], zebra=False)
+    t.setStyle(TableStyle([("VALIGN", (0, 1), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 1), (-1, -1), 5), ("BOTTOMPADDING", (0, 1), (-1, -1), 5)]))
+    return t
+
+
 def build_rfi(s: dict, text: dict, how: str, meta: dict) -> bytes:
     font, bold, mono, uni = _fonts()
     r = _Report(uni, (font, bold, mono))
@@ -177,20 +204,24 @@ def build_rfi(s: dict, text: dict, how: str, meta: dict) -> bytes:
     story = _head(r, s, "REQUEST FOR INFORMATION")
     ref = f"RFI-{now:%Y%m%d}-{str(v.get('id') or '')[:8].upper()}"
     story += [Spacer(1, 6), _grid([[r.p("Reference", "small"), r.p(ref, "cell"), r.p("Issued", "small"), r.p(f"{now:%Y-%m-%d}", "cell")],
-                                   [r.p("To", "small"), r.p("Owner of the affected resources", "cell"), r.p("Response due", "small"),
+                                   [r.p("To", "small"), Field("text", "owner", FRAME_W * 0.46 - 18, tooltip="Owner of the affected resources"),
+                                    r.p("Response due", "small"),
                                     r.p(f"{now + timedelta(days=14):%Y-%m-%d}", "cell")],
                                    [r.p("From", "small"), r.p(meta["prepared_by"], "cell"), r.p("Affected", "small"), r.p(f"{s['total']} resource(s)", "cell")]],
                                   [FRAME_W * 0.14, FRAME_W * 0.46, FRAME_W * 0.16, FRAME_W * 0.24], head=False, zebra=False)]
     story += [r.p("PURPOSE", "h2"), _callout(r, [r.p(text.get("purpose"))] + ([Spacer(1, 4), Paragraph(
         f"<b>In everyday terms:</b> {r.t(text['analogy'])}", r.s["body"])] if text.get("analogy") else []), acc),
-        r.p("Please answer every question. A yes or no is not enough where a question asks why or how; attach evidence "
-            "(screenshots, policies, diagrams) where you can.", "small")]
+        r.p("This form is fillable: type in the boxes and save it (Acrobat, Edge, Chrome and Preview all can). Please answer every "
+            "question. A yes or no is not enough where a question asks why or how; attach evidence (screenshots, policies, "
+            "diagrams) and list it at the end.", "small")]
     story += [r.p("PART 1. WHAT DATA DO THE AFFECTED RESOURCES HOLD?", "h2"),
               r.p("The kind of data decides how much exposure is acceptable. Mark each row and name the resources it applies to.", "small")]
     rows = [[r.p(h, "small") for h in ("Type of data", "What it means, with an example", "Yes / No / Unsure", "Which resources")]]
-    rows += [[r.p(a, "cell"), Paragraph(f"{r.t(b)} <i>Example: {r.t(c)}</i>", r.s["cell"]), r.p("", "cell"), r.p("", "cell")]
-             for a, b, c in DATA_CLASSES]
-    story.append(_grid(rows, [FRAME_W * 0.2, FRAME_W * 0.46, FRAME_W * 0.14, FRAME_W * 0.2]))
+    rows += [[r.p(a, "cell"), Paragraph(f"{r.t(b)} <i>Example: {r.t(c)}</i>", r.s["cell"]),
+              Field("choice", f"data{i}_held", FRAME_W * 0.18 - 18, options=["Not answered", "Yes", "No", "Unsure"], value="Not answered", tooltip=f"{a}: held?"),
+              Field("area", f"data{i}_where", FRAME_W * 0.22 - 18, 34, tooltip=f"{a}: which resources")]
+             for i, (a, b, c) in enumerate(DATA_CLASSES, start=1)]
+    story.append(_grid(rows, [FRAME_W * 0.19, FRAME_W * 0.41, FRAME_W * 0.18, FRAME_W * 0.22]))
     n = 0
     for part, sec in enumerate(RFI_SECTIONS, start=2):
         qs = [q for q in text.get("questions") or [] if q["section"] == sec]
@@ -198,8 +229,7 @@ def build_rfi(s: dict, text: dict, how: str, meta: dict) -> bytes:
             continue
         for i, q in enumerate(qs):
             n += 1
-            ans = Table([[""]], colWidths=[FRAME_W - 16], rowHeights=[0.55 * inch])
-            ans.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.5, LINE)]))
+            ans = Field("area", f"q{n}", FRAME_W - 16, 0.75 * inch, tooltip=f"Answer to question {n}")
             head = [r.p(f"PART {part}. {sec.upper()}", "h2")] if i == 0 else []   # a part's heading stays with its first question
             story.append(KeepTogether(head + [Paragraph(f"<b>{n}. {r.t(q['question'])}</b>", r.s["body"]),
                                               r.p(f"Why we ask: {q['why']}", "small") if q.get("why") else Spacer(1, 1),
@@ -214,11 +244,8 @@ def build_rfi(s: dict, text: dict, how: str, meta: dict) -> bytes:
     if addr:
         story += addr + [r.p("For each address above: who is meant to reach it, and what do they get back today?", "body")]
     story += [r.p(f"AFFECTED RESOURCES ({s['total']})", "h2"), _resources(r, s)]
-    box = "[  ]"
-    rows = [[r.p("Decision", "small"), Paragraph(f"{box} Fix by: __________ &nbsp;&nbsp; {box} Exception until: __________ "
-                                                 f"&nbsp;&nbsp; {box} Keep with added controls (listed above)", r.s["cell"])]]
-    rows += [[r.p(role, "small"), r.p("Name: ______________________  Signature: ______________________  Date: __________", "cell")]
-             for role in ("Resource owner", "Security reviewer", "Risk approver")]
-    story += [KeepTogether([r.p("DECISION AND SIGN-OFF", "h2"), _grid(rows, [FRAME_W * 0.2, FRAME_W * 0.8], head=False, zebra=False)]),
+    story += [KeepTogether([r.p("NOTES AND EVIDENCE ATTACHED", "h2"),
+                            Field("area", "notes", FRAME_W - 4, 1.1 * inch, tooltip="Anything else, and the evidence you attached")])]
+    story += [KeepTogether([r.p("DECISION AND SIGN-OFF", "h2"), _decision(r), Spacer(1, 6), _signoff(r)]),
               Spacer(1, 10), r.p(HOW.get(how, ""), "small")]
     return _doc(story, meta, r, "Request for information", f"RFI: {v.get('title') or ''}", font, bold)

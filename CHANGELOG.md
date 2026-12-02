@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.52.7] - 2026-12-02
+
+### Changed
+- The RFI PDF is a fillable form that can be saved and sent back: the owner's name, a Yes / No / Unsure choice and a resources box for every type of data, a scrolling answer box under every question, a notes and evidence box, the decision as tick boxes with their dates, and name, typed signature and date for each sign-off. It fills and saves in Acrobat, Edge, Chrome and Preview, and prints with what was typed. The findings report stays read-only.
+
 ## [1.52.6] - 2026-12-02
 
 ### Changed
