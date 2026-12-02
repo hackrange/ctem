@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.51.0] - 2026-12-02
+
+### Added
+- InsightVM (cloud) card: Full sync every (days), Full sync at (an hour) and Full sync time zone. With an hour set, the full refresh runs at the first sync on or after that local hour once it's due, following daylight saving; without one it runs at whichever sync comes first, as before. Values outside 1 to 90 days, 0 to 23 hours or the listed time zones are refused on save.
+
 ## [1.50.0] - 2026-12-02
 
 Shipper 1.8.5.

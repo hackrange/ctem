@@ -19,6 +19,35 @@ _SEVERITIES = ("Critical", "Severe", "Moderate")
 _ASSET_PAGE = 250
 _VULN_BATCH = 100
 _OVERLAP = timedelta(hours=1)  # re-ask a little before the bookmark so clock skew can't drop a change
+# Time zones the "full sync at" hour may be read in (the form's list; anything else is UTC)
+FULL_SYNC_ZONES = ("UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix",
+                   "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "Europe/London", "Europe/Berlin",
+                   "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney")
+
+
+def check_full_sync(config: dict) -> None:
+    """Full sync settings as the form saves them; raises ValueError with a plain reason."""
+    for key, lo, hi, what in (("full_sync_days", 1, 90, "Full sync every (days) must be from 1 to 90"),
+                              ("full_sync_hour", 0, 23, "Full sync hour must be from 0 to 23")):
+        v = config.get(key)
+        if v not in (None, "") and (not str(v).strip().isdigit() or not lo <= int(v) <= hi):
+            raise ValueError(what)
+    if config.get("full_sync_tz") not in (None, "") and config["full_sync_tz"] not in FULL_SYNC_ZONES:
+        raise ValueError("Pick the full sync time zone from the list")
+
+
+def full_due(last_full: datetime, now: datetime, days: int, hour: int | None, tz_name: str | None) -> bool:
+    """Every `days` days; with an hour set, at the first sync on or after that local hour once it's due."""
+    if hour is None:
+        return now - last_full >= timedelta(days=days)
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(tz_name if tz_name in FULL_SYNC_ZONES else "UTC")
+    local = now.astimezone(tz)
+    anchor = local.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if anchor > local:
+        anchor = (anchor - timedelta(days=1)).replace(hour=hour)   # yesterday's, at its own UTC offset
+    anchor = anchor.replace(tzinfo=tz) - timedelta(days=days - 1)
+    return last_full < anchor
 
 
 @register(Vendor.rapid7_insightvm)
@@ -131,7 +160,9 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
             return None
         last_ok, last_full = r7.parse_dt(state.get("last_success")), r7.parse_dt(state.get("last_full"))
         days = r7.int_cfg(self.config, "full_sync_days", 7, 1, 90)
-        if not last_ok or not last_full or now - last_full >= timedelta(days=days):
+        raw = str(self.config.get("full_sync_hour", "")).strip()
+        hour = int(raw) if raw.isdigit() and 0 <= int(raw) <= 23 else None
+        if not last_ok or not last_full or full_due(last_full, now, days, hour, self.config.get("full_sync_tz")):
             return None
         return last_ok - _OVERLAP
 

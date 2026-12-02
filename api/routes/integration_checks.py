@@ -66,6 +66,13 @@ def _check_vendor_config(vendor: Vendor, config: dict) -> None:
         except ValueError as exc:
             raise HTTPException(400, str(exc)[:200]) from exc
         return
+    if vendor == Vendor.rapid7_insightvm:
+        from api.integrations.rapid7_insightvm import check_full_sync
+        try:
+            check_full_sync(config)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)[:200]) from exc
+        return
     if vendor in (Vendor.persona, Vendor.twilio):
         from api.integrations.idv_config import check
         try:
