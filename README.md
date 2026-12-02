@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.49.1  
+> Version: 1.50.0  
 > License: MIT
 
 ## Install
@@ -89,7 +89,7 @@ impact       = CVSS and asset criticality                                       
 | Cloud findings | CSPM checks graded on their own terms (severity, public exposure, identity), with provider, account, region, resource and ARN, and the tool's fix steps in the Fix queue (Rapid7 InsightCloudSec, read-only) |
 | Audit Log | Admin > Audit Log: sign-ins (success, each refusal and why, MFA enrollment, sign-out, with address and browser; never a password, code or a typed name that matches no account), integration changes (who, vendor, name and the names of the settings changed, never their values), and the other actions marked audited in this README; CSV export is formula-injection safe |
 | View as | Admins see CTEM as one person does to check their access: read-only, 30 minutes at most, never as another admin, all in the Audit Log (Admin > Users) |
-| Discovered user details | Click a person for their profile, office, AD account and password expiry, groups, machines and risk; filter by passwords expiring soon; search by name or phone |
+| Discovered user details | Click a person for their profile, office, AD account (when it was created, last logon, password expiry), groups, machines and risk; filter by passwords expiring soon or accounts created in the last 7, 30, 90 or 365 days; sort by when the account was created; search by name or phone |
 | Data retention | Hosts no tool has seen in N days lose their findings only after the network probe confirms they don't answer. A host only NodeZero or the probe ever reported is then deleted too; one a scanner, EDR or directory still lists keeps its record so the stale-record check can tell you to retire it there. A NodeZero weakness last seen before the cut-off never brings back a confirmed-gone host or makes an asset for one nothing else knows. Fixed pentest results are removed (Admin > Data retention) |
 | Sites and neighborhoods | Each asset's likely office, city and state (from EDR AD sites, people's offices, and its /24 and public-address neighbors), with evidence; a Sites page with per-place tool coverage and pentest-only gaps; location filters on Devices and Vulnerabilities |
 | Compensating controls | Firewall, EDR, Zscaler, Guardicore policies auto-adjust scores |
@@ -121,7 +121,7 @@ Every source is matched to the same device row by host name, however it spells i
 
 | Vendor | Type | Data pulled |
 |---|---|---|
-| LDAP / Active Directory | Identity | Users (name, title, office, city, state, postal code, department, E.164 phone numbers, last logon, password age/expiry, lockout, disabled), computers, groups, GPOs |
+| LDAP / Active Directory | Identity | Users (name, title, office, city, state, postal code, department, E.164 phone numbers, account created, last logon, password age/expiry, lockout, disabled; account created needs shipper 1.8.5), computers, groups, GPOs |
 | Qualys | Vulnerability | Findings, CVSS, asset data |
 | Rapid7 InsightVM | Vulnerability | Assets, per-asset findings and asset tags (custom, location, owner, criticality; cloud v4 API or on-prem console) |
 | Rapid7 InsightAppSec | Vulnerability | Web app findings with triage status |
@@ -240,7 +240,7 @@ A **generic installer** (no code inside) is also available: the box signs in onc
 
 ## Dashboards you build
 
-*Dashboards* lets anyone build dashboards from a catalog of ready-made widgets: single numbers, charts (line, area, bars, donut) and tables, drawn with ECharts on a drag-and-resize grid (GridStack.js). The catalog covers vulnerabilities (counts, trends, aging, mean time to remediate, top lists, by source or device type, with severity, KEV, source and device-type options), devices and EDR (counts by status such as contained or hidden in Falcon, EDR coverage, by type, grade and inventory status, riskiest devices), exceptions, GRC (control check results, compliance by framework from the latest FairTPRM assessment) and Cyber Threats (alerts over time, by severity, status, MITRE tactic and host). Security tool coverage widgets show, for each tool, the online devices that should have it and how many it reports on, has installed but silent, or is missing from, plus offline devices and devices no tool reports on, split by directory join (see below). Directory widgets count stale AD computer and user objects at any age (for example 21, 30 and 90 days), list the stalest computers, and chart the trend from hourly snapshots; a stale-computer card opens the device list filtered to exactly those objects.
+*Dashboards* lets anyone build dashboards from a catalog of ready-made widgets: single numbers, charts (line, area, bars, donut) and tables, drawn with ECharts on a drag-and-resize grid (GridStack.js). The catalog covers vulnerabilities (counts, trends, aging, mean time to remediate, top lists, by source or device type, with severity, KEV, source and device-type options), devices and EDR (counts by status such as contained or hidden in Falcon, EDR coverage, by type, grade and inventory status, riskiest devices), exceptions, GRC (control check results, compliance by framework from the latest FairTPRM assessment) and Cyber Threats (alerts over time, by severity, status, MITRE tactic and host). Security tool coverage widgets show, for each tool, the online devices that should have it and how many it reports on, has installed but silent, or is missing from, plus offline devices and devices no tool reports on, split by directory join (see below). Directory widgets count stale AD computer and user objects at any age (for example 21, 30 and 90 days), list the stalest computers, count and list AD user accounts created in the last N days (newest first, optionally leaving out OUs, so an account nobody expected stands out), and chart the trend from hourly snapshots; a stale-computer card opens the device list filtered to exactly those objects.
 
 - **Each viewer sees their own numbers.** Widgets store a metric id and allow-listed options, never a query, and are computed for whoever is looking: an IT user sees only their devices, cyber the whole fleet. Threat widgets are for admin and cyber; GRC widgets for people with GRC access.
 - **Sharing:** private, shared with chosen roles (any role whose members can use dashboards, custom roles included), or with everyone. Only the owner and admins change a dashboard; others can view, star or copy it. Admins have an *All dashboards* view.

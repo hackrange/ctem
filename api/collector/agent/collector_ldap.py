@@ -170,6 +170,7 @@ def _user(e, ad):
         "ad_dn": dn if len(dn) <= 1024 else None,
         "groups": groups,
         "disabled": bool(uac & 0x2) if ad else False,
+        "created": _iso(_gentime(_one(a, "whenCreated" if ad else "createTimestamp"))),
     }
     if ad:
         out.update(_account_state(a, uac))
@@ -205,6 +206,19 @@ def _filetime(v):
     try:
         return datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=n // 10)
     except OverflowError:
+        return None
+
+
+def _gentime(v):
+    """whenCreated / createTimestamp: a datetime, or GeneralizedTime text (20240311120000.0Z) without a schema."""
+    if isinstance(v, datetime):
+        return v if 1601 < v.year < 9000 else None
+    m = re.match(r"^(\d{14})(?:\.\d+)?Z$", str(v or "").strip())
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m.group(1), "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+    except ValueError:
         return None
 
 
@@ -260,8 +274,8 @@ def collect(s, secret, state):
                   "lastLogonTimestamp", "pwdLastSet", "msDS-UserPasswordExpiryTimeComputed",
                   "msDS-User-Account-Control-Computed", "givenName", "sn", "title", "telephoneNumber",
                   "mobile", "c", "userPrincipalName", "l", "st", "physicalDeliveryOfficeName", "postalCode",
-                  "department"] if ad \
-            else ["uid", "cn", "mail", "displayName"]
+                  "department", "whenCreated"] if ad \
+            else ["uid", "cn", "mail", "displayName", "createTimestamp"]
         for chunk in _paged(conn, base, _user_filter("ad" if ad else "openldap"), uattrs):
             yield {"users": [u for u in (_user(e, ad) for e in chunk) if u]}
         cflt = "(objectCategory=computer)" if ad else "(objectClass=device)"

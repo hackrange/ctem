@@ -112,10 +112,10 @@ async def _users_list(ctx, p):
         return d.date().isoformat() if d else ""
     shown = people[:EXPORT_MAX] if ctx.export else people[:p["limit"]]
     out = {"columns": ["Username", "Name", "Title", "Department", "Office", "Last AD logon", "Days since logon",
-                       "Password last set", "Service account", "OU"],
+                       "Password last set", "Account created", "Service account", "OU"],
            "rows": [[u.username, " ".join(x for x in (u.first_name, u.last_name) if x) or (u.display_name or ""), u.title or "",
                      u.department or "", ", ".join(x for x in (u.office, u.city, u.state) if x), day(u.ad_last_logon),
-                     ago(u.ad_last_logon), day(u.ad_pwd_last_set), "yes" if u.is_service_account else "",
+                     ago(u.ad_last_logon), day(u.ad_pwd_last_set), day(u.ad_created), "yes" if u.is_service_account else "",
                      " / ".join(reversed(ou_names(u.ad_dn or "")))[:200]] for u in shown]}
     if not ctx.export and len(people) > len(shown):
         out["note"] = f"The {len(shown)} stalest of {len(people):,}. Download CSV for all of them."
@@ -180,6 +180,58 @@ metric(Metric("directory.stale_trend", "Stale AD objects over time", D, "series"
               (KIND, RANGE, Param("tools_quiet", "Computers", ("on", "off"),
                                   labels={"on": "Only those no scanner or EDR saw in 21 days", "off": "Every stale AD object"})),
               _trend, "Daily count of stale objects at 21, 30 and 90 days.", needs="threats", filterable=False))
+
+
+NEW_DAYS = Param("days", "Created in the last (days)", low=1, high=3650, default=30)
+
+
+def new_users(days: int):
+    """Directory user accounts AD created in the last `days` (disabled ones too: a new disabled account is news)."""
+    from api.models.user import User
+    from api.core.accounts import directory_person
+    return [directory_person(), User.ad_created.is_not(None), User.ad_created >= _now() - timedelta(days=days)]
+
+
+async def _new_people(ctx, p):
+    from api.models.user import User
+    terms = skip_terms(p.get("exclude_ou", ""))
+    rows = (await ctx.db.execute(select(User).where(*new_users(p["days"]))
+                                 .order_by(User.ad_created.desc(), User.username))).scalars().all()
+    return [u for u in rows if _kept(u.ad_dn, terms)] if terms else list(rows)
+
+
+async def _new_count(ctx, p):
+    from api.models.user import User
+    skip = p.get("exclude_ou", "")
+    if skip_terms(skip):
+        n = len(await _new_people(ctx, p))
+    else:
+        n = (await ctx.db.execute(select(func.count()).select_from(User).where(*new_users(p["days"])))).scalar_one()
+    return {"value": n, "note": f"AD user accounts created in the last {p['days']} days" + (f", not in {skip}" if skip else ""),
+            "href": f"/users?created_days={p['days']}"}
+
+
+async def _new_list(ctx, p):
+    people = await _new_people(ctx, p)
+    day = lambda d: d.date().isoformat() if d else ""   # noqa: E731
+    shown = people[:EXPORT_MAX] if ctx.export else people[:p["limit"]]
+    out = {"columns": ["Username", "Name", "Title", "Department", "Created", "Last AD logon", "Status", "OU"],
+           "rows": [[u.username, " ".join(x for x in (u.first_name, u.last_name) if x) or (u.display_name or ""), u.title or "",
+                     u.department or "", day(u.ad_created), day(u.ad_last_logon) or "never",
+                     "disabled" if u.ad_disabled else "enabled", " / ".join(reversed(ou_names(u.ad_dn or "")))[:200]]
+                    for u in shown]}
+    if not ctx.export and len(people) > len(shown):
+        out["note"] = f"The {len(shown)} newest of {len(people):,}. Download CSV for all of them."
+    return out
+
+
+metric(Metric("directory.new_users", "New AD user accounts", D, "value", (NEW_DAYS, SKIP_OU), _new_count,
+              "AD user accounts created in the last chosen number of days, so an account nobody expected stands out. "
+              "Click through to the list.", needs="threats", filterable=False))
+metric(Metric("directory.new_users_list", "New AD user accounts (list)", D, "table", (NEW_DAYS, SKIP_OU, LIMIT), _new_list,
+              "AD user accounts created in the last chosen number of days, newest first: name, title, department, when "
+              "created, last logon, enabled or disabled, and OU. Download CSV gives every account.", needs="threats",
+              filterable=False))
 
 
 async def record_snapshots(db) -> int:

@@ -13,7 +13,7 @@ _IN_CHUNK = 500  # keeps IN (...) lists well under every driver's bind limit
 # shipper field -> User column; only copied when sent, so an older shipper can't blank them
 _AD_STATE = (("last_logon", "ad_last_logon"), ("pwd_last_set", "ad_pwd_last_set"), ("pwd_expires", "ad_pwd_expires"),
              ("pwd_expired", "ad_pwd_expired"), ("pwd_never_expires", "ad_pwd_never_expires"),
-             ("locked_out", "ad_locked_out"))
+             ("locked_out", "ad_locked_out"), ("created", "ad_created"))
 
 
 def _chunks(items: list, size: int = _IN_CHUNK):

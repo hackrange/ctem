@@ -25,6 +25,13 @@
       <option value="expired">Password expired</option>
       <option value="never">Never expires</option>
     </select>
+    <select id="filter-created" class="filter-select" onchange="loadUsers(0)" title="When AD created the account">
+      <option value="">Any account age</option>
+      <option value="7">Created in last 7 days</option>
+      <option value="30">Created in last 30 days</option>
+      <option value="90">Created in last 90 days</option>
+      <option value="365">Created in last year</option>
+    </select>
     <select id="filter-grade" class="filter-select" onchange="loadUsers(0)">
       <option value="">All grades</option>
       <option value="F">F -- Critical</option>
@@ -63,6 +70,7 @@
         <th>Devices</th>
         <th>AD Groups</th>
         <th>AD status</th>
+        <th aria-sort="none" id="th-created"><button type="button" class="th-sort" id="sort-created" title="Sort by when AD created the account">Account created</button></th>
         <th>AD last logon</th>
         <th>Password set</th>
         <th>Password expires</th>
@@ -70,7 +78,7 @@
       </tr>
     </thead>
     <tbody id="users-tbody">
-      <tr><td colspan="16" class="text-muted text-sm" style="text-align:center;padding:32px">Loading...</td></tr>
+      <tr><td colspan="17" class="text-muted text-sm" style="text-align:center;padding:32px">Loading...</td></tr>
     </tbody>
   </table>
 </div>
@@ -88,6 +96,9 @@
 
 <style>
 .user-row { cursor:pointer }
+.th-sort { background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-transform:inherit;letter-spacing:inherit }
+#th-created[aria-sort="descending"] .th-sort::after { content:' \25BC' }
+#th-created[aria-sort="ascending"] .th-sort::after { content:' \25B2' }
 .user-row:hover td, .user-row:focus td { background:var(--surface2) }
 .ud-grid { display:grid;grid-template-columns:160px 1fr;gap:6px 14px;font-size:.86rem;margin-bottom:16px }
 .ud-grid dt { color:var(--text-muted) }
@@ -146,6 +157,33 @@ function pwdLeft(ad) {
   return `<span ${c ? `style="color:var(--severity-${c})"` : ''} title="${esc(new Date(ad.pwd_expires).toLocaleDateString())}">${n === 0 ? 'Today' : `In ${esc(n)} d`}</span>`;
 }
 
+// When AD made the account, and how long ago: "3/11/2024" over "1 y 9 mo"
+function created(ad) {
+  if (!ad || !ad.created) return '<span class="text-muted">--</span>';
+  const d = new Date(ad.created), days = Math.floor((Date.now() - d) / 86400000);
+  const y = Math.floor(days / 365), mo = Math.floor((days % 365) / 30.4);
+  const age = days < 1 ? 'today' : days < 60 ? `${days} d` : y ? `${y} y${mo ? ` ${mo} mo` : ''}` : `${mo} mo`;
+  return `${esc(d.toLocaleDateString())}<div class="text-sm text-muted">${esc(age)}</div>`;
+}
+
+// Account created: newest first, then oldest first, then back to by name
+let sortCreated = '';
+document.addEventListener('click', e => {
+  if (!e.target.closest('#sort-created')) return;
+  sortCreated = sortCreated === 'created_new' ? 'created_old' : sortCreated === 'created_old' ? '' : 'created_new';
+  document.getElementById('th-created').setAttribute('aria-sort',
+    sortCreated === 'created_new' ? 'descending' : sortCreated === 'created_old' ? 'ascending' : 'none');
+  loadUsers(0);
+});
+
+// From a dashboard card: ?created_days=N picks (or adds) that choice in the filter
+{ const v = new URLSearchParams(location.search).get('created_days');
+  if (/^\d{1,4}$/.test(v || '') && +v >= 1 && +v <= 3650) {
+    const sel = document.getElementById('filter-created');
+    if (![...sel.options].some(o => o.value === v)) sel.add(new Option(`Created in last ${v} days`, v));
+    sel.value = v;
+  } }
+
 function fmt(dt) {
   return dt ? new Date(dt).toLocaleDateString() : '<span class="text-muted">Never</span>';
 }
@@ -193,16 +231,19 @@ async function loadUsers(offset = 0) {
   if (card.stale_days) url += `&stale_days=${encodeURIComponent(card.stale_days)}`;
   if (card.card) url += `&card=${encodeURIComponent(card.card)}`;
   if (grade) url += `&grade=${encodeURIComponent(grade)}`;
+  const createdDays = document.getElementById('filter-created').value;
+  if (createdDays) url += `&created_days=${encodeURIComponent(createdDays)}`;
+  if (sortCreated) url += `&sort=${encodeURIComponent(sortCreated)}`;
 
   const tb = document.getElementById('users-tbody');
-  tb.innerHTML = '<tr><td colspan="16" class="text-muted text-sm" style="text-align:center;padding:24px">Loading...</td></tr>';
+  tb.innerHTML = '<tr><td colspan="17" class="text-muted text-sm" style="text-align:center;padding:24px">Loading...</td></tr>';
 
   try {
     const d = await fetchJson(url);
     let users = d.users || [];
 
     if (!users.length) {
-      tb.innerHTML = '<tr><td colspan="16" class="text-muted text-sm" style="text-align:center;padding:32px">No users found</td></tr>';
+      tb.innerHTML = '<tr><td colspan="17" class="text-muted text-sm" style="text-align:center;padding:32px">No users found</td></tr>';
       document.getElementById('users-pagination').innerHTML = '';
       return;
     }
@@ -224,6 +265,7 @@ async function loadUsers(offset = 0) {
           <td class="text-sm" title="Assigned by a person / detected from sign-ins">${u.devices_assigned || u.devices_detected ? `<span style="color:var(--severity-low)">&#10003;</span> ${esc(u.devices_assigned)} <span class="text-muted">+ ${esc(u.devices_detected)} seen</span>` : '<span class="text-muted">--</span>'}</td>
           <td class="text-sm text-muted" style="max-width:320px" title="${esc((u.ad_groups||[]).join('\n'))}">${groups}${moreGroups ? `<span class="text-muted"> ${moreGroups}</span>` : ''}</td>
           <td>${adStatus(u.ad)}</td>
+          <td class="text-sm" style="white-space:nowrap">${created(u.ad)}</td>
           <td class="text-sm">${u.ad ? fmt(u.ad.last_logon) : '<span class="text-muted">--</span>'}</td>
           <td class="text-sm" title="${u.ad && u.ad.pwd_expires ? 'Expires ' + esc(new Date(u.ad.pwd_expires).toLocaleDateString()) : ''}">${u.ad ? fmt(u.ad.pwd_last_set) : '<span class="text-muted">--</span>'}</td>
           <td class="text-sm">${pwdLeft(u.ad)}</td>
@@ -239,7 +281,7 @@ async function loadUsers(offset = 0) {
       ${hasPrev ? `<button class="btn btn--ghost btn--sm" onclick="loadUsers(${offset - PAGE})">Prev</button>` : ''}
       ${hasNext ? `<button class="btn btn--ghost btn--sm" onclick="loadUsers(${offset + PAGE})">Next</button>` : ''}`;
   } catch (e) {
-    tb.innerHTML = `<tr><td colspan="16" class="text-muted text-sm" style="text-align:center;padding:24px">Error loading users</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="17" class="text-muted text-sm" style="text-align:center;padding:24px">Error loading users</td></tr>`;
   }
 }
 

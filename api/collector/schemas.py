@@ -38,6 +38,7 @@ class LdapUser(_Lax):
     pwd_expired: bool | None = None
     pwd_never_expires: bool | None = None
     locked_out: bool | None = None
+    created: datetime | None = None   # whenCreated (shipper 1.8.5+)
     first_name: Short | None = None
     upn: UPN | None = None
     last_name: Short | None = None

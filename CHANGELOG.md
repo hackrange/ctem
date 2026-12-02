@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.50.0] - 2026-12-02
+
+Shipper 1.8.5.
+
+### Added
+- AD account age: the shipper (1.8.5) and the direct LDAP connector read when each account was created (`whenCreated`, or `createTimestamp` on OpenLDAP), and CTEM keeps it on the person. An older shipper's payload leaves it as it was; upgrade the shipper on its box to start sending it.
+- Discovered Users: an Account created column (the date and how long ago), sortable newest or oldest first, and a filter for accounts created in the last 7, 30, 90 or 365 days. A person's details show it under AD account.
+- Dashboards: "New AD user accounts" (a count that clicks through to the list) and "New AD user accounts (list)", newest first with title, department, last logon, status and OU, optionally leaving out OUs; admins and cyber only. The stale AD user accounts list and its CSV gain an Account created column.
+
 ## [1.49.1] - 2026-12-02
 
 ### Fixed

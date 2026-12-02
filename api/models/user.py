@@ -113,6 +113,7 @@ class User(Base, UUIDPrimaryKey, TimestampMixin):
     ad_pwd_expired: Mapped[bool | None] = mapped_column(Boolean)
     ad_pwd_never_expires: Mapped[bool | None] = mapped_column(Boolean)
     ad_locked_out: Mapped[bool | None] = mapped_column(Boolean)
+    ad_created: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # whenCreated
     # Directory profile (personal data, so encrypted at rest like display_name)
     first_name: Mapped[str | None] = mapped_column(EncryptedString)
     upn: Mapped[str | None] = mapped_column(EncryptedString)                 # userPrincipalName, jdoe@ad.acme.example

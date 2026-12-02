@@ -107,6 +107,8 @@ async def list_directory_users(
     stale_days: int | None = Query(None, ge=1, le=3650, description="Enabled AD accounts with no logon in this many days"),
     card: Literal[CARDS] | None = Query(None, description="Only the people one summary card counts"),
     grade: str | None = Query(None, pattern="^[ABCDF]$", description="Risk grade"),
+    created_days: int | None = Query(None, ge=1, le=3650, description="AD accounts created in this many days"),
+    sort: Literal["username", "created_new", "created_old"] | None = Query(None, description="Order of the list"),
 ):
     from api.core.encryption import search_hash
     from api.models.risk import RiskScore
@@ -132,7 +134,13 @@ async def list_directory_users(
         where.append(_sql_card(card))
     if grade:
         where.append(User.id.in_(select(RiskScore.entity_id).where(RiskScore.entity_type == "user", RiskScore.grade == grade)))
-    order = (User.ad_pwd_expires, User.username) if expiry == "expiring" else (User.username,)
+    if created_days:   # the same rule as the dashboard's new-account cards
+        from api.dashboards.m_directory import new_users
+        where += new_users(created_days)
+    sort = sort or ("created_new" if created_days else None)
+    order = {"created_new": (User.ad_created.desc().nulls_last(), User.username),
+             "created_old": (User.ad_created.asc().nulls_last(), User.username)}.get(sort) \
+        or ((User.ad_pwd_expires, User.username) if expiry == "expiring" and sort is None else (User.username,))
     total = (await db.execute(select(func.count(User.id)).where(*where))).scalar_one()
     users = (await db.execute(select(User).options(selectinload(User.roles)).where(*where).order_by(*order)
                               .offset(offset).limit(limit))).scalars().all()

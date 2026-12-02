@@ -11,7 +11,7 @@ def ad_summary(u: User) -> dict | None:
     return {"disabled": bool(u.ad_disabled), "locked_out": bool(u.ad_locked_out),
             "pwd_expired": bool(u.ad_pwd_expired), "pwd_never_expires": bool(u.ad_pwd_never_expires),
             "last_logon": iso(u.ad_last_logon), "pwd_last_set": iso(u.ad_pwd_last_set),
-            "pwd_expires": iso(u.ad_pwd_expires), "pwd_days_left": days_left(u)}
+            "pwd_expires": iso(u.ad_pwd_expires), "pwd_days_left": days_left(u), "created": iso(getattr(u, "ad_created", None))}
 
 
 def days_left(u: User) -> int | None:

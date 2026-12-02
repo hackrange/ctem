@@ -47,7 +47,7 @@
       </dl>
       <div class="ud-h">AD account</div>
       <dl class="ud-grid">
-        ${row('Status', esc(status))}${row('Last logon', day(ad.last_logon))}${row('Password set', day(ad.pwd_last_set))}
+        ${row('Status', esc(status))}${row('Created', day(ad.created))}${row('Last logon', day(ad.last_logon))}${row('Password set', day(ad.pwd_last_set))}
         ${row('Password expires', ad.pwd_expires ? `${day(ad.pwd_expires)} <span class="text-muted">(${left})</span>` : left)}
       </dl>
       <div class="ud-h">Risk</div>

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from ldap3 import ALL, AUTO_BIND_TLS_BEFORE_BIND, SUBTREE, Connection, Server, Tls
@@ -86,11 +87,11 @@ class LDAPConnector(BaseConnector):
         base = self.config.get("user_base_dn", self.config["base_dn"])
         if self._ldap_type == "openldap":
             obj_filter = "(objectClass=inetOrgPerson)"
-            attrs = ["cn", "uid", "mail", "displayName", "distinguishedName", "description", "title"]
+            attrs = ["cn", "uid", "mail", "displayName", "distinguishedName", "description", "title", "createTimestamp"]
         else:
             obj_filter = "(objectClass=user)"
             attrs = ["sAMAccountName", "mail", "displayName", "distinguishedName", "memberOf", "userAccountControl", "lastLogon",
-                     "userPrincipalName"]
+                     "userPrincipalName", "whenCreated"]
         conn.search(base, obj_filter, search_scope=SUBTREE, attributes=attrs)
         users = []
         for entry in conn.entries:
@@ -105,6 +106,7 @@ class LDAPConnector(BaseConnector):
                     "ad_dn":        str(entry.distinguishedName),
                     "groups":       [],  # OpenLDAP groups resolved separately
                     "disabled":     False,
+                    "created":      _created(entry, "createTimestamp"),
                 })
             else:
                 uac = int(entry.userAccountControl.value or 0)
@@ -116,6 +118,7 @@ class LDAPConnector(BaseConnector):
                     "groups":       [str(g) for g in (entry.memberOf.values if entry.memberOf else [])],
                     "disabled":     bool(uac & 0x2),
                     "upn":          str(entry.userPrincipalName) if entry.userPrincipalName else None,
+                    "created":      _created(entry, "whenCreated"),
                 })
         return users
 
@@ -154,3 +157,19 @@ class LDAPConnector(BaseConnector):
     async def _upsert_all(self, users: list[dict], computers: list[dict], db: AsyncSession) -> int:
         from api.integrations.ldap_ingest import upsert_directory
         return await upsert_directory(users, computers, db)
+
+
+def _created(entry, attr):
+    """When the directory made the account, as an aware datetime (ldap3 hands back a datetime or the raw text)."""
+    from datetime import datetime, timezone
+    try:
+        v = getattr(entry, attr).value
+    except Exception:  # noqa: BLE001 -- attribute not returned
+        return None
+    if isinstance(v, datetime):
+        return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)) if 1601 < v.year < 9000 else None
+    m = re.match(r"^(\d{14})(?:\.\d+)?Z$", str(v or "").strip())
+    try:
+        return datetime.strptime(m.group(1), "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc) if m else None
+    except ValueError:
+        return None
