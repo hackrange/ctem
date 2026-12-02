@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.47.2] - 2026-12-02
+
+### Fixed
+- Guardicore's agent list answered 400, so no host counted as enforcing and segmentation never lowered a score. It asked for a field the list doesn't offer; it now asks for online agents with the fields the list does offer.
+
 ## [1.47.1] - 2026-12-02
 
 ### Fixed

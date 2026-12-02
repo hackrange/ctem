@@ -309,8 +309,8 @@ PAUSED = {"EnforcementPaused", "EnforcementOffline", "EnforcementModuleError", "
 
 
 def enforced(asset: dict) -> bool:
-    """Does the asset's agent enforce policy right now? From the agent list (asset["_enforcement"]): mode Enforcing,
-    online, no alert saying enforcement is paused, offline or partial. Without that, a rule is only a plan."""
+    """Does the asset's agent enforce policy right now? From the agent list of online agents (asset["_enforcement"]):
+    mode Enforcing, no alert saying enforcement is paused, offline or partial. Without that, a rule is only a plan."""
     if str(asset.get("status") or "on").lower() != "on":
         return False
     ag = asset.get("_enforcement")

@@ -23,8 +23,9 @@ ASSETS = (("/api/v4.0/assets", "start_at", {"expand": "labels", "status": "on"})
 RULES = (("/api/v4.0/visibility/policy/rules", "start_at", {}), ("/api/v3.0/visibility/policy/rules", "offset", {}))
 LABEL_GROUPS = (("/api/v4.0/label-groups", "offset", {}), ("/api/v3.0/visibility/label-groups", "offset", {}))
 # Enforcement mode lives on the agent list, not on the asset
+# status is a filter there, not a field: an agent that isn't online isn't listed, so its host can't count as enforcing
 AGENTS = (("/api/v4.0/agents", "offset_max",
-           {"fields": "asset_id,enforcement_mode,enforcement_operating_mode,status,alerts"}),)
+           {"fields": "asset_id,enforcement_mode,enforcement_operating_mode,alerts", "status": "ONLINE"}),)
 INCIDENT_DAYS = 7
 
 
