@@ -239,6 +239,12 @@ class Horizon3Connector(BaseConnector):
             from api.integrations import horizon3_apply as apply
             from api.integrations import horizon3_series as series
             open_series = await self._open_series(client)
+            if open_series is not None:   # the window applies here too: a weakness no pentest saw in it is closed
+                old = sum(1 for s in open_series if (_dt(s.get("last_seen_at")) or since) < since)
+                open_series = [s for s in open_series if (_dt(s.get("last_seen_at")) or since) >= since]
+                if old:
+                    self.notes.append(f"{old:,} weakness(es) NodeZero still lists as open weren't seen by a pentest in the "
+                                      f"last {days} days, so they aren't findings")
             proof = {}
             for op in done:
                 weak = await self._pages(client, _WEAK, "weaknesses_page", "weaknesses", {"op_id": op["op_id"]})

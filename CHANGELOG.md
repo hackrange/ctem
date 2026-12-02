@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.47.3] - 2026-12-02
+
+### Fixed
+- NodeZero weaknesses ignored the integration's "Pentests from the last (days)" window: any weakness NodeZero still listed as open stayed a finding, even one no pentest had seen for months, often on an address that now belongs to another host. A weakness last seen before the window is now closed in CTEM like one NodeZero has fixed, and its attack paths stop counting.
+
 ## [1.47.2] - 2026-12-02
 
 ### Fixed

@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.47.2  
+> Version: 1.47.3  
 > License: MIT
 
 ## Install
@@ -126,7 +126,7 @@ Every source is matched to the same device row by host name, however it spells i
 | Rapid7 InsightVM | Vulnerability | Assets, per-asset findings and asset tags (custom, location, owner, criticality; cloud v4 API or on-prem console) |
 | Rapid7 InsightAppSec | Vulnerability | Web app findings with triage status |
 | Rapid7 InsightCloudSec | Cloud | Cloud posture findings (Cloud type; resources are cloud resources, not hosts) |
-| Horizon3 NodeZero | Pentest | Reachability validation, exploit proofs, attack paths with their chain and impact (read-only GraphQL queries; mutations are refused) |
+| Horizon3 NodeZero | Pentest | Reachability validation, exploit proofs, attack paths with their chain and impact; a weakness counts only while a pentest saw it within the integration's window (default 30 days), even if NodeZero still lists it open (read-only GraphQL queries; mutations are refused) |
 | AWS | Cloud exposure | EC2 instances, public IPs, security groups and network ACLs (read-only: only seven allow-listed Describe and STS actions can run) |
 | Azure | Cloud exposure | VMs, public IPs, NIC and subnet NSGs; Azure Arc servers (joined to their host with its OS, never changing its exposure); public load balancers (a port is internet-open only if the backends' NSGs allow it); App Service web apps (with their access restrictions) and API Management as websites by hostname (an app registration with the Reader role on the subscriptions, or a management group above them; the test and sync fail and say so when it can read none, and the card says when they hold nothing CTEM imports) |
 | Oracle Cloud (OCI) | Cloud exposure | Instances, public IPs, security lists and NSGs (API signing key). Busy or failing Oracle answers are retried; a region that keeps failing is skipped for that run, its instances kept, and named on the card |
