@@ -7,6 +7,13 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.52.2] - 2026-12-02
+
+Shipper 1.9.1.
+
+### Fixed
+- CrowdStrike login history through a shipper: the v2 endpoint takes at most 10 hosts a call and the shipper sent 100, so every run logged "login history v2 refused: HTTP 400" before falling back to v1. The shipper now asks v1 first (100 hosts a call) and uses v2, 10 hosts at a time, only on a cloud without v1.
+
 ## [1.52.1] - 2026-12-02
 
 ### Fixed

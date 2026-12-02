@@ -124,7 +124,9 @@ def _hidden_ids(api):
 
 class _Logins:
     """Recent sign-ins per host, so a kiosk or password-reset account signing in last doesn't hide the owner."""
-    PATHS = ("/devices/combined/devices/login-history/v2", "/devices/combined/devices/login-history/v1")
+    # v1 first: it takes 100 hosts a call, while v2 refuses more than 10 (ten times the calls for the same answer).
+    # v2 only once a cloud no longer has v1.
+    PATHS = (("/devices/combined/devices/login-history/v1", 100), ("/devices/combined/devices/login-history/v2", 10))
     KEEP = 10
 
     def __init__(self, api):
@@ -132,11 +134,15 @@ class _Logins:
 
     def _call(self, ids):
         while self.paths:
+            path, size = self.paths[0]
             try:
-                return self.api.call("POST", self.paths[0], {"ids": ids}).get("resources") or []
+                out = []
+                for i in range(0, len(ids), size):
+                    out += self.api.call("POST", path, {"ids": ids[i:i + size]}).get("resources") or []
+                return out
             except cc.HttpError as e:
-                if e.status in (400, 404):  # older clouds only have v1; v1 may take a request v2 refuses
-                    cc.say(f"  CrowdStrike: login history {self.paths[0].rsplit('/', 1)[-1]} refused: {e}")
+                if e.status in (400, 404):  # gone from this cloud, or a request it won't take: try the other one
+                    cc.say(f"  CrowdStrike: login history {path.rsplit('/', 1)[-1]} refused: {e}")
                     self.paths.pop(0)
                     continue
                 if 400 <= e.status < 500 and e.status != 429:
