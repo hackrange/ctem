@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.device_scope import device_scope
@@ -34,6 +34,18 @@ def _scoped(scope) -> list:
     return [] if scope is None else [SoftwareInstall.device_id.in_(select(Device.id).where(scope))]
 
 
+async def _who(db, user: str | None) -> list:
+    """With a person (a UPN, sAMAccountName or DOMAIN\\name): only the machines they use. Added to the viewer's scope."""
+    if user is None or not user.strip():
+        return []
+    from api.core.person_devices import device_cond
+    cond = await device_cond(db, user)
+    return [SoftwareInstall.device_id.in_(select(Device.id).where(cond)) if cond is not None else false()]
+
+
+_WHO = Query(None, max_length=200)
+
+
 def _deciders(u: User) -> bool:
     return can(u, "software.manage")
 
@@ -44,16 +56,17 @@ def _like(q: str) -> str:
 
 @router.get("")
 async def list_titles(u: User = Depends(require("devices.view")), db: AsyncSession = Depends(get_session),
-                      q: str | None = Query(None, max_length=120),
+                      q: str | None = Query(None, max_length=120), user: str | None = _WHO,
                       status: Literal["unreviewed", "approved", "unauthorized"] | None = None,
                       include_system: bool = False,
                       sort: str = Query("assets", max_length=16), order: Literal["asc", "desc"] = "desc",
                       limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=1_000_000)):
     scope = await device_scope(u, db)
+    who = await _who(db, user)
     assets = func.count(func.distinct(SoftwareInstall.device_id)).label("assets")
     versions = func.count(func.distinct(SoftwareInstall.version)).label("versions")
     stmt = (select(SoftwareTitle, assets, versions).join(SoftwareInstall, SoftwareInstall.title_id == SoftwareTitle.id)
-            .where(_live(), *_scoped(scope)).group_by(SoftwareTitle.id))
+            .where(_live(), *_scoped(scope), *who).group_by(SoftwareTitle.id))
     if not include_system:
         stmt = stmt.where(SoftwareTitle.system == False)  # noqa: E712
     if status:
@@ -68,10 +81,10 @@ async def list_titles(u: User = Depends(require("devices.view")), db: AsyncSessi
                              .limit(limit).offset(offset))).all()
     counts = dict((await db.execute(select(SoftwareTitle.status, func.count(func.distinct(SoftwareTitle.id)))
                                     .join(SoftwareInstall, SoftwareInstall.title_id == SoftwareTitle.id)
-                                    .where(_live(), *_scoped(scope),
+                                    .where(_live(), *_scoped(scope), *who,
                                            *([] if include_system else [SoftwareTitle.system == False]))  # noqa: E712
                                     .group_by(SoftwareTitle.status))).all())
-    return {"total": total, "scoped": scope is not None, "can_decide": _deciders(u),
+    return {"total": total, "scoped": scope is not None, "can_decide": _deciders(u), "user": (user or "").strip()[:200] or None,
             "counts": {s: counts.get(s, 0) for s in STATUSES},
             "titles": [_title(t) | {"assets": a, "versions": v} for t, a, v in rows]}
 
@@ -92,18 +105,19 @@ async def _get_title(db, title_id: uuid.UUID) -> SoftwareTitle:
 
 @router.get("/{title_id}")
 async def title_detail(title_id: uuid.UUID, u: User = Depends(require("devices.view")),
-                       db: AsyncSession = Depends(get_session)):
+                       db: AsyncSession = Depends(get_session), user: str | None = _WHO):
     """A title's versions, each with how many assets run it (the viewer's assets), and the names sources used."""
     t = await _get_title(db, title_id)
     scope = await device_scope(u, db)
+    who = await _who(db, user)
     rows = (await db.execute(
         select(SoftwareInstall.version, func.count(func.distinct(SoftwareInstall.device_id)), func.max(SoftwareInstall.last_seen))
-        .where(SoftwareInstall.title_id == t.id, _live(), *_scoped(scope))
+        .where(SoftwareInstall.title_id == t.id, _live(), *_scoped(scope), *who)
         .group_by(SoftwareInstall.version))).all()
     if scope is not None and not rows:
         raise HTTPException(404)   # nothing of it on this person's assets: the same answer as absent
     names = [n for (n,) in (await db.execute(select(SoftwareInstall.product).where(   # as reported on this person's assets only
-        SoftwareInstall.title_id == t.id, SoftwareInstall.product.is_not(None), _live(), *_scoped(scope)).distinct().limit(20))).all()]
+        SoftwareInstall.title_id == t.id, SoftwareInstall.product.is_not(None), _live(), *_scoped(scope), *who).distinct().limit(20))).all()]
     return {**_title(t), "can_decide": _deciders(u), "reported_as": sorted(set(names)),
             "versions": sorted([{"version": v or "(unknown)", "raw": v, "assets": n, "last_seen": ls.isoformat() if ls else None}
                                 for v, n, ls in rows], key=lambda x: _vkey(x["raw"]), reverse=True)}
@@ -117,10 +131,11 @@ def _vkey(v: str | None):
 @router.get("/{title_id}/assets")
 async def title_assets(title_id: uuid.UUID, u: User = Depends(require("devices.view")),
                        db: AsyncSession = Depends(get_session), version: str | None = Query(None, max_length=128),
-                       limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000)):
+                       user: str | None = _WHO, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000)):
     t = await _get_title(db, title_id)
     scope = await device_scope(u, db)
-    w = [SoftwareInstall.title_id == t.id, _live(), *_scoped(scope)]
+    who = await _who(db, user)
+    w = [SoftwareInstall.title_id == t.id, _live(), *_scoped(scope), *who]
     if version is not None:
         w.append(SoftwareInstall.version == ("" if version == "(unknown)" else version))
     total = (await db.execute(select(func.count(func.distinct(SoftwareInstall.device_id))).where(*w))).scalar_one()
@@ -145,6 +160,59 @@ async def title_assets(title_id: uuid.UUID, u: User = Depends(require("devices.v
                                         "source": ", ".join(sorted(seen[str(i)][1])), "last_seen": ls.isoformat() if ls else None,
                                         "status_here": effective(t.status, excs.get(str(i))), "exception": _exc(excs.get(str(i)))}
                                        for i, h, dt, o, ls in rows]}
+
+
+EXPORT_HEADER = ["Hostname", "FQDN", "User", "Last logged-in user", "Assigned to", "Version", "Source", "OS", "Type", "Last reported", "Status here"]
+
+
+@router.get("/{title_id}/assets/export")
+async def export_title_assets(title_id: uuid.UUID, u: User = Depends(require("devices.view")),
+                              db: AsyncSession = Depends(get_session), version: str | None = Query(None, max_length=128),
+                              user: str | None = _WHO):
+    """Every asset with this title (the viewer's assets only, no cap) as CSV, one row per host."""
+    import logging
+
+    from api.core.csv_export import csv_paged_response
+    from api.core.software_status import effective
+    from api.models.software import SoftwareException
+    from api.routes import device_query as dq
+    t = await _get_title(db, title_id)
+    scope = await device_scope(u, db)
+    who = await _who(db, user)
+    w = [SoftwareInstall.title_id == t.id, _live(), *_scoped(scope), *who]
+    if version is not None:
+        w.append(SoftwareInstall.version == ("" if version == "(unknown)" else version))
+    if scope is not None and not (await db.execute(select(SoftwareInstall.id).where(*w).limit(1))).first():
+        raise HTTPException(404)   # nothing of it on this person's assets: the same answer as absent
+    stmt = dq.with_relations(select(Device).where(Device.id.in_(select(SoftwareInstall.device_id).where(*w)))
+                             .order_by(Device.hostname, Device.id))
+    status = t.status
+
+    async def fetch(offset: int, limit: int) -> list[list]:
+        devs = list((await db.execute(stmt.limit(limit).offset(offset))).scalars().unique())
+        ids = [str(d.id) for d in devs] or ["-"]
+        seen: dict[str, tuple[set, set, list]] = {i: (set(), set(), []) for i in ids}
+        for d, v, src, ls in (await db.execute(select(SoftwareInstall.device_id, SoftwareInstall.version, SoftwareInstall.source,
+                                                      SoftwareInstall.last_seen).where(*w, SoftwareInstall.device_id.in_(ids)))).all():
+            s = seen[str(d)]
+            s[0].add(v or "(unknown)")
+            s[1].add(src)
+            s[2].append(ls)
+        excs = {e.device_id: e for e in (await db.execute(select(SoftwareException).where(
+            SoftwareException.title_id == t.id, SoftwareException.device_id.in_(ids)))).scalars()}
+        rows = []
+        for d in devs:
+            s, sm = seen[str(d.id)], dq.summary(d)
+            a, last = sm["assigned_user"], max((x for x in s[2] if x), default=None)
+            rows.append([sm["hostname"], sm["fqdn"], sm["user"], d.last_login_user, a["username"] if a else None,
+                         ", ".join(sorted(s[0], key=_vkey, reverse=True)), ", ".join(sorted(s[1])), sm["os"], sm["device_type"],
+                         last.isoformat() if last else None, effective(status, excs.get(str(d.id)))])
+        db.expunge_all()
+        return rows
+
+    resp = await csv_paged_response(f"software-{t.title}{'-' + version if version else ''}", EXPORT_HEADER, fetch)
+    logging.getLogger("open-ctem.software").info("software asset export by user %s: %s rows", u.id, resp.headers["X-Export-Rows"])
+    return resp
 
 
 class Decision(BaseModel):

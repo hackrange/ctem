@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.48.0] - 2026-12-02
+
+### Added
+- Software: a User search box shows only the software on one person's machines, by UPN, username or DOMAIN\name, matched whole, across the person's other names and within the viewer's access.
+- Software: Download CSV exports every asset with a title (or one version of it, or one person's), past the 200 the page lists, with the user, last logged-in user and assigned person on each machine.
+
 ## [1.47.3] - 2026-12-02
 
 ### Fixed

@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.47.3  
+> Version: 1.48.0  
 > License: MIT
 
 ## Install
@@ -162,6 +162,8 @@ Every source is matched to the same device row by host name, however it spells i
 **Threat hunting telemetry**: with Falcon Data Replicator on the shipper's CrowdStrike source, Threat Hunt > Telemetry stacks every distinct process, DNS lookup, connection and logon per day by host count (rare first), matched against Falcon Intel indicators, alongside the real-time Falcon event stream. Raw data stays in your S3; CTEM keeps 30 days of stacks.
 
 **Okta.** Give the API token to a Read-Only Administrator. People are matched by their full UPN only (a bare-name match counts only for a directory user with no UPN), and a directory user two Okta accounts claim is left alone. Okta names a computer by its own hostname, which its user can change, so only workstations are matched, and a name two live computers with different serial numbers both claim is left unapplied and raised as a finding. An asset's **Identity** tab (admins and cyber) shows the people on it with their MFA phone, directory phones and factors, and the computer as Okta Verify saw it. CTEM leaves half of each Okta rate-limit bucket for the org. A person's **manager** comes from the directory: AD names the manager by DN (through Okta's profile), and CTEM shows the person with that DN (first and last name, email, title, department). It's on Discovered Users and, for an asset's detected user, a Manager link on the asset's Details that opens it (admins and cyber). Okta ThreatInsight logs one event per request it blocks, so repeats from the same source IP with the same reason (within 24 hours of each other) are one ITDR alert with a count; every ITDR alert opens in full on Identity Risk (source IP, country, Okta's verdict and reason, network owner, how often it repeated).
+
+**Software by person and export**: on the Software page, the User box takes a UPN (`jane.doe@acme.example`), a username (`jdoe`) or `DOMAIN\jdoe` and shows only the software on that person's machines: where an EDR saw them sign in, the directory user seen signing in, the machines assigned to them, and those the identity provider saw them on. A name that belongs to a directory user also finds the machines they used under their other names. It matches whole names only, never part of one, and never shows more than the viewer's own assets. **Download CSV**, above a title's asset list, exports every asset with that title (the selected version and person, if any), not only the first 200 shown: host, user, last logged-in user, assigned person, versions, sources, OS, type, last reported and status on that asset. Cells that could run as a spreadsheet formula are written as text.
 
 **Approving software on an asset** (admins and cyber): on its Software tab, select titles (or all of them) and choose **Approve only here** (an exception on this asset, with a reason and optional end date) or **Approve everywhere** (the titles' own status).
 

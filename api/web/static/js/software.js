@@ -14,6 +14,9 @@
   let canDecide = false, shown = [];
   const cols = () => (canDecide ? 5 : 4);
   $('sw-q').value = init.get('q') || '';
+  $('sw-user').value = init.get('user') || '';
+  const who = () => $('sw-user').value.trim();
+  const withWho = q => { if (who()) q.set('user', who()); return q; };
   $('sw-system').checked = init.get('system') === '1';
 
   async function get(url, signal) {
@@ -27,6 +30,7 @@
     const q = new URLSearchParams();
     if (status) q.set('status', status);
     if ($('sw-q').value.trim()) q.set('q', $('sw-q').value.trim());
+    withWho(q);
     if ($('sw-system').checked) q.set('system', '1');
     if (picked) q.set('id', picked);
     history.replaceState(null, '', `?${q}`);
@@ -39,12 +43,13 @@
     const q = new URLSearchParams({ sort, order, limit: LIMIT, offset, include_system: $('sw-system').checked });
     if (status) q.set('status', status);
     if ($('sw-q').value.trim()) q.set('q', $('sw-q').value.trim());
+    withWho(q);
     $('sw-rows').style.opacity = '.5';
     try {
       const d = await get(`${API}?${q}`, mine.signal);
       if (mine !== pending || !d) return;
       Object.entries(d.counts).forEach(([k, v]) => { const el = document.querySelector(`[data-count="${k}"]`); if (el) el.textContent = `(${n(v)})`; });
-      $('sw-sub').textContent = d.scoped ? 'Third-party software on the assets you have access to, one title per product.'
+      $('sw-sub').textContent = d.user ? `Software on the machines ${d.user} uses: signed in, assigned, or seen by the identity provider.` : d.scoped ? 'Third-party software on the assets you have access to, one title per product.'
         : 'Third-party software on your assets, one title per product. Approve it or mark it unauthorized.';
       canDecide = !!d.can_decide;
       shown = d.titles;
@@ -75,19 +80,24 @@
     const box = $('sw-assets');
     if (!box) return;
     box.innerHTML = '<p class="text-muted text-sm">Loading...</p>';
-    const q = new URLSearchParams({ limit: 200 });
+    const q = withWho(new URLSearchParams({ limit: 200 }));
     if (version != null) q.set('version', version);
     let d;
     try { d = await get(`${API}/${encodeURIComponent(id)}/assets?${q}`); } catch (e) { d = null; }
     if (!d) { box.innerHTML = '<p class="text-muted text-sm">The assets could not load.</p>'; return; }
-    box.innerHTML = `<h3 style="font-size:14px;margin:0 0 6px">${version != null ? `Version ${esc(version)}` : 'Every version'}: ${esc(n(d.total))} asset${d.total === 1 ? '' : 's'}</h3>
+    const xq = withWho(new URLSearchParams());
+    if (version != null) xq.set('version', version);
+    const csv = `${API}/${encodeURIComponent(id)}/assets/export${xq.toString() ? '?' + xq : ''}`;
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 6px">
+        <h3 style="font-size:14px;margin:0">${version != null ? `Version ${esc(version)}` : 'Every version'}: ${esc(n(d.total))} asset${d.total === 1 ? '' : 's'}</h3>
+        ${d.total ? `<a class="btn btn--ghost btn--sm" href="${esc(csv)}" download title="Every asset with this software as a CSV file">Download CSV</a>` : ''}</div>
       <div style="max-height:360px;overflow:auto"><table class="data-table"><thead><tr><th>Asset</th><th>Version</th><th>OS</th><th>Last reported</th></tr></thead><tbody>
       ${d.assets.map(a => `<tr><td class="text-sm"><a class="dt-link" href="/devices/${encodeURIComponent(a.id)}#software">${esc(a.hostname)}</a>${
         a.exception && a.exception.active ? ` <span class="chip ${a.exception.decision === 'allowed' ? 'chip--low' : 'chip--critical'}" style="font-size:.65rem" title="${esc(a.exception.reason)}">${a.exception.decision === 'allowed' ? 'allowed here' : 'not allowed here'}</span>` : ''}</td>
         <td class="text-sm">${esc(a.version)}</td><td class="text-sm text-muted">${esc(a.os || '--')}</td>
         <td class="text-sm text-muted">${a.last_seen ? esc(new Date(a.last_seen).toLocaleDateString()) : '--'}</td></tr>`).join('')
         || '<tr><td colspan="4" class="text-muted text-sm" style="text-align:center;padding:12px">None</td></tr>'}</tbody></table></div>
-      ${d.total > d.assets.length ? `<p class="text-sm text-muted">Showing the first ${esc(n(d.assets.length))}.</p>` : ''}`;
+      ${d.total > d.assets.length ? `<p class="text-sm text-muted">Showing the first ${esc(n(d.assets.length))}. Download CSV has all ${esc(n(d.total))}.</p>` : ''}`;
   }
 
   async function detail(id) {
@@ -98,7 +108,8 @@
     box.hidden = false;
     box.innerHTML = '<div class="text-muted text-sm">Loading...</div>';
     let d;
-    try { d = await get(`${API}/${encodeURIComponent(id)}`); } catch (e) { d = null; }
+    const dq = withWho(new URLSearchParams()).toString();
+    try { d = await get(`${API}/${encodeURIComponent(id)}${dq ? '?' + dq : ''}`); } catch (e) { d = null; }
     if (picked !== id) return;
     if (!d) { box.innerHTML = '<div class="text-muted text-sm">That software isn\'t available to you.</div>'; return; }
     box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
@@ -157,6 +168,11 @@
   let typing;
   $('sw-q').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { offset = 0; load(); }, 300); });
   $('sw-system').addEventListener('change', () => { offset = 0; load(); });
+  let typingWho;
+  $('sw-user').addEventListener('input', () => {
+    clearTimeout(typingWho);
+    typingWho = setTimeout(() => { offset = 0; load(); if (picked) detail(picked); }, 400);
+  });
   $('sw-prev').addEventListener('click', () => { offset = Math.max(0, offset - LIMIT); load(); });
   $('sw-next').addEventListener('click', () => { offset += LIMIT; load(); });
   $('sw-rows').addEventListener('click', e => {
