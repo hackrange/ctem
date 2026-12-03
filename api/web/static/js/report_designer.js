@@ -20,10 +20,10 @@
   // ---- templates ----
   async function loadList(pick) {
     S.list = (await call(API)).templates;
-    $('rd-list').innerHTML = S.list.length ? S.list.map(t => `<button type="button" class="rd-item${S.tpl && S.tpl.id === t.id ? ' is-on' : ''}" data-id="${esc(t.id)}">
-      <b>${esc(t.name)}</b><span>${esc(t.has_file ? t.file_name : 'Built-in design')} · ${esc(String(t.slides))} slides</span></button>`).join('')
-      : '<p class="text-muted text-sm">No templates yet. Create one to start from the built-in design, then upload your own PowerPoint.</p>';
     const want = pick || (S.tpl && S.tpl.id) || new URLSearchParams(location.search).get('t') || (S.list[0] || {}).id;
+    $('rd-pick').innerHTML = S.list.map(t => `<option value="${esc(t.id)}"${t.id === want ? ' selected' : ''}>${esc(t.name)} (${esc(String(t.slides))} slides)</option>`).join('');
+    $('rd-pick').hidden = !S.list.length;
+    $('rd-none').textContent = S.list.length ? '' : 'No templates yet. Create one to start from the built-in design, then upload your own PowerPoint.';
     if (want && S.list.some(t => t.id === want)) await open(want);
     else $('rd-main').hidden = true;
   }
@@ -34,7 +34,8 @@
     S.tpl = t; S.canvas = c; S.deck = JSON.parse(JSON.stringify(t.deck)); S.layout = { ...t.layout };
     S.sel = { kind: S.deck.length ? 'slide' : 'first', i: 0, slot: null };
     history.replaceState(null, '', `${location.pathname}?t=${encodeURIComponent(id)}`);
-    document.querySelectorAll('.rd-item').forEach(b => b.classList.toggle('is-on', b.dataset.id === id));
+    $('rd-pick').value = id;
+    $('rd-kind').value = t.kind || 'report';
     $('rd-main').hidden = false;
     $('rd-name').value = t.name; $('rd-desc').value = t.description;
     $('rd-file').textContent = t.has_file ? `${t.file_name}` : 'The built-in design';
@@ -87,6 +88,7 @@
   function drawStage() {
     const c = current();
     drawSlide($('rd-canvas'), c.src, c.slide, false);
+    $('rd-dup-top').hidden = $('rd-del-top').hidden = S.sel.kind !== 'slide' || !c.slide;
     $('rd-stage-label').textContent = S.sel.kind === 'first' ? 'First page: its {{variables}} are filled for each report'
       : S.sel.kind === 'final' ? 'Final page' : `Slide ${S.sel.i + 2} of ${S.deck.length + 2}, design ${c.src + 1}`;
   }
@@ -120,7 +122,7 @@
   function schedule() { clearTimeout(S.timer); S.timer = setTimeout(preview, 500); drawStage(); }
   async function preview() {
     const range = sampleRange();
-    const body = { from: range[0], to: range[1], kind: $('rd-kind').value };
+    const body = { from: range[0], to: range[1], kind: previewKind() };
     const want = [];
     const c = current();
     const slides = c.slide ? [c.slide, ...S.deck.filter(s => s !== c.slide)] : S.deck;
@@ -141,6 +143,7 @@
     }
     drawStrip();
   }
+  const previewKind = () => ($('rd-kind').value === 'report' ? 'infra' : $('rd-kind').value);   // the report's tab: preview Infrastructure
   function sampleRange() {
     const now = new Date(), y = now.getUTCFullYear(), m = now.getUTCMonth();
     const iso = d => d.toISOString().slice(0, 10);
@@ -198,7 +201,7 @@
       if (a === 'up' && i > 0) [S.deck[i - 1], S.deck[i]] = [S.deck[i], S.deck[i - 1]];
       if (a === 'down' && i < S.deck.length - 1) [S.deck[i + 1], S.deck[i]] = [S.deck[i], S.deck[i + 1]];
       if (a === 'dup' && S.deck.length < S.spec.max_slides) S.deck.splice(i + 1, 0, JSON.parse(JSON.stringify(S.deck[i])));
-      if (a === 'del') { if (!confirm('Remove this slide?')) return; S.deck.splice(i, 1); }
+      if (a === 'del') { if (!confirm(`Delete slide ${i + 2}, "${S.deck[i].title || 'Untitled'}"? It stays in the template until you save.`)) return; S.deck.splice(i, 1); }
       S.sel = { kind: S.deck.length ? 'slide' : 'first', i: Math.max(0, Math.min(a === 'up' ? i - 1 : a === 'down' ? i + 1 : i, S.deck.length - 1)), slot: null };
       dirty(); drawAll(); return;
     }
@@ -219,8 +222,10 @@
       if (b) {
         const lay = +b.dataset.pick;
         const n = ((S.tpl.file_slides[lay] || {}).slots || []).length;
-        S.deck.push({ layout: lay, title: 'New slide', texts: [], notes: '', hidden: false, blocks: Array.from({ length: n }, () => ({ type: 'none' })), cves: null });
-        S.sel = { kind: 'slide', i: S.deck.length - 1, slot: n ? 0 : null };
+        // right after the slide being edited (first if the first page is), else before the final page
+        const at = S.sel.kind === 'slide' ? S.sel.i + 1 : S.sel.kind === 'first' ? 0 : S.deck.length;
+        S.deck.splice(at, 0, { layout: lay, title: 'New slide', texts: [], notes: '', hidden: false, blocks: Array.from({ length: n }, () => ({ type: 'none' })), cves: null });
+        S.sel = { kind: 'slide', i: at, slot: n ? 0 : null };
         dirty(); drawAll();
       }
       if (b || e.target === pick || e.target.closest('[data-close]')) pick.remove();
@@ -229,7 +234,7 @@
   async function save() {
     try {
       const d = await call(`${API}/${encodeURIComponent(S.tpl.id)}`, { method: 'PUT', body: JSON.stringify({ name: $('rd-name').value, description: $('rd-desc').value,
-        layout: S.tpl.has_file ? S.layout : null, deck: S.deck, version: S.tpl.version }) });
+        layout: S.tpl.has_file ? S.layout : null, deck: S.deck, kind: $('rd-kind').value, version: S.tpl.version }) });
       S.tpl = d.template; S.deck = JSON.parse(JSON.stringify(d.template.deck)); S.layout = { ...d.template.layout };
       dirty(false); toast('Template saved', 'ok'); drawAll();
       loadList(S.tpl.id);
@@ -239,16 +244,56 @@
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) { toast('The file is over 10 MB.', 'error'); return; }
     if (S.dirty) await save();
+    // in parts of 512 KB: a proxy in front of CTEM may refuse a request over 1 MB before CTEM sees it
+    const headers = { 'Content-Type': 'application/octet-stream', 'X-File-Name': file.name.replace(/[^\x20-\x7e]/g, '_').slice(0, 200) };
+    const base = `${API}/${encodeURIComponent(S.tpl.id)}/file`;
+    const PART = 512 * 1024, of = Math.max(1, Math.ceil(file.size / PART));
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(18)), b => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b % 64]).join('');
+    const label = document.querySelector('label[for="rd-upload"], #rd-upload')?.closest('label');
+    const was = label ? label.firstChild.textContent : '';
     try {
-      await call(`${API}/${encodeURIComponent(S.tpl.id)}/file`, { method: 'PUT', body: file, headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': file.name.replace(/[^\x20-\x7e]/g, '_').slice(0, 200) } });
+      for (let n = 0; n < of; n++) {
+        if (label) label.firstChild.textContent = `Uploading ${Math.round((100 * n) / of)}%`;
+        try {
+          await call(`${base}/part?upload=${id}&n=${n}&of=${of}`, { method: 'PUT', body: file.slice(n * PART, (n + 1) * PART), headers });
+        } catch (e) {
+          if (n === 0 && /needs Redis/.test(e.message)) { await call(base, { method: 'PUT', body: file, headers }); break; }
+          throw e;
+        }
+      }
       toast('Design uploaded', 'ok'); S.dirty = false; await loadList(S.tpl.id);
     } catch (e) { toast(e.message, 'error'); }
+    if (label) label.firstChild.textContent = was;
     $('rd-upload').value = '';
   }
+  // Move, resize or restyle anything in PowerPoint itself: the design comes down with its {{variables}} and chart slots,
+  // and an upload with the same number of slides keeps every slide's settings (a chart's data follows its frame)
+  function editInPowerPoint() {
+    const m = document.createElement('div');
+    m.className = 'modal-overlay';
+    m.innerHTML = `<div class="modal-box" style="max-width:560px" role="dialog" aria-modal="true" aria-label="Edit in PowerPoint"><div class="modal-header">
+      <h2 class="modal-title">Edit the design in PowerPoint</h2><button type="button" class="modal-close" aria-label="Close" data-close>&times;</button></div>
+      <div class="modal-body"><ol class="rd-steps">
+        <li>Download the design: your slides with their variables and chart placeholders, not a filled deck.</li>
+        <li>In PowerPoint, move, resize or restyle anything: charts, text boxes, pictures, colors. Keep the variables in braces as they are.</li>
+        <li>Upload it back here. With the same number of slides, every slide keeps its charts, texts and notes; a chart's data follows its frame wherever you move it.</li></ol>
+        <p class="text-muted text-sm">Adding or removing slides in the file resets the slide roles; set them again under Slide roles.</p>
+        <div style="display:flex;gap:8px"><a class="btn btn--primary btn--sm" href="${API}/${encodeURIComponent(S.tpl.id)}/file" data-close>${S.tpl.has_file ? 'Download the design' : 'Download the built-in design'}</a>
+        <button type="button" class="btn btn--ghost btn--sm" data-up>Upload the changed file</button></div></div></div>`;
+    document.body.appendChild(m);
+    m.addEventListener('click', e => {
+      if (e.target.closest('[data-up]')) { m.remove(); $('rd-upload').click(); return; }
+      if (e.target === m || (e.target.closest('[data-close]') && !e.target.closest('a'))) m.remove();
+      else if (e.target.closest('a[data-close]')) setTimeout(() => m.remove(), 300);
+    });
+    m.addEventListener('keydown', e => { if (e.key === 'Escape') m.remove(); });
+    m.querySelector('a').focus();
+  }
+
   async function sample() {
     if (S.dirty) await save();
     const [from, to] = sampleRange();
-    const p = new URLSearchParams({ template: S.tpl.id, from, to, kind: $('rd-kind').value });
+    const p = new URLSearchParams({ template: S.tpl.id, from, to, kind: previewKind() });
     $('rd-sample').disabled = true; $('rd-sample').textContent = 'Building...';
     try {
       const { job } = await call(`/api/v1/sla-report/ppt?${p}`, { method: 'POST' });
@@ -266,6 +311,10 @@
   async function init() {
     S.spec = await call(`${API}/spec`);
     $('rd-strip').addEventListener('click', strip);
+    const act = a => () => { const th = $('rd-strip').querySelector(`.rd-thumb[data-kind="slide"][data-i="${S.sel.i}"] [data-act="${a}"]`); if (th) th.click(); };
+    $('rd-dup-top').onclick = act('dup');
+    $('rd-del-top').onclick = act('del');
+    $('rd-add-top').onclick = () => { if (S.deck.length < S.spec.max_slides) addSlide(); else toast(`A deck has at most ${S.spec.max_slides} slides.`, 'error'); };
     $('rd-strip').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('rd-thumb')) { e.preventDefault(); strip(e); } });
     let drag = null;
     $('rd-strip').addEventListener('dragstart', e => { const t = e.target.closest('[draggable]'); drag = t ? +t.dataset.i : null; });
@@ -277,7 +326,18 @@
       const [m] = S.deck.splice(drag, 1); S.deck.splice(+t.dataset.i, 0, m);
       S.sel = { kind: 'slide', i: +t.dataset.i, slot: null }; drag = null; dirty(); drawAll();
     });
-    $('rd-list').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) open(b.dataset.id).catch(x => toast(x.message, 'error')); });
+    $('rd-pick').addEventListener('change', e => {
+      const prev = S.tpl && S.tpl.id;
+      open(e.target.value).catch(x => toast(x.message, 'error')).finally(() => { if (S.tpl && S.tpl.id !== e.target.value && prev) $('rd-pick').value = prev; });
+    });
+    const full = on => {
+      document.body.classList.toggle('rd-full', on);
+      $('rd-full').setAttribute('aria-pressed', String(on)); $('rd-full').textContent = on ? 'Leave full screen' : 'Full screen';
+      try { localStorage.setItem('ctem.rdFull', on ? '1' : ''); } catch (e) { /* private mode */ }
+    };
+    $('rd-full').onclick = () => full(!document.body.classList.contains('rd-full'));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('rd-full') && !document.querySelector('.modal-overlay') && !e.target.closest('input,textarea')) full(false); });
+    try { if (localStorage.getItem('ctem.rdFull')) full(true); } catch (e) { /* private mode */ }
     $('rd-new').onclick = async () => {
       const name = prompt('Name the new template (e.g. Monthly exposure report):');
       if (!name) return;
@@ -297,11 +357,11 @@
       try { await call(`${API}/${encodeURIComponent(S.tpl.id)}/file`, { method: 'DELETE' }); S.dirty = false; await loadList(S.tpl.id); } catch (e) { toast(e.message, 'error'); }
     };
     $('rd-upload').onchange = e => upload(e.target.files[0]);
-    $('rd-download').onclick = () => { location.href = `${API}/${encodeURIComponent(S.tpl.id)}/file`; };
+    $('rd-edit').onclick = editInPowerPoint;
     $('rd-save').onclick = save;
     $('rd-sample').onclick = sample;
     ['rd-name', 'rd-desc'].forEach(id => $(id).addEventListener('input', () => dirty()));
-    ['rd-range', 'rd-kind'].forEach(id => $(id).addEventListener('change', () => { S.vals = null; S.data.clear(); S.cves.clear(); drawStage(); preview(); }));
+    ['rd-range', 'rd-kind'].forEach(id => $(id).addEventListener('change', () => { if (id === 'rd-kind') dirty(); S.vals = null; S.data.clear(); S.cves.clear(); drawStage(); preview(); }));
     document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
       document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
       document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== b.dataset.tab; });
@@ -311,5 +371,5 @@
     new ResizeObserver(() => { if (S.tpl && !$('rd-main').hidden) drawStage(); }).observe($('rd-stage'));
     await loadList();
   }
-  init().catch(e => { $('rd-list').innerHTML = `<p class="sr-err">${esc(e.message)}</p>`; });
+  init().catch(e => { $('rd-none').innerHTML = `<span class="sr-err">${esc(e.message)}</span>`; });
 })();

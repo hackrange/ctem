@@ -327,6 +327,10 @@ async def _cve_row(db, cve, hi, filters, item, spec, sla, took, open_) -> dict:
     name = item.get("name") or short_name(title, cve)
     return {"id": cve, "name": name, "title": " ".join((title or "").split())[:200], "severity": SEV_LABEL[sev],
             "status": "Complete" if initial and not current else "In-Progress" if initial else "Not seen",
+            # the same, split so a template can color each (an In-Progress run in red, a Complete run in green):
+            # exactly one is filled
+            "status_open": "In-Progress" if initial and current else "Not seen" if not initial else "",
+            "status_done": "Complete" if initial and not current else "",
             "initial": f"{initial:,}", "current": f"{current:,}", "sla": str(days), "noun": spec["noun"],
             "met_pct": str(round(100 * met / initial)) if initial else "0",
             "fixed_pct": str(round(100 * (initial - current) / initial)) if initial else "0",

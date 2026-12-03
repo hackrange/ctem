@@ -6,19 +6,18 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{{ static('css/dashboards.css') }}">
 <style>
-.rd-wrap{display:grid;grid-template-columns:230px 1fr;gap:14px;align-items:start}
-.rd-side{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;position:sticky;top:12px}
-.rd-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1px solid transparent;background:transparent;border-radius:8px;padding:8px;cursor:pointer;color:var(--fg)}
-.rd-item span{font-size:12px;color:var(--fg-muted)}
-.rd-item:hover{background:var(--accent-dim)}
-.rd-item.is-on{border-color:var(--accent);background:var(--accent-dim)}
+#rd-app{background:var(--bg)}
+body.rd-full #rd-app{position:fixed;inset:0;z-index:900;overflow:auto;padding:10px 14px}
+body.rd-full .rd-deck{grid-template-columns:200px minmax(0,1fr) 360px}
+body.rd-full .rd-strip,body.rd-full .rd-insp{max-height:calc(100vh - 170px)}
+.rd-steps{margin:6px 0 12px 18px;line-height:1.6}
 .rd-top{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:10px}
 .rd-top label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted)}
 .rd-grow{flex:1}
 .rd-tabs{display:flex;gap:4px;margin-bottom:10px}
 .rd-tabs button{border:1px solid var(--border);background:var(--surface);color:var(--fg-muted);border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer}
 .rd-tabs button[aria-selected="true"]{background:var(--accent-dim);color:var(--fg);border-color:var(--accent)}
-.rd-deck{display:grid;grid-template-columns:190px minmax(0,1fr) 340px;gap:12px;align-items:start}
+.rd-deck{display:grid;grid-template-columns:170px minmax(0,1fr) 330px;gap:12px;align-items:start}
 .rd-strip{display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 220px);overflow:auto;padding-right:4px}
 .rd-thumb{border:2px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;background:var(--surface)}
 .rd-thumb.is-on{border-color:var(--accent)}
@@ -30,7 +29,8 @@
 .rd-thumb__acts button:hover{color:var(--fg)}
 .rd-mini{width:100%;pointer-events:none}
 .rd-stage{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px}
-.rd-stage-label{font-size:12px;color:var(--fg-muted);margin-bottom:8px}
+.rd-stage-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.rd-stage-label{font-size:12px;color:var(--fg-muted);flex:1}
 .rd-insp{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;max-height:calc(100vh - 220px);overflow:auto}
 .rd-h{font-size:14px;margin:6px 0 10px}
 .rd-f{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:12px;font-weight:600;color:var(--fg-muted)}
@@ -49,6 +49,9 @@
 .rd-pick{cursor:pointer;text-align:left}
 .rd-pick:hover{border-color:var(--accent)}
 .rd-add{width:100%}
+.rd-insp .dwf__row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+.rd-insp .dwf__row > :nth-child(3){grid-column:1/-2}
+.rd-insp .dwf__row > :nth-child(4){grid-row:1;grid-column:3}
 /* the slide itself (report_designer_canvas.js): positions in %, text sized from the slide's width */
 .dc{position:relative;width:100%;overflow:hidden;box-shadow:0 1px 6px rgba(0,0,0,.18);color:#222;font-family:Calibri,Carlito,'Segoe UI',Arial,sans-serif}
 .dc-img{position:absolute;object-fit:fill}
@@ -82,19 +85,21 @@
   <a class="btn btn--ghost btn--sm" href="/vulns/sla">Back to the SLA Report</a>
 </div>
 
-<div class="rd-wrap">
-  <aside class="rd-side" aria-label="Templates">
-    <button type="button" class="btn btn--primary btn--sm" id="rd-new">New template</button>
-    <div id="rd-list"><span class="vd-spin"></span></div>
-    <a class="text-sm" href="/api/v1/report-templates/starter.pptx" download style="margin-top:8px">Download the starter design (.pptx)</a>
-  </aside>
+<div id="rd-app">
+  <div class="rd-top">
+    <label>Template<select class="filter-select" id="rd-pick" aria-label="Template"><option>Loading...</option></select></label>
+    <button type="button" class="btn btn--ghost btn--sm" id="rd-new">New template</button>
+    <a class="text-sm" href="/api/v1/report-templates/starter.pptx" download>Starter design (.pptx)</a>
+    <span class="rd-grow" id="rd-none"></span>
+    <button type="button" class="btn btn--ghost btn--sm" id="rd-full" aria-pressed="false" title="Use the whole window (Esc to leave)">Full screen</button>
+  </div>
   <section id="rd-main" hidden>
     <div class="rd-top">
       <label>Name<input class="form-input" id="rd-name" maxlength="120"></label>
       <label class="rd-grow">Description<input class="form-input" id="rd-desc" maxlength="2000" placeholder="e.g. Monthly exposure review for the leadership team"></label>
       <label>Design<span class="text-sm" id="rd-file" style="color:var(--fg);font-weight:500;padding:6px 0"></span></label>
+      <button type="button" class="btn btn--ghost btn--sm" id="rd-edit">Edit in PowerPoint</button>
       <label class="btn btn--ghost btn--sm" style="cursor:pointer">Upload PowerPoint<input type="file" id="rd-upload" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden></label>
-      <button type="button" class="btn btn--ghost btn--sm" id="rd-download">Download design</button>
       <button type="button" class="btn btn--ghost btn--sm" id="rd-builtin" hidden>Use the built-in design</button>
       <button type="button" class="btn btn--ghost btn--sm" id="rd-copy">Copy</button>
       <button type="button" class="btn btn--ghost btn--sm" id="rd-delete">Delete</button>
@@ -103,7 +108,8 @@
       <label>Preview with<select class="filter-select" id="rd-range">
         <option value="last_month" selected>Last month</option><option value="this_month">This month</option>
         <option value="last_quarter">Last quarter</option><option value="last_year">Last calendar year</option></select></label>
-      <label>Vulnerabilities<select class="filter-select" id="rd-kind"><option value="infra" selected>Infrastructure</option><option value="all">All</option>
+      <label title="Which vulnerabilities this template's decks count">Decks count<select class="filter-select" id="rd-kind">
+        <option value="report">The SLA Report's tab</option><option value="infra">Infrastructure</option><option value="all">All</option>
         <option value="code">Code</option><option value="web">Web apps</option><option value="cloud">Cloud</option></select></label>
       <span class="rd-grow"></span>
       <span class="text-sm" id="rd-dirty" hidden style="color:var(--severity-high)">Unsaved changes</span>
@@ -117,7 +123,10 @@
     </div>
     <div data-pane="deck" class="rd-deck">
       <div class="rd-strip" id="rd-strip" aria-label="Slides"></div>
-      <div class="rd-stage" id="rd-stage"><div class="rd-stage-label" id="rd-stage-label"></div><div id="rd-canvas"></div>
+      <div class="rd-stage" id="rd-stage"><div class="rd-stage-bar"><span class="rd-stage-label" id="rd-stage-label"></span>
+        <button type="button" class="btn btn--ghost btn--sm" id="rd-dup-top">Duplicate</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="rd-del-top">Delete slide</button>
+        <button type="button" class="btn btn--primary btn--sm" id="rd-add-top">+ Add slide</button></div><div id="rd-canvas"></div>
         <p class="text-muted text-sm" style="margin-top:8px">Click the title to rename the slide; click a chart to choose what it shows. Numbers are live for the preview range; each deck fills them for the dates and filters picked on the SLA Report.</p></div>
       <aside class="rd-insp" id="rd-insp" aria-label="Settings"></aside>
     </div>

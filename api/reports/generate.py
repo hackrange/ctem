@@ -45,7 +45,7 @@ def variables(rep: dict, start: date, end: date, meta: dict) -> dict:
 VARIABLES = ["period", "from", "to", "from_us", "to_us", "data_collected", "generated", "month", "quarter", "year", "template",
              "company", "prepared_by", "filters", "scope", *[f"kpi.{k}" for k in (*KPI, "compliance", "mttr", "avg_days_over")],
              "slide.title", "slide.number", "text", "text2", "text3", "text4"]
-CVE_FIELDS = ["id", "name", "title", "severity", "status", "initial", "current", "sla", "noun", "met_pct", "fixed_pct", "first_seen"]
+CVE_FIELDS = ["id", "name", "title", "severity", "status", "status_open", "status_done", "initial", "current", "sla", "noun", "met_pct", "fixed_pct", "first_seen"]
 
 
 async def block_data(db, ctx: dict, dash, b: dict) -> dict:

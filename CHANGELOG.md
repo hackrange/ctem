@@ -7,6 +7,21 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.59.2] - 2026-12-03
+
+### Added
+- **A template can fix which vulnerabilities its decks count** (designer: *Decks count*): Infrastructure, Code, Web apps, Cloud or All, or the SLA Report's tab as before. A device deck made while the report shows Code used to come out with every device chart empty; the PowerPoint dialog now says which vulnerabilities the deck counts and when the template overrides the report's tab.
+- **Device type takes several values in device filters** ("Device type is any of Server, Workstation", or "is none of"), in report template charts and dashboard widgets alike, picked from a checklist; a condition with one type is saved as before.
+- **CVE list status in two fields for coloring**: `{{cves.status_open}}` (In-Progress, or Not seen) and `{{cves.status_done}}` (Complete), exactly one filled, so a template can show each in its own color, for example in-progress in red and complete in green.
+- **Add, duplicate and delete slides from above the slide** in the template designer (they were only at the end of the slide strip and as small icons on each thumbnail); a new slide goes right after the one being edited.
+- **Edit in PowerPoint**: download a template's design, move, resize or restyle charts, text and pictures in PowerPoint, and upload it back; with the same number of slides every slide keeps its charts, texts and notes, and a chart's data follows its frame.
+
+### Fixed
+- **Uploading a PowerPoint design failed behind a proxy that limits request size** (many refuse anything over 1 MB, and show their own error page, so the reason never showed). The designer now sends the file in parts of 512 KB, which CTEM joins and checks exactly as before; the 10 MB limit and every check are unchanged.
+
+### Changed
+- **The template designer has more room**: templates are picked from a list at the top instead of a side column, and **Full screen** gives the slide, slide strip and settings the whole window (remembered; Esc leaves).
+
 ## [1.59.1] - 2026-12-03
 
 ### Fixed

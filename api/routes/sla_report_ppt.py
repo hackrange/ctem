@@ -32,6 +32,12 @@ async def start(f: _Filters = Depends(), template: str = Query(..., max_length=4
     """Checks the selection and the template now (so a bad one is refused at once), then builds in the background."""
     from api.auth.device_scope import access_key, device_scope
     t = await _get(db, template)
+    if t.kind and t.kind != "report":   # the template fixes which vulnerabilities its decks count
+        f.kind = t.kind
+        if t.kind not in ("infra", "all"):
+            f.device_types = []
+        if t.kind != "code":
+            f.org = f.app = f.repo = None
     await f.resolve(u, db)   # the same 422s as the page
     tid, uid, tname = str(t.id), str(u.id), t.name
     safe = re.sub(r"[^\w.-]+", "-", tname).strip("-")[:60] or "report"

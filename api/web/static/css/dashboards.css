@@ -134,6 +134,11 @@
 .dwf__rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
 .dwf__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 6px; align-items: center; }
 @media (max-width: 560px) { .dwf__row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } .dwf__row > :nth-child(3) { grid-column: 1 / -2; } }
+.dwf__multi { position: relative; min-width: 0; }
+.dwf__multi > summary { list-style: none; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dwf__multi > summary::-webkit-details-marker { display: none; }
+.dwf__multi-list { position: absolute; z-index: 20; left: 0; right: 0; min-width: 180px; margin-top: 2px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.18); max-height: 240px; overflow: auto; }
+.dwf__multi-list label { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 2px 0; text-transform: capitalize; }
 .dwf__num { display: flex; align-items: center; gap: 4px; }
 .dwf__num small { color: var(--fg-muted); }
 .dw-chips { display: flex; gap: 4px; align-items: center; padding: 2px 14px 2px; overflow-x: auto; scrollbar-width: none; flex: none; }

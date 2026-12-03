@@ -6,11 +6,12 @@ back to admins as an attachment; its pictures only as PNG, JPEG or GIF, never sn
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -26,6 +27,7 @@ from api.models.user import User
 from api.reports import deck as dk
 from api.reports import pptx_safe, starter
 
+log = logging.getLogger("open-ctem.reports")
 router = APIRouter(prefix="/api/v1/report-templates", tags=["reports"])
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 _KEY = re.compile(r"[0-9a-f]{16}")
@@ -78,7 +80,7 @@ def _starter_slides() -> list[dict]:
 def _summary(t: ReportTemplate) -> dict:
     return {"id": str(t.id), "name": t.name, "description": t.description or "", "has_file": bool(t.file),
             "file_name": t.file_name or "", "slides": len([s for s in (t.deck or []) if not s.get("hidden")]),
-            "version": t.version, "updated_at": t.updated_at.isoformat() if t.updated_at else None, "updated_by": t.updated_by or ""}
+            "kind": t.kind or "report", "version": t.version, "updated_at": t.updated_at.isoformat() if t.updated_at else None, "updated_by": t.updated_by or ""}
 
 
 def _detail(t: ReportTemplate) -> dict:
@@ -135,7 +137,7 @@ async def create(body: NewTemplate, actor: User = Depends(_admin), db: AsyncSess
         src = await _get(db, body.copy_from)
         t = ReportTemplate(name=name, description=dk.text(body.description, 2000, True) or src.description, file=src.file,
                            file_name=src.file_name, file_sha256=src.file_sha256, layout=src.layout, slides=src.slides,
-                           deck=list(src.deck or []), created_by=actor.username, updated_by=actor.username)
+                           deck=list(src.deck or []), kind=src.kind or "report", created_by=actor.username, updated_by=actor.username)
     else:
         t = ReportTemplate(name=name, description=dk.text(body.description, 2000, True), deck=starter.default_deck(),
                            created_by=actor.username, updated_by=actor.username)
@@ -157,6 +159,7 @@ class SaveTemplate(BaseModel):
     description: str = Field("", max_length=2000)
     layout: dict | None = None
     deck: list = Field(default_factory=list, max_length=dk.MAX_SLIDES)
+    kind: str = Field("report", pattern="^(report|infra|code|web|cloud|all)$")
     version: int | None = None
 
 
@@ -177,7 +180,7 @@ async def save(tid: str, body: SaveTemplate, actor: User = Depends(_admin), db: 
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         t.layout = layout
-    t.name, t.description = name, dk.text(body.description, 2000, True)
+    t.name, t.description, t.kind = name, dk.text(body.description, 2000, True), body.kind
     t.deck = dk.clean_deck(body.deck, layout)
     t.version, t.updated_by = t.version + 1, actor.username
     _audit(db, actor, "report_template.update", t, f"{name}: {len(t.deck)} slides")
@@ -198,15 +201,63 @@ async def _body(request: Request) -> bytes:
 @router.put("/{tid}/file")
 async def upload(tid: str, request: Request, actor: User = Depends(_admin), db: AsyncSession = Depends(get_session)):
     """The template's design: a .pptx sent as the request body (X-File-Name names it)."""
-    import asyncio
     t = await _get(db, tid)
-    data = await _body(request)
+    return await _store(t, await _body(request), request.headers.get("x-file-name"), actor, db)
+
+
+PART = 768 * 1024                                   # one part's most; proxies often refuse bodies over 1 MB
+_UPLOAD_ID = re.compile(r"[A-Za-z0-9_-]{16,40}")
+
+
+@router.put("/{tid}/file/part")
+async def upload_part(tid: str, request: Request, actor: User = Depends(_admin), db: AsyncSession = Depends(get_session),
+                      upload: str = Query(..., max_length=40), n: int = Query(..., ge=0),
+                      of: int = Query(..., ge=1, le=-(-pptx_safe.MAX_BYTES // (512 * 1024)))):
+    """The design sent in parts of at most 768 KB, in order (n = 0 .. of-1), so an upload passes a proxy that limits
+    request size. Parts wait 15 minutes in Redis under this admin and template; the last one joins them, and the
+    whole file is checked and stored exactly as a single upload."""
+    from api.reports import jobs
+    t = await _get(db, tid)
+    if not _UPLOAD_ID.fullmatch(upload) or n >= of:
+        raise HTTPException(422, detail="Bad upload part.")
+    got = bytearray()
+    async for chunk in request.stream():
+        got += chunk
+        if len(got) > PART:
+            raise HTTPException(413, detail="An upload part is over 768 KB.")
+    r = jobs._redis()
+    if r is None:
+        return {"ok": False, "error": "Uploading in parts needs Redis; upload the file in one go instead."}
+    key = f"pptup:{actor.id}:{t.id}:{upload}"
+    try:
+        have = await r.llen(key)
+        if have != n:
+            await r.delete(key)
+            return {"ok": False, "error": "The upload was interrupted. Try again."}
+        await r.rpush(key, bytes(got))
+        await r.expire(key, 900)
+        if n < of - 1:
+            return {"ok": True, "part": n}
+        data = b"".join(await r.lrange(key, 0, -1))
+        await r.delete(key)
+    except Exception:   # noqa: BLE001
+        log.warning("template upload parts: Redis unavailable")
+        return {"ok": False, "error": "The upload could not be stored. Try again."}
+    finally:
+        await r.aclose()
+    if len(data) > pptx_safe.MAX_BYTES:
+        return {"ok": False, "error": "The file is over 10 MB."}
+    return await _store(t, data, request.headers.get("x-file-name"), actor, db)
+
+
+async def _store(t: ReportTemplate, data: bytes, name: str | None, actor: User, db: AsyncSession) -> dict:
+    import asyncio
     try:
         pptx_safe.check(data)
         slides = await asyncio.to_thread(pptx_safe.inspect, data)
     except pptx_safe.TemplateError as e:
         return {"ok": False, "error": str(e)}
-    fname = re.sub(r"[^\w .()-]", "_", (request.headers.get("x-file-name") or "template.pptx"))[:200]
+    fname = re.sub(r"[^\w .()-]", "_", (name or "template.pptx"))[:200]
     same = t.file and t.slides and len(t.slides) == len(slides)
     layout = t.layout if same else pptx_safe.default_layout(slides)
     try:

@@ -59,6 +59,7 @@ ATTR_OPS = {
 }
 _NO_ATTR_VALUE = {"is_set", "is_empty", "never", "ever", "is_true", "is_false"}
 
+MAX_TYPES = 20   # device types in one condition
 NEEDS_VALUE = {"is", "is_not", "starts_with", "not_starts_with", "in", "not_in"}
 
 
@@ -91,6 +92,16 @@ def clean(raw) -> list[dict]:
             if not isinstance(f.get("role"), str) or not tag_roles.valid_key(f["role"]):
                 continue
             c["role"] = f["role"]
+        if field == "device_type" and op in NEEDS_VALUE and isinstance(f.get("value"), list):
+            # several device types: any of them (is) or none of them (is not); one stays a plain value
+            vs = list(dict.fromkeys(x for x in f["value"][:MAX_TYPES] if isinstance(x, str) and x in DeviceType.__members__))
+            if not vs:
+                continue
+            c["value"] = vs if len(vs) > 1 else vs[0]
+            out.append(c)
+            if len(out) >= MAX:
+                break
+            continue
         if op in NEEDS_VALUE:
             v = _text(f.get("value"))
             ok = {"source": lambda x: x in SOURCE_CODES, "device_type": lambda x: x in DeviceType.__members__,
@@ -218,7 +229,7 @@ def _one(f: dict):
     elif field == "source":
         c = func.coalesce(Device.sources, "").like(f"%,{v},%")   # v is from the allow-list
     elif field == "device_type":
-        c = Device.device_type == DeviceType[v]
+        c = Device.device_type.in_([DeviceType[x] for x in v]) if isinstance(v, list) else Device.device_type == DeviceType[v]
     elif field == "os_family":
         c = fleet.os_family() == v
     elif field == "criticality":
@@ -291,7 +302,8 @@ def describe(filters: list[dict], match: str = "all") -> str:
             continue
         name = (tag_roles.name_of(f["role"]) if f["field"] == "role" else "AD OU" if f["field"] == "ou"
                 else f["field"].replace("_", " ").capitalize())
-        parts.append(f"{name} {words[f['op']]}" + (f" {f['value']}" if f.get("value") else ""))
+        val = ", ".join(f["value"]) if isinstance(f.get("value"), list) else f.get("value")
+        parts.append(f"{name} {words[f['op']]}" + (f" {val}" if val else ""))
     return (" or " if match == "any" else " and ").join(parts)
 
 

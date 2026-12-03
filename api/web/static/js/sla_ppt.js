@@ -12,9 +12,15 @@ window.SlaPpt = (() => {
     if ($('sr-templates')) $('sr-templates').hidden = !can.templates;
   }
 
-  function describe() {
+  const KINDS = { infra: 'Infrastructure', code: 'Code', web: 'Web apps', cloud: 'Cloud', all: 'All' };
+
+  function describe(t) {
     const p = window.slaParams ? window.slaParams() : new URLSearchParams();
-    const parts = [`${p.get('from')} to ${p.get('to')}`];
+    const tab = p.get('kind') || 'infra';
+    const fixed = t && t.kind && t.kind !== 'report';
+    const parts = [`${p.get('from')} to ${p.get('to')}`,
+      fixed ? `Vulnerabilities: ${KINDS[t.kind]} (set by the template${t.kind !== tab ? `; the report shows ${KINDS[tab] || tab}` : ''})`
+        : `Vulnerabilities: ${KINDS[tab] || tab} (the report's tab)`];
     const names = { source: 'Sources', device_type: 'Device types', exec_owner: 'Executive owners', tech_owner: 'Technical owners' };
     Object.entries(names).forEach(([k, label]) => { const v = p.getAll(k); if (v.length) parts.push(`${label}: ${v.join(', ').replace(/_/g, ' ')}`); });
     return parts;
@@ -60,11 +66,15 @@ window.SlaPpt = (() => {
     $('ppt-body').innerHTML = `<label class="form-label" for="ppt-tpl">Template</label>
       <select id="ppt-tpl" class="filter-select" style="width:100%">${list.map(t => `<option value="${esc(t.id)}"${t.id === pickId ? ' selected' : ''}>${esc(t.name)} (${esc(String(t.slides))} slides)</option>`).join('')}</select>
       <p class="text-muted text-sm" id="ppt-desc" style="margin:6px 0 12px"></p>
-      <div class="text-sm"><b>For this selection</b><ul style="margin:4px 0 0 18px">${describe().map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
+      <div class="text-sm"><b>For this selection</b><ul style="margin:4px 0 0 18px" id="ppt-sel"></ul></div>
       <p class="text-muted text-sm" style="margin-top:10px">Charts and numbers are worked out from live data for the dates above, limited to what you may see.
         ${can.templates ? '<a href="/vulns/sla/templates">Edit templates</a>' : ''}</p>
       <div id="ppt-state" role="status" aria-live="polite" style="margin-top:10px"></div>`;
-    const desc = () => { const t = list.find(x => x.id === $('ppt-tpl').value); $('ppt-desc').textContent = (t && t.description) || ''; };
+    const desc = () => {
+      const t = list.find(x => x.id === $('ppt-tpl').value);
+      $('ppt-desc').textContent = (t && t.description) || '';
+      $('ppt-sel').innerHTML = describe(t).map(x => `<li>${esc(x)}</li>`).join('');
+    };
     $('ppt-tpl').addEventListener('change', desc);
     desc();
     $('ppt-go').disabled = false;
