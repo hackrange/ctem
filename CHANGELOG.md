@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.56.0] - 2026-12-03
+
+### Added
+- **SLA Report: executive owner, technical owner and device type.** Executive and technical owner lists (the values Admin > Tag mapping reads from the tags, only those on assets the viewer may see; a name they can't see is refused like one that doesn't exist), and a device type list on the Infrastructure and All tabs: Workstations, Servers, Virtual desktops, the other host types, and on All also code repositories, web apps and cloud resources. The PDF names the owners and device type picked, and links keep them.
+- **SLA Report shows the good next to the bad.** Each week or month has a green Met bar beside its breaches (stacked by severity; low breaches are slate there so green only ever means met), and breaches by source also show met in green. The PDF's chart puts breached and met side by side. The filters sit in two labeled rows, Assets (source, device type, executive owner, technical owner, Clear filters) and Dates (range, from, to, date by, the CSV and PDF); the owner lists are always shown, and say where owners come from when none are mapped.
+- **MTTR on the SLA Report.** Under each week or month on the met-and-breached chart, in green: MTTR (Mean Time to Remediate), the average days from first found to fixed for the findings fixed in that group (met and late). An MTTR tile for the whole report, and in the PDF an MTTR figure under each date, an MTTR column per period and a sentence in the summary.
+- **Virtual desktop tag role** (Admin > Tag mapping): a built-in *marker* role. A device with a tag matching it is a virtual desktop, its own device type on the SLA Report, and Workstations and Servers then leave it out. It only marks: a tag mapped here keeps the value another role reads from it (its application or location stays as it was). The default rule is `vdi:`; add your own tags (for example the ones your scanner puts on virtual desktops) with "Starts with" or "Is exactly".
+
 ## [1.55.1] - 2026-12-03
 
 ### Added

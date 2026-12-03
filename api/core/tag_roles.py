@@ -26,7 +26,12 @@ BUILTIN = (
     ("environment", "Environment", True, ("env:",)),
     ("location", "Location", False, ("location:",)),
     ("business_unit", "Business unit", False, ("bu:",)),
+    ("virtual_desktop", "Virtual desktop", False, ("vdi:",)),
 )
+# Marker roles say what a device is rather than give it a value: a tag matching one marks the device (say, a
+# virtual desktop) and still keeps the value another role reads from it ("r7:app: workspaces" stays the
+# application "workspaces"). They never take part in the longest-rule contest below.
+MARKERS = ("virtual_desktop",)
 OWNER_ROLES = ("technical_owner", "application_owner", "executive_owner")   # who to show as "Owner", in order
 MAX_RULES = 20
 MAX_ROLES = 30
@@ -118,6 +123,8 @@ def _best(tag: str, roles: list[Role] | None):
     """(length, role, kind, rule value) of the longest rule matching the tag, or None."""
     low, best = (tag or "").lower(), None
     for r in roles or current():
+        if r.key in MARKERS:
+            continue
         for kind, v in r.rules:
             hit = low == v if kind == "exact" else low.startswith(v)
             if hit and (best is None or len(v) > best[0]):
@@ -134,6 +141,24 @@ def match(tag: str, roles: list[Role] | None = None) -> tuple[str, str] | None:
     value = tag if kind == "exact" else tag[len(v):]
     value = _tidy(value, r.title_case)
     return (r.key, value) if value else None
+
+
+def marks(tag: str, role: Role) -> bool:
+    """Whether one of the role's own rules matches the tag."""
+    low = (tag or "").lower()
+    return any(low == v if kind == "exact" else low.startswith(v) for kind, v in role.rules)
+
+
+async def marked_devices(db: AsyncSession, key: str, roles: list[Role] | None = None):
+    """A subquery of the device ids a marker role marks (a tag matching one of its rules), or None when no tag does."""
+    from api.models.device import DeviceTag
+    from api.models.tag import Tag
+    role = next((r for r in (roles or await ensure(db)) if r.key == key), None)
+    if role is None or not role.rules:
+        return None
+    names = (await db.execute(select(Tag.id, Tag.name).where(Tag.id.in_(select(DeviceTag.tag_id).distinct())))).all()
+    ids = [tid for tid, n in names if marks(n, role)]
+    return select(DeviceTag.device_id).where(DeviceTag.tag_id.in_(ids[:5000])) if ids else None
 
 
 def values(tags, key: str, roles: list[Role] | None = None) -> list[str]:
@@ -188,7 +213,10 @@ async def preview(db: AsyncSession, rules: list[dict], title_case: bool = False,
     role = Role(key or "preview", "Preview", False, False, title_case, 0, tuple((r["match"], r["value"].lower()) for r in rules))
     field = [role] + [r for r in (others or []) if r.key != role.key]
     rows = (await db.execute(select(Tag.id, Tag.name).where(Tag.id.in_(select(DeviceTag.tag_id).distinct())))).all()
-    hit = {tid: m[1] for tid, n in rows if (m := match(n, field)) and m[0] == role.key}
+    if role.key in MARKERS:   # a marker counts every tag its own rules match, whatever other roles read from it
+        hit = {tid: n for tid, n in rows if marks(n, role)}
+    else:
+        hit = {tid: m[1] for tid, n in rows if (m := match(n, field)) and m[0] == role.key}
     devices = 0
     if hit:
         devices = (await db.execute(select(func.count(func.distinct(DeviceTag.device_id)))

@@ -33,6 +33,9 @@
         ${r.builtin ? '' : '<button type="button" class="btn btn--ghost btn--sm" data-act="delete">Delete role</button>'}
         <button type="button" class="btn btn--primary btn--sm" data-act="save"${dirty[r.key] ? '' : ' disabled'}>Save</button>
       </div>
+      ${r.key === 'virtual_desktop' ? `<p class="text-sm text-muted" style="margin:8px 0 0">A device with any of these tags is a virtual desktop
+        (a device type on the SLA Report; Workstations and Servers then leave it out). It only marks the device: a tag here keeps
+        whatever value another role reads from it, such as its application or location.</p>` : ''}
       <div style="margin:10px 0 6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${rules}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <select class="form-input" data-f="match" aria-label="How to match" style="max-width:140px">

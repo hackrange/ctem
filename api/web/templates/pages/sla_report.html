@@ -10,13 +10,24 @@
 .vd-kind button+button{border-left:1px solid var(--border)}
 .vd-kind button[aria-pressed="true"]{background:var(--accent-dim);color:var(--fg);box-shadow:inset 0 2px 5px rgba(0,0,0,.22),inset 0 -2px 0 var(--accent)}
 .vd-kind button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.sr-filters{background:var(--surface);border:1px solid var(--border);border-radius:10px;margin:-4px 0 16px}
+.sr-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding:10px 14px}
+.sr-row+.sr-row{border-top:1px solid var(--border)}
+.sr-row__title{width:56px;align-self:center;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-muted)}
+.sr-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted);min-width:0}
+.sr-row label[hidden]{display:none}
+.sr-row select{min-width:180px;max-width:260px}
+.sr-row input[type=date]{padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--fg)}
+.sr-grow{flex:1}
 .sr-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin:-4px 0 16px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:10px}
 .sr-bar[hidden]{display:none}
+.sr-bar label[hidden]{display:none}
 .sr-bar label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted);min-width:0}
 .sr-bar input[type=date]{padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--fg)}
 .sr-bar select{min-width:160px}
 .sr-bar .sr-grow{flex:1}
 .sr-note{font-size:13px;color:var(--fg-muted);margin:-6px 0 12px}
+.vd-kpis{grid-template-columns:repeat(auto-fill,minmax(116px,1fr))}
 .vd-kpi{cursor:default}
 button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
 .sr-pager{display:flex;align-items:center;gap:8px;justify-content:flex-end;padding:10px 14px}
@@ -38,35 +49,46 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
       <button type="button" data-kind="cloud" aria-pressed="false">Cloud</button>
       <button type="button" data-kind="all" aria-pressed="false" title="Every type together">All</button>
     </div>
-    <select id="vd-source" class="filter-select" aria-label="Source"><option value="">All sources</option></select>
-    <select id="vd-type" class="filter-select" aria-label="Device type"><option value="">All device types</option></select>
     <a class="btn btn--ghost btn--sm" href="/vulns/dashboard">Vuln Dashboard</a>
   </div>
 </div>
 
-<div class="sr-bar" role="group" aria-label="Date range">
-  <label>Range<select id="sr-preset" class="filter-select">
-    <option value="this_month">This month</option>
-    <option value="last_month">Last month</option>
-    <option value="this_quarter">This quarter</option>
-    <option value="last_quarter">Last quarter</option>
-    <option value="30d">Last 30 days</option>
-    <option value="90d" selected>Last 90 days</option>
-    <option value="ytd">Year to date</option>
-    <option value="last_year">Last calendar year</option>
-    <option value="custom">Custom</option>
-  </select></label>
-  <label>From<input type="date" id="sr-from"></label>
-  <label>To<input type="date" id="sr-to"></label>
-  <label>Date by<select id="sr-basis" class="filter-select" title="Which date has to fall in the range">
-    <option value="due" selected>SLA due date</option>
-    <option value="found">First found</option>
-    <option value="fixed">Fixed</option>
-  </select></label>
-  <span class="sr-grow"></span>
-  <span class="sr-err" id="sr-err" role="alert"></span>
-  <a class="btn btn--ghost btn--sm" id="sr-csv" href="#" title="Every breached finding in this report">Export breaches (CSV)</a>
-  <a class="btn btn--ghost btn--sm" id="sr-pdf" data-pdf download href="#" title="This report as a PDF: the numbers, charts and the worst breaches">Download PDF</a>
+<!-- Two rows: what is counted (assets and owners), then when (the date range) with the exports -->
+<div class="sr-filters">
+  <div class="sr-row" role="group" aria-label="Which assets">
+    <span class="sr-row__title">Assets</span>
+    <label>Source<select id="vd-source" class="filter-select"><option value="">All sources</option></select></label>
+    <label id="sr-type-wrap">Device type<select id="vd-type" class="filter-select"><option value="">All device types</option></select></label>
+    <label>Executive owner<select id="sr-exec" class="filter-select"><option value="">All executive owners</option></select></label>
+    <label>Technical owner<select id="sr-tech" class="filter-select"><option value="">All technical owners</option></select></label>
+    <span class="sr-grow"></span>
+    <button type="button" class="btn btn--ghost btn--sm" id="sr-clear" title="Back to every source, device type and owner">Clear filters</button>
+  </div>
+  <div class="sr-row" role="group" aria-label="Date range">
+    <span class="sr-row__title">Dates</span>
+    <label>Range<select id="sr-preset" class="filter-select">
+      <option value="this_month">This month</option>
+      <option value="last_month">Last month</option>
+      <option value="this_quarter">This quarter</option>
+      <option value="last_quarter">Last quarter</option>
+      <option value="30d">Last 30 days</option>
+      <option value="90d" selected>Last 90 days</option>
+      <option value="ytd">Year to date</option>
+      <option value="last_year">Last calendar year</option>
+      <option value="custom">Custom</option>
+    </select></label>
+    <label>From<input type="date" id="sr-from"></label>
+    <label>To<input type="date" id="sr-to"></label>
+    <label>Date by<select id="sr-basis" class="filter-select" title="Which date has to fall in the range">
+      <option value="due" selected>SLA due date</option>
+      <option value="found">First found</option>
+      <option value="fixed">Fixed</option>
+    </select></label>
+    <span class="sr-grow"></span>
+    <span class="sr-err" id="sr-err" role="alert"></span>
+    <a class="btn btn--ghost btn--sm" id="sr-csv" href="#" title="Every breached finding in this report">Export breaches (CSV)</a>
+    <a class="btn btn--ghost btn--sm" id="sr-pdf" data-pdf download href="#" title="This report as a PDF: the numbers, charts and the worst breaches">Download PDF</a>
+  </div>
 </div>
 
 <div class="sr-bar" id="vd-code-row" role="group" aria-label="Code filters" hidden>
@@ -80,10 +102,10 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
 <div id="vd-kpis" class="vd-kpis" aria-live="polite"></div>
 
 <div class="vd-grid" id="sr-grid" hidden>
-  <div class="panel vd-wide"><div class="panel__header"><h2 class="panel__title" id="sr-trend-title">SLA breaches by week</h2>
-    <span class="text-muted text-sm">bars: breaches by severity · line: % met</span></div><div class="vd-chart vd-chart--tall" id="c-breach"></div></div>
+  <div class="panel vd-wide"><div class="panel__header"><h2 class="panel__title" id="sr-trend-title">SLA met and breached by week</h2>
+    <span class="text-muted text-sm">stacked: breaches by severity · green: met · line: % met · under each date: MTTR (Mean Time to Remediate, days)</span></div><div class="vd-chart vd-chart--tall" id="c-breach"></div></div>
   <div class="panel"><div class="panel__header"><h2 class="panel__title">Met vs breached by severity</h2></div><div class="vd-chart" id="c-sev"></div></div>
-  <div class="panel"><div class="panel__header"><h2 class="panel__title">Breaches by source</h2></div><div class="vd-chart" id="c-src"></div></div>
+  <div class="panel"><div class="panel__header"><h2 class="panel__title">Met vs breached by source</h2></div><div class="vd-chart" id="c-src"></div></div>
   <div class="panel vd-wide" style="padding:0"><div class="panel__header"><h2 class="panel__title" id="sr-assets-title">Assets with the most breaches</h2></div>
     <div style="overflow-x:auto"><table class="data-table"><thead><tr><th id="sr-asset-th">Asset</th><th>Type</th><th>Breaches</th><th>Critical</th><th>Most days over</th></tr></thead>
     <tbody id="sr-assets"></tbody></table></div></div>

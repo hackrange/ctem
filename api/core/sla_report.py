@@ -116,7 +116,8 @@ def _as_date(v) -> date | None:
 
 
 def shape(rows, lo: datetime, hi: datetime) -> dict:
-    """The page's numbers from (sev, outcome, day, source, count, days over) rows."""
+    """The page's numbers from (sev, outcome, day, source, count, days over, days taken) rows. Days taken (first found
+    to fixed) count only for fixed findings (met or late): MTTR, mean time to remediate, overall and per week or month."""
     monthly = (hi - lo).days > 120
     k = dict.fromkeys(OUTCOMES, 0)
     by_sev = {s: dict.fromkeys(OUTCOMES, 0) for s in SEVERITIES}
@@ -126,9 +127,10 @@ def shape(rows, lo: datetime, hi: datetime) -> dict:
     first = lo.date()
     b, last = first, (hi - timedelta(days=1)).date()
     while b <= last:   # every bucket in the range, empty ones too
-        buckets.setdefault(_bucket(b, monthly), {**{s: 0 for s in SEVERITIES}, "met": 0, "breached": 0})
+        buckets.setdefault(_bucket(b, monthly), {**{s: 0 for s in SEVERITIES}, "met": 0, "breached": 0, "fixed": 0, "took": 0.0})
         b += timedelta(days=1)
-    for sev, outcome, day, src, n, over in rows:
+    fixed_n, took_sum = 0, 0.0
+    for sev, outcome, day, src, n, over, took in rows:
         n = int(n or 0)
         sev = sev if sev in by_sev else "low"
         k[outcome] += n
@@ -137,7 +139,10 @@ def shape(rows, lo: datetime, hi: datetime) -> dict:
         s[outcome] += n
         d = _as_date(day)
         if d is not None:
-            bk = buckets.setdefault(_bucket(d, monthly), {**{x: 0 for x in SEVERITIES}, "met": 0, "breached": 0})
+            bk = buckets.setdefault(_bucket(d, monthly), {**{x: 0 for x in SEVERITIES}, "met": 0, "breached": 0, "fixed": 0, "took": 0.0})
+            if outcome in ("met", "late"):
+                bk["fixed"] += n
+                bk["took"] += float(took or 0)
             if outcome in BREACH:
                 bk[sev] += n
                 bk["breached"] += n
@@ -145,6 +150,9 @@ def shape(rows, lo: datetime, hi: datetime) -> dict:
                 bk["met"] += n
         if outcome in BREACH:
             over_sum += float(over or 0)
+        if outcome in ("met", "late"):
+            fixed_n += n
+            took_sum += float(took or 0)
     breached = k["late"] + k["overdue"]
     decided = k["met"] + breached   # on track ones aren't decided yet
 
@@ -153,13 +161,15 @@ def shape(rows, lo: datetime, hi: datetime) -> dict:
     return {
         "kpis": {"counted": sum(k.values()), "met": k["met"], "late": k["late"], "overdue": k["overdue"], "on_track": k["on_track"],
                  "breached": breached, "compliance": pct(k["met"], breached),
-                 "avg_days_over": round(over_sum / breached, 1) if breached else None, "decided": decided},
+                 "avg_days_over": round(over_sum / breached, 1) if breached else None, "decided": decided,
+                 "mttr": round(took_sum / fixed_n, 1) if fixed_n else None, "fixed": fixed_n},
         "by_severity": [{"severity": s, **v, "breached": v["late"] + v["overdue"], "compliance": pct(v["met"], v["late"] + v["overdue"])}
                         for s, v in by_sev.items()],
         "by_source": sorted(({"source": s, **v, "breached": v["late"] + v["overdue"], "compliance": pct(v["met"], v["late"] + v["overdue"])}
                              for s, v in by_src.items()), key=lambda r: -r["breached"]),
         "buckets": {"unit": "month" if monthly else "week", "keys": sorted(buckets),
-                    **{s: [buckets[b][s] for b in sorted(buckets)] for s in (*SEVERITIES, "met", "breached")}},
+                    **{s: [buckets[b][s] for b in sorted(buckets)] for s in (*SEVERITIES, "met", "breached", "fixed")},
+                    "mttr": [round(buckets[b]["took"] / buckets[b]["fixed"], 1) if buckets[b]["fixed"] else None for b in sorted(buckets)]},
     }
 
 
@@ -171,7 +181,8 @@ async def summary(db: AsyncSession, lo: datetime, hi: datetime, basis: str, sla:
         if hit and time.monotonic() - hit[0] < _TTL:
             return hit[1]
     s = base(db, lo, hi, basis, sla, filters)
-    rows = (await db.execute(select(s.c.sev, s.c.outcome, s.c.day, s.c.source, func.count(), func.sum(s.c.over))
+    # days taken = days over + SLA days, for fixed ones (met or late); the open ones' sum is ignored in shape()
+    rows = (await db.execute(select(s.c.sev, s.c.outcome, s.c.day, s.c.source, func.count(), func.sum(s.c.over), func.sum(s.c.over + s.c.sla))
                              .group_by(s.c.sev, s.c.outcome, s.c.day, s.c.source))).all()
     out = shape(rows, lo, hi)
     s = base(db, lo, hi, basis, sla, filters)

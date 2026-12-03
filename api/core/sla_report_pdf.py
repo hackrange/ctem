@@ -14,10 +14,13 @@ from api.hunt.report_pdf import FRAME_W, _fonts, _Report
 
 MAX_ROWS = 200
 SEV = ("critical", "high", "medium", "low")
+BREACHED, MET = "#c62828", "#2e7d32"
 SEV_COLOR = {"critical": "#c62828", "high": "#e8711a", "medium": "#d4a106", "low": "#2e7d32"}
 KIND = {"infra": "Infrastructure", "code": "Code", "web": "Web apps", "cloud": "Cloud", "all": "All vulnerability types"}
 BASIS = {"due": "fell due", "found": "were first found", "fixed": "were fixed"}
 BASIS_LABEL = {"due": "SLA due date", "found": "First found", "fixed": "Fixed"}
+TYPE_LABEL = {"virtual_desktop": "Virtual desktops", "workstation": "Workstations (not virtual desktops)",
+              "server": "Servers (not virtual desktops)", "code_repository": "Code repositories", "website": "Web apps"}
 OUTCOME = {"late": "Fixed late", "overdue": "Open past due"}
 
 
@@ -38,6 +41,8 @@ def summary_text(k: dict, basis: str, start: str, end: str) -> str:
         out += (f"{_pct(k['compliance'])} of those decided were fixed by their SLA due date ({k['met']:,} met). "
                 f"{k['breached']:,} breached their SLA: {k['late']:,} fixed late and {k['overdue']:,} still open past due")
         out += f", on average {k['avg_days_over']} days over. " if k["avg_days_over"] is not None else ". "
+    if k.get("mttr") is not None:
+        out += f"Mean Time to Remediate (MTTR) for the {k['fixed']:,} fixed was {k['mttr']} days. "
     if k["on_track"]:
         out += f"{k['on_track']:,} are still open but not due yet."
     return out.strip()
@@ -45,15 +50,16 @@ def summary_text(k: dict, basis: str, start: str, end: str) -> str:
 
 def _chart(b: dict) -> Drawing | None:
     keys = b["keys"]
-    if not keys or not any(b["breached"]):
+    if not keys or not (any(b["breached"]) or any(b["met"])):
         return None
-    h = 190
+    h = 205
     d = Drawing(FRAME_W, h)
     c = VerticalBarChart()
-    c.x, c.y, c.width, c.height = 36, 42, FRAME_W - 50, h - 70
-    c.data = [b[s] for s in SEV]
-    c.categoryAxis.style = "stacked"
-    c.categoryAxis.categoryNames = [k[:7] if b["unit"] == "month" else k[5:] for k in keys]
+    c.x, c.y, c.width, c.height = 36, 56, FRAME_W - 50, h - 84
+    c.data = [b["breached"], b["met"]]   # side by side for each period: the bad, then the good
+    mttr = b.get("mttr") or [None] * len(keys)   # under each date: MTTR (Mean Time to Remediate) in days
+    c.categoryAxis.categoryNames = [f"{k[:7] if b['unit'] == 'month' else k[5:]}\n{'-' if m is None else f'{round(m)}d'}"
+                                    for k, m in zip(keys, mttr)]
     c.categoryAxis.labels.fontSize = 6.5
     c.categoryAxis.labels.angle = 45 if len(keys) > 14 else 0
     c.categoryAxis.labels.boxAnchor = "ne" if len(keys) > 14 else "n"
@@ -62,15 +68,15 @@ def _chart(b: dict) -> Drawing | None:
     c.valueAxis.labelTextFormat = lambda v: f"{v / 1e6:g}M" if v >= 1e6 else f"{v / 1e3:g}k" if v >= 1e3 else f"{v:g}"
     c.valueAxis.gridStrokeColor = colors.HexColor("#e5e7eb")
     c.valueAxis.visibleGrid = True
-    c.barSpacing, c.groupSpacing = 0, 4
-    for i, s in enumerate(SEV):
-        c.bars[i].fillColor = colors.HexColor(SEV_COLOR[s])
+    c.barSpacing, c.groupSpacing = 1, 5
+    for i, col in enumerate((BREACHED, MET)):
+        c.bars[i].fillColor = colors.HexColor(col)
         c.bars[i].strokeColor = None
     d.add(c)
     lg = Legend()
     lg.x, lg.y, lg.fontSize, lg.dx, lg.dy, lg.columnMaximum, lg.deltax = 40, h - 8, 7.5, 7, 7, 1, 70
     lg.alignment = "right"
-    lg.colorNamePairs = [(colors.HexColor(SEV_COLOR[s]), s.capitalize()) for s in SEV]
+    lg.colorNamePairs = [(colors.HexColor(BREACHED), "Breached"), (colors.HexColor(MET), "Met")]
     d.add(lg)
     return d
 
@@ -82,28 +88,33 @@ def build(rep: dict, rows: list[dict], more: bool, meta: dict) -> bytes:
     sep = " &nbsp;·&nbsp; " if r.uni else " | "
     f = meta.get("filters") or {}
     facts = [KIND.get(rep["kind"], ""), f"Date by: {BASIS_LABEL[basis]}"] + [r.plain(v) for v in (
-        f.get("source", "").replace("_", " "), f.get("device_type", "").replace("_", " "), f.get("org"), f.get("app"), f.get("repo")) if v]
+        f.get("source", "").replace("_", " "), TYPE_LABEL.get(f.get("device_type", ""), f.get("device_type", "").replace("_", " ")),
+        f.get("org"), f.get("app"), f.get("repo"),
+        f"Executive owner: {f['exec_owner']}" if f.get("exec_owner") else "", f"Technical owner: {f['tech_owner']}" if f.get("tech_owner") else "") if v]
     story = [Spacer(1, 0.7 * 72), r.p("SLA REPORT", "small"), r.p(f"SLA report: {rep['from']} to {rep['to']}", "title", 200),
              Paragraph(sep.join(r.t(x) for x in [*facts, "Confidential"] if x), r.s["meta"]), Spacer(1, 8),
              _kpis(r, [("SLA met", _pct(k["compliance"])), ("Breached", _n(k["breached"])), ("Fixed late", _n(k["late"])),
                        ("Open past due", _n(k["overdue"]))]), Spacer(1, 4),
              _kpis(r, [("Met", _n(k["met"])), ("Not due yet", _n(k["on_track"])), ("Avg days over", _n(k["avg_days_over"])),
-                       ("Findings counted", _n(k["counted"]))])]
+                       ("MTTR (days)", _n(k.get("mttr"))), ("Findings counted", _n(k["counted"]))])]
     story += [r.p("SUMMARY", "h2"), _callout(r, [r.p(summary_text(k, basis, rep["from"], rep["to"]))], meta["accent_color"])]
 
     b = rep["buckets"]
     chart = _chart(b)
     unit = b["unit"]
     head = [r.p(x, "small") for x in (unit.capitalize() + (" starting" if unit == "week" else ""), "Critical", "High", "Medium", "Low",
-                                      "Breached", "Met", "% met")]
+                                      "Breached", "Met", "% met", "MTTR (days)")]
     trows = [head]
     for i, key in enumerate(b["keys"]):
         met, br = b["met"][i], b["breached"][i]
         trows.append([r.p(key[:7] if unit == "month" else key, "cell")] + [r.p(_n(b[s][i]), "cell") for s in SEV]
-                     + [r.p(_n(br), "cell"), r.p(_n(met), "cell"), r.p(_pct(round(100 * met / (met + br), 1) if met + br else None), "cell")])
-    w = FRAME_W / 8
-    story += _section(r, f"SLA BREACHES BY {unit.upper()}", *([chart] if chart else []))
-    story += [_grid(trows, [w * 1.3] + [w * 0.957] * 7)]
+                     + [r.p(_n(br), "cell"), r.p(_n(met), "cell"), r.p(_pct(round(100 * met / (met + br), 1) if met + br else None), "cell"),
+                        r.p(_n((b.get("mttr") or [None] * len(b["keys"]))[i]), "cell")])
+    w = FRAME_W / 9
+    story += _section(r, f"SLA MET AND BREACHED BY {unit.upper()}", *([chart, r.p(
+        f"Under each date: MTTR (Mean Time to Remediate), the average days from first found to fixed for the findings fixed in that {unit}.",
+        "small")] if chart else []))
+    story += [_grid(trows, [w * 1.3] + [w * 0.9625] * 8)]
 
     srows = [[r.p(x, "small") for x in ("Severity", "SLA (days)", "Met", "Fixed late", "Open past due", "Not due yet", "% met")]]
     srows += [[r.p(x["severity"].capitalize(), "cell"), r.p(_n(sla.get(x["severity"])), "cell"), r.p(_n(x["met"]), "cell"),

@@ -13,6 +13,7 @@
   const code = { org: init.get('org') || '', app: init.get('app') || '', repo: init.get('repo') || '' };
   let codeOpts = null, allSources = [], byType = {}, hostTypes = [], filled = false, data = null, page = 0, pending = null, listReq = null;
   const PAGE = 50;
+  const LOW_BREACH = '#64748b';   // low breaches in slate on the met-and-breached chart: green there means met
   const charts = {};
   const n = v => (v == null ? '--' : Number(v).toLocaleString());
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -65,7 +66,9 @@
   function params() {
     const p = new URLSearchParams({ from: $('sr-from').value, to: $('sr-to').value, basis: $('sr-basis').value, kind });
     if ($('vd-source').value) p.set('source', $('vd-source').value);
-    if (kind === 'infra' && $('vd-type').value) p.set('device_type', $('vd-type').value);
+    if ((kind === 'infra' || kind === 'all') && $('vd-type').value) p.set('device_type', $('vd-type').value);
+    if ($('sr-exec').value) p.set('exec_owner', $('sr-exec').value);
+    if ($('sr-tech').value) p.set('tech_owner', $('sr-tech').value);
     if (kind === 'code') Object.entries(code).forEach(([k, v]) => v && p.set(k, v));
     return p;
   }
@@ -113,6 +116,9 @@
       const res = await fetch(`/api/v1/sla-report?${params()}`, { headers: { Accept: 'application/json' }, signal: mine.signal });
       if (res.status === 422) {
         const msg = await why(res);
+        if (/owner/.test(msg) && ($('sr-exec').value || $('sr-tech').value)) {   // an owner from an old link
+          $('sr-exec').value = $('sr-tech').value = ''; pending = null; return load();
+        }
         if (kind === 'code' && (code.org || code.app || code.repo) && /organization/.test(msg)) {
           code.org = code.app = code.repo = ''; pending = null; return load();
         }
@@ -187,23 +193,32 @@
       tile('Fixed late', n(k.late), 'vd-kpi--high', 'Fixed after the due date. Click to list them.', 'late'),
       tile('Open past due', n(k.overdue), 'vd-kpi--critical', 'Still open and past the due date. Click to list them.', 'overdue'),
       tile('Met', n(k.met), 'vd-kpi--low', 'Fixed on or before the due date'),
+      tile('MTTR (days)', k.mttr == null ? '--' : n(k.mttr), 'vd-kpi--low',
+           'Mean Time to Remediate: average days from first found to fixed, for the findings fixed in this report (met and late)'),
       tile('Not due yet', n(k.on_track), 'vd-kpi--ok', 'Still open, due date not reached (a range that runs past today)'),
       tile('Avg days over', k.avg_days_over == null ? '--' : n(k.avg_days_over), '', 'Average days past the due date, across the breaches'),
       tile('Findings counted', n(k.counted)),
     ].join('');
 
     const b = data.buckets, unit = b.unit;
-    $('sr-trend-title').textContent = `SLA breaches by ${unit}`;
+    $('sr-trend-title').textContent = `SLA met and breached by ${unit}`;
+    const mttr = b.mttr || [];
     const pctLine = b.keys.map((_, i) => (b.met[i] + b.breached[i] ? Math.round(1000 * b.met[i] / (b.met[i] + b.breached[i])) / 10 : null));
     const o = base(t);
     chart('c-breach').setOption({
-      ...o, legend: { ...o.legend, data: [...SEV.map(s => SEV_LABEL[s]), '% met'] },
+      ...o, legend: { ...o.legend, data: [...SEV.map(s => SEV_LABEL[s]), 'Met', '% met'] },
       tooltip: { ...o.tooltip, valueFormatter: v => (v == null ? '--' : n(v)) },
-      xAxis: { ...o.xAxis, type: 'category', data: b.keys.map(x => (unit === 'month' ? x.slice(0, 7) : `wk of ${x}`)) },
-      yAxis: [{ ...o.yAxis, type: 'value', name: 'breaches', nameTextStyle: { color: t.muted } },
+      // under each date: MTTR, the mean days from first found to fixed for the findings fixed in that group
+      xAxis: { ...o.xAxis, type: 'category', data: b.keys.map(x => (unit === 'month' ? x.slice(0, 7) : `wk of ${x}`)),
+               axisLabel: { ...o.xAxis.axisLabel, interval: 0, hideOverlap: false, lineHeight: 15,
+                            formatter: (v, i) => `${v}\n{m|MTTR ${mttr[i] == null ? '--' : `${mttr[i]}d`}}`,
+                            rich: { m: { color: t.ok, fontWeight: 'bold', fontSize: 11 } } } },
+      yAxis: [{ ...o.yAxis, type: 'value', name: 'findings', nameTextStyle: { color: t.muted } },
               { ...o.yAxis, type: 'value', min: 0, max: 100, name: '% met', nameTextStyle: { color: t.muted }, splitLine: { show: false },
                 axisLabel: { color: t.muted, formatter: '{value}%' } }],
-      series: [...SEV.map(s => ({ name: SEV_LABEL[s], type: 'bar', stack: 'b', color: t.sev[s], data: b[s], barMaxWidth: 36 })),
+      // the breaches stacked by severity, and beside them the findings that met their SLA, in green
+      series: [...SEV.map(s => ({ name: SEV_LABEL[s], type: 'bar', stack: 'b', color: s === 'low' ? LOW_BREACH : t.sev[s], data: b[s], barMaxWidth: 30 })),
+               { name: 'Met', type: 'bar', stack: 'm', color: t.ok, data: b.met, barMaxWidth: 30 },
                { name: '% met', type: 'line', yAxisIndex: 1, color: t.fg, symbolSize: 5, connectNulls: true, data: pctLine,
                  tooltip: { valueFormatter: v => (v == null ? '--' : `${v}%`) } }],
     }, true);
@@ -222,8 +237,9 @@
       ...base(t), grid: { left: 8, right: 24, top: 36, bottom: 8, containLabel: true },
       yAxis: { ...o.xAxis, type: 'category', data: src.map(r => r.source.replace(/_/g, ' ')) },
       xAxis: { ...o.yAxis, type: 'value' },
-      series: [{ name: 'Fixed late', type: 'bar', stack: 'x', color: t.sev.high, data: src.map(r => r.late), barMaxWidth: 22 },
-               { name: 'Open past due', type: 'bar', stack: 'x', color: t.sev.critical, data: src.map(r => r.overdue), barMaxWidth: 22 }],
+      series: [{ name: 'Met', type: 'bar', stack: 'm', color: t.ok, data: src.map(r => r.met), barMaxWidth: 16 },
+               { name: 'Fixed late', type: 'bar', stack: 'x', color: t.sev.high, data: src.map(r => r.late), barMaxWidth: 16 },
+               { name: 'Open past due', type: 'bar', stack: 'x', color: t.sev.critical, data: src.map(r => r.overdue), barMaxWidth: 16 }],
     }, true);
 
     $('sr-asset-th').textContent = $('sr-list-asset-th').textContent = NOUN[kind];
@@ -243,25 +259,51 @@
     add(sel, list, v => v.replace(/_/g, ' '));
     sel.value = list.includes(cur) ? cur : '';
   }
+  // Device type: the host types, with virtual desktops their own pick (Admin > Tag mapping says which tags mean one,
+  // and then Workstations and Servers leave them out); on All, code repositories, web apps and cloud resources too
+  const TYPE_LABEL = { workstation: 'Workstations', server: 'Servers', virtual_desktop: 'Virtual desktops', network_device: 'Network devices',
+    cloud_instance: 'Cloud instances', code_repository: 'Code repositories', website: 'Web apps', cloud_resource: 'Cloud resources',
+    printer: 'Printers', phone: 'Phones', camera: 'Cameras', storage: 'Storage', mainframe: 'Mainframes', unknown: 'Unknown' };
+  const APP_TYPES = ['code_repository', 'website', 'cloud_resource'];
+  let vdi = false;
+  function typeList() {
+    const hosts = hostTypes.filter(v => !APP_TYPES.includes(v));
+    const first = ['workstation', 'server', ...(vdi ? ['virtual_desktop'] : [])];
+    const list = [...first, ...hosts.filter(v => !first.includes(v))];
+    return kind === 'all' ? [...list, ...APP_TYPES.filter(v => hostTypes.includes(v))] : list;
+  }
   function typeOptions() {
-    const sel = $('vd-type'), cur = sel.value;
+    const sel = $('vd-type'), cur = sel.value, list = typeList();
     sel.innerHTML = '<option value="">All device types</option>';
-    add(sel, hostTypes, v => v.replace(/_/g, ' '));
-    sel.value = hostTypes.includes(cur) ? cur : '';
-    sel.hidden = kind !== 'infra' || hostTypes.length < 2;
+    add(sel, list, v => TYPE_LABEL[v] || v.replace(/_/g, ' '));
+    sel.value = list.includes(cur) ? cur : '';
+    $('sr-type-wrap').hidden = !(kind === 'infra' || kind === 'all');   // Code, Web apps and Cloud are one type each
+    sel.title = vdi ? 'Workstations and Servers leave out virtual desktops, which are their own pick' : '';
+  }
+  function ownerOptions(owners) {
+    [['sr-exec', 'exec_owner', 'All executive owners'], ['sr-tech', 'tech_owner', 'All technical owners']].forEach(([id, key, first]) => {
+      const sel = $(id), vals = (owners && owners[key]) || [], want = sel.value || init.get(key) || '';
+      sel.innerHTML = `<option value="">${esc(first)}</option>`;
+      add(sel, vals, v => v);
+      sel.value = vals.includes(want) ? want : '';
+      sel.disabled = !vals.length;   // always shown; with nothing mapped it says where owners come from
+      if (!vals.length) sel.innerHTML = '<option value="">None mapped (Admin &gt; Tag mapping)</option>';
+    });
   }
   function fillFilters(f) {
     if (filled || !f) return;
     filled = true;
     allSources = f.sources || [];
     byType = f.by_type || {};
-    hostTypes = (f.device_types || []).filter(v => !['code_repository', 'website'].includes(v));
+    hostTypes = f.device_types || [];
+    vdi = !!f.virtual_desktops;
     const wantSrc = init.get('source'), wantType = init.get('device_type');
     sourceOptions();
     typeOptions();
-    let again = false;
+    ownerOptions(f.owners);
+    let again = !!($('sr-exec').value || $('sr-tech').value);   // owners from a shared link
     if (wantSrc && [...$('vd-source').options].some(o => o.value === wantSrc)) { $('vd-source').value = wantSrc; again = true; }
-    if (wantType && kind === 'infra' && hostTypes.includes(wantType)) { $('vd-type').value = wantType; again = true; }
+    if (wantType && typeList().includes(wantType)) { $('vd-type').value = wantType; again = true; }
     if (again) setTimeout(load);
   }
   async function codeFilters() {
@@ -303,7 +345,11 @@
   });
   $('sr-preset').addEventListener('change', () => { if ($('sr-preset').value !== 'custom') { setPreset($('sr-preset').value); load(); } });
   ['sr-from', 'sr-to'].forEach(id => $(id).addEventListener('change', () => { $('sr-preset').value = 'custom'; load(); }));
-  ['sr-basis', 'vd-source', 'vd-type'].forEach(id => $(id).addEventListener('change', load));
+  ['sr-basis', 'vd-source', 'vd-type', 'sr-exec', 'sr-tech'].forEach(id => $(id).addEventListener('change', load));
+  $('sr-clear').addEventListener('click', () => {
+    ['vd-source', 'vd-type', 'sr-exec', 'sr-tech'].forEach(id => { $(id).value = ''; });
+    load();
+  });
   ['sr-sev', 'sr-out', 'sr-sort'].forEach(id => $(id).addEventListener('change', () => { page = 0; loadList(); }));
   $('sr-prev').addEventListener('click', () => { if (page > 0) { page -= 1; loadList(); } });
   $('sr-next').addEventListener('click', () => { page += 1; loadList(); });
