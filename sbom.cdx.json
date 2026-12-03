@@ -595,7 +595,7 @@
       "version": "1.44.8"
     },
     {
-      "bom-ref": "botocore==1.44.13",
+      "bom-ref": "botocore==1.44.18",
       "description": "Low-level, data-driven core of boto 3.",
       "externalReferences": [
         {
@@ -619,9 +619,9 @@
           "value": "crt"
         }
       ],
-      "purl": "pkg:pypi/botocore@1.44.13",
+      "purl": "pkg:pypi/botocore@1.44.18",
       "type": "library",
-      "version": "1.44.13"
+      "version": "1.44.18"
     },
     {
       "bom-ref": "celery==5.5.3",
@@ -1180,7 +1180,7 @@
       "version": "1.0.9"
     },
     {
-      "bom-ref": "httpcore2==2.16.2",
+      "bom-ref": "httpcore2==2.17.1",
       "description": "A minimal low-level HTTP client.",
       "externalReferences": [
         {
@@ -1208,9 +1208,9 @@
         }
       ],
       "name": "httpcore2",
-      "purl": "pkg:pypi/httpcore2@2.16.2",
+      "purl": "pkg:pypi/httpcore2@2.17.1",
       "type": "library",
-      "version": "2.16.2"
+      "version": "2.17.1"
     },
     {
       "bom-ref": "httptools==0.9.0",
@@ -1274,7 +1274,7 @@
       "version": "0.27.2"
     },
     {
-      "bom-ref": "httpx2==2.16.2",
+      "bom-ref": "httpx2==2.17.1",
       "description": "The next generation HTTP client.",
       "externalReferences": [
         {
@@ -1302,9 +1302,9 @@
         }
       ],
       "name": "httpx2",
-      "purl": "pkg:pypi/httpx2@2.16.2",
+      "purl": "pkg:pypi/httpx2@2.17.1",
       "type": "library",
-      "version": "2.16.2"
+      "version": "2.17.1"
     },
     {
       "bom-ref": "idna==3.20",
@@ -1556,7 +1556,40 @@
       "version": "2.9.1"
     },
     {
-      "bom-ref": "opentelemetry-api==1.45.2",
+      "bom-ref": "lxml==6.2.1",
+      "description": "Powerful and Pythonic XML processing library combining libxml2/libxslt with the ElementTree API.",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Bug Tracker",
+          "type": "issue-tracker",
+          "url": "https://bugs.launchpad.net/lxml"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Source",
+          "type": "other",
+          "url": "https://github.com/lxml/lxml"
+        },
+        {
+          "comment": "from packaging metadata: Home-page",
+          "type": "website",
+          "url": "https://lxml.de/"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "lxml",
+      "purl": "pkg:pypi/lxml@6.2.1",
+      "type": "library",
+      "version": "6.2.1"
+    },
+    {
+      "bom-ref": "opentelemetry-api==1.45.3",
       "description": "OpenTelemetry Python API",
       "externalReferences": [
         {
@@ -1579,9 +1612,9 @@
         }
       ],
       "name": "opentelemetry-api",
-      "purl": "pkg:pypi/opentelemetry-api@1.45.2",
+      "purl": "pkg:pypi/opentelemetry-api@1.45.3",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.3"
     },
     {
       "bom-ref": "packaging==26.4",
@@ -2202,6 +2235,44 @@
       "version": "0.0.34"
     },
     {
+      "bom-ref": "python-pptx==1.0.2",
+      "description": "Create, read, and update PowerPoint 2007+ (.pptx) files.",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://python-pptx.readthedocs.io/en/latest/"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Changelog",
+          "type": "release-notes",
+          "url": "https://github.com/scanny/python-pptx/blob/master/HISTORY.rst"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Repository",
+          "type": "vcs",
+          "url": "https://github.com/scanny/python-pptx"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
+          "type": "website",
+          "url": "https://github.com/scanny/python-pptx"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "python-pptx",
+      "purl": "pkg:pypi/python-pptx@1.0.2",
+      "type": "library",
+      "version": "1.0.2"
+    },
+    {
       "bom-ref": "pytz==2026.6",
       "description": "World timezone definitions, modern and historical",
       "externalReferences": [
@@ -2816,7 +2887,7 @@
       "version": "1.3.0"
     },
     {
-      "bom-ref": "wcwidth==0.9.5",
+      "bom-ref": "wcwidth==0.9.6",
       "description": "Measures the displayed width of unicode strings in a terminal",
       "externalReferences": [
         {
@@ -2834,9 +2905,9 @@
         }
       ],
       "name": "wcwidth",
-      "purl": "pkg:pypi/wcwidth@0.9.5",
+      "purl": "pkg:pypi/wcwidth@0.9.6",
       "type": "library",
-      "version": "0.9.5"
+      "version": "0.9.6"
     },
     {
       "bom-ref": "websockets==17.4",
@@ -2880,6 +2951,49 @@
       "purl": "pkg:pypi/websockets@17.4",
       "type": "library",
       "version": "17.4"
+    },
+    {
+      "bom-ref": "xlsxwriter==3.3.5",
+      "description": "A Python module for creating Excel XLSX files.",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://xlsxwriter.readthedocs.io"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Issues",
+          "type": "issue-tracker",
+          "url": "https://github.com/jmcnamara/XlsxWriter/issues"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Changelog",
+          "type": "release-notes",
+          "url": "https://github.com/jmcnamara/XlsxWriter/blob/main/Changes"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Repository",
+          "type": "vcs",
+          "url": "https://github.com/jmcnamara/XlsxWriter"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
+          "type": "website",
+          "url": "https://github.com/jmcnamara/XlsxWriter"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "name": "xlsxwriter",
+      "purl": "pkg:pypi/xlsxwriter@3.3.5",
+      "type": "library",
+      "version": "3.3.5"
     }
   ],
   "dependencies": [
@@ -2934,11 +3048,11 @@
       "dependsOn": [
         "anyio==4.16.0",
         "boto3==1.44.8",
-        "botocore==1.44.13",
+        "botocore==1.44.18",
         "docstring_parser==0.18.0",
-        "httpx2==2.16.2",
+        "httpx2==2.17.1",
         "jiter==0.19.0",
-        "opentelemetry-api==1.45.2",
+        "opentelemetry-api==1.45.3",
         "pydantic==2.14.4",
         "sniffio==1.3.1",
         "typing_extensions==4.16.0"
@@ -2976,7 +3090,7 @@
     },
     {
       "dependsOn": [
-        "botocore==1.44.13",
+        "botocore==1.44.18",
         "jmespath==1.1.0",
         "s3transfer==0.19.3"
       ],
@@ -2988,7 +3102,7 @@
         "python-dateutil==2.9.0.post0",
         "urllib3==2.8.0"
       ],
-      "ref": "botocore==1.44.13"
+      "ref": "botocore==1.44.18"
     },
     {
       "dependsOn": [
@@ -3068,10 +3182,10 @@
         "PyYAML==6.0.4",
         "annotated-doc==0.0.7",
         "anyio==4.16.0",
-        "httpx2==2.16.2",
+        "httpx2==2.17.1",
         "httpx==0.27.2",
         "itsdangerous==2.2.0",
-        "opentelemetry-api==1.45.2",
+        "opentelemetry-api==1.45.3",
         "pydantic-settings==2.6.1",
         "pydantic==2.14.4",
         "python-multipart==0.0.34",
@@ -3094,7 +3208,7 @@
         "h11==0.16.0",
         "truststore==0.10.5"
       ],
-      "ref": "httpcore2==2.16.2"
+      "ref": "httpcore2==2.17.1"
     },
     {
       "dependsOn": [
@@ -3111,12 +3225,12 @@
       "dependsOn": [
         "anyio==4.16.0",
         "click==8.5.1",
-        "httpcore2==2.16.2",
+        "httpcore2==2.17.1",
         "idna==3.20",
         "truststore==0.10.5",
         "typing_extensions==4.16.0"
       ],
-      "ref": "httpx2==2.16.2"
+      "ref": "httpx2==2.17.1"
     },
     {
       "dependsOn": [
@@ -3168,10 +3282,13 @@
       "ref": "ldap3==2.9.1"
     },
     {
+      "ref": "lxml==6.2.1"
+    },
+    {
       "dependsOn": [
         "typing_extensions==4.16.0"
       ],
-      "ref": "opentelemetry-api==1.45.2"
+      "ref": "opentelemetry-api==1.45.3"
     },
     {
       "ref": "packaging==26.4"
@@ -3191,7 +3308,7 @@
     },
     {
       "dependsOn": [
-        "wcwidth==0.9.5"
+        "wcwidth==0.9.6"
       ],
       "ref": "prompt_toolkit==3.0.53"
     },
@@ -3256,6 +3373,15 @@
       "ref": "python-multipart==0.0.34"
     },
     {
+      "dependsOn": [
+        "lxml==6.2.1",
+        "pillow==13.0.0",
+        "typing_extensions==4.16.0",
+        "xlsxwriter==3.3.5"
+      ],
+      "ref": "python-pptx==1.0.2"
+    },
+    {
       "ref": "pytz==2026.6"
     },
     {
@@ -3279,7 +3405,7 @@
     },
     {
       "dependsOn": [
-        "botocore==1.44.13"
+        "botocore==1.44.18"
       ],
       "ref": "s3transfer==0.19.3"
     },
@@ -3294,10 +3420,10 @@
         "Jinja2==3.1.6",
         "PyYAML==6.0.4",
         "anyio==4.16.0",
-        "httpx2==2.16.2",
+        "httpx2==2.17.1",
         "httpx==0.27.2",
         "itsdangerous==2.2.0",
-        "opentelemetry-api==1.45.2",
+        "opentelemetry-api==1.45.3",
         "python-multipart==0.0.34",
         "typing_extensions==4.16.0"
       ],
@@ -3351,14 +3477,17 @@
       "ref": "watchfiles==1.3.0"
     },
     {
-      "ref": "wcwidth==0.9.5"
+      "ref": "wcwidth==0.9.6"
     },
     {
       "ref": "websockets==17.4"
+    },
+    {
+      "ref": "xlsxwriter==3.3.5"
     }
   ],
   "metadata": {
-    "timestamp": "2026-11-28T03:59:31.682849+00:00",
+    "timestamp": "2026-12-03T16:51:29.491847+00:00",
     "tools": {
       "components": [
         {
@@ -3457,12 +3586,12 @@
           ],
           "name": "cyclonedx-python-lib",
           "type": "library",
-          "version": "11.13.0"
+          "version": "11.14.0"
         }
       ]
     }
   },
-  "serialNumber": "urn:uuid:ea58b72d-c48d-4ca8-8649-0fef4acc9074",
+  "serialNumber": "urn:uuid:af50fd5f-65fb-4c52-b8bf-be7488cb5095",
   "version": 1,
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",

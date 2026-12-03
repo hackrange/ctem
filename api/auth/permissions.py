@@ -50,6 +50,8 @@ SECTIONS: dict[str, list[Perm]] = {
         Perm("exceptions.decide", "Approve, reject or revoke vulnerability exceptions", ("cyber",)),
         Perm("exceptions.rules", "Exception rules (accept findings by rule)", ()),
         Perm("vulns.sla", "Edit remediation SLAs", ()),
+        Perm("reports.ppt", "Create PowerPoint reports from report templates (SLA Report)", ("cyber",)),
+        Perm("reports.templates", "Report templates: upload and design PowerPoint templates", (), admin_only=True),
     ],
     "Alerts and threat hunt": [
         Perm("threat.alerts", "Work alerts: triage, allow lists, AI analysis, SIEM push", ("cyber",)),

@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% set active_nav = 'sla-report' %}
+
+{% block title %}PowerPoint templates -- open-ctem{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ static('css/dashboards.css') }}">
+<style>
+.rd-wrap{display:grid;grid-template-columns:230px 1fr;gap:14px;align-items:start}
+.rd-side{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;position:sticky;top:12px}
+.rd-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1px solid transparent;background:transparent;border-radius:8px;padding:8px;cursor:pointer;color:var(--fg)}
+.rd-item span{font-size:12px;color:var(--fg-muted)}
+.rd-item:hover{background:var(--accent-dim)}
+.rd-item.is-on{border-color:var(--accent);background:var(--accent-dim)}
+.rd-top{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:10px}
+.rd-top label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted)}
+.rd-grow{flex:1}
+.rd-tabs{display:flex;gap:4px;margin-bottom:10px}
+.rd-tabs button{border:1px solid var(--border);background:var(--surface);color:var(--fg-muted);border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer}
+.rd-tabs button[aria-selected="true"]{background:var(--accent-dim);color:var(--fg);border-color:var(--accent)}
+.rd-deck{display:grid;grid-template-columns:190px minmax(0,1fr) 340px;gap:12px;align-items:start}
+.rd-strip{display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 220px);overflow:auto;padding-right:4px}
+.rd-thumb{border:2px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;background:var(--surface)}
+.rd-thumb.is-on{border-color:var(--accent)}
+.rd-thumb.is-hidden{opacity:.45}
+.rd-thumb__bar{display:flex;align-items:center;gap:4px;padding:3px 6px;font-size:11px;color:var(--fg-muted)}
+.rd-thumb__bar>span:first-child{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-thumb__acts{display:inline-flex}
+.rd-thumb__acts button{border:0;background:transparent;color:var(--fg-muted);cursor:pointer;padding:0 3px;font-size:12px}
+.rd-thumb__acts button:hover{color:var(--fg)}
+.rd-mini{width:100%;pointer-events:none}
+.rd-stage{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px}
+.rd-stage-label{font-size:12px;color:var(--fg-muted);margin-bottom:8px}
+.rd-insp{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;max-height:calc(100vh - 220px);overflow:auto}
+.rd-h{font-size:14px;margin:6px 0 10px}
+.rd-f{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:12px;font-weight:600;color:var(--fg-muted)}
+.rd-f small{font-weight:400}
+.rd-f select,.rd-f input,.rd-f textarea{width:100%}
+.rd-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rd-set{border:1px solid var(--border);border-radius:8px;padding:8px;margin:0 0 10px}
+.rd-set legend{font-size:12px;font-weight:700;color:var(--fg-muted);padding:0 4px}
+.rd-check{display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0}
+.rd-measure{display:grid;grid-template-columns:1fr 34px auto auto;gap:4px;align-items:center;margin-bottom:10px}
+.rd-measure select{grid-column:1/-1}
+.rd-measure .rd-hint{grid-column:1/-1;color:var(--fg-muted);font-size:11px}
+.rd-measure input[type=color]{width:34px;height:30px;padding:0;border:1px solid var(--border);border-radius:6px;background:none}
+.rd-roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.rd-role{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px;color:var(--fg)}
+.rd-pick{cursor:pointer;text-align:left}
+.rd-pick:hover{border-color:var(--accent)}
+.rd-add{width:100%}
+/* the slide itself (report_designer_canvas.js): positions in %, text sized from the slide's width */
+.dc{position:relative;width:100%;overflow:hidden;box-shadow:0 1px 6px rgba(0,0,0,.18);color:#222;font-family:Calibri,Carlito,'Segoe UI',Arial,sans-serif}
+.dc-img{position:absolute;object-fit:fill}
+.dc-shape{position:absolute;display:flex;flex-direction:column;overflow:hidden;line-height:1.15;padding:.2% .5%}
+.dc-p{white-space:pre-wrap;word-break:break-word}
+.dc-var{background:rgba(245,166,35,.25);border-radius:3px;outline:1px dashed rgba(245,166,35,.8)}
+.dc-title{cursor:text;z-index:2}
+.dc-title:hover{outline:2px dashed var(--accent);outline-offset:-2px}
+.dc-edit{width:100%;border:0;background:rgba(255,255,255,.9);outline:2px solid var(--accent);font-family:inherit}
+.dc-slot{position:absolute;outline:1px dashed rgba(100,116,139,.6);cursor:pointer}
+.dc-slot:hover,.dc-slot:focus-visible{outline:2px solid var(--accent)}
+.dc-slot.is-sel{outline:3px solid var(--accent)}
+.dc-slot.is-empty{background:repeating-linear-gradient(45deg,rgba(100,116,139,.06) 0 10px,rgba(100,116,139,.12) 10px 20px)}
+.dc-chart{position:absolute;inset:0}
+.dc-tag{position:absolute;left:4px;top:4px;font-size:11px;background:var(--accent);color:#111;border-radius:4px;padding:1px 6px;opacity:.9}
+.dc-empty{display:flex;height:100%;align-items:center;justify-content:center;color:#64748b;font-size:13px;text-align:center;padding:8px}
+.dc-value{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%}
+.dc-table{border-collapse:collapse;width:100%}
+.dc-table th,.dc-table td{border:1px solid #d1d5db;padding:2px 4px;text-align:left}
+.dc-frame{position:absolute;outline:1px dashed #94a3b8;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:12px}
+@media (max-width:1300px){.rd-deck{grid-template-columns:150px minmax(0,1fr)}.rd-insp{grid-column:1/-1;max-height:none}}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">PowerPoint templates</h1>
+    <p class="page-header__sub">Design the decks people create from the SLA Report: your PowerPoint's look, with live charts and numbers in it</p>
+  </div>
+  <a class="btn btn--ghost btn--sm" href="/vulns/sla">Back to the SLA Report</a>
+</div>
+
+<div class="rd-wrap">
+  <aside class="rd-side" aria-label="Templates">
+    <button type="button" class="btn btn--primary btn--sm" id="rd-new">New template</button>
+    <div id="rd-list"><span class="vd-spin"></span></div>
+    <a class="text-sm" href="/api/v1/report-templates/starter.pptx" download style="margin-top:8px">Download the starter design (.pptx)</a>
+  </aside>
+  <section id="rd-main" hidden>
+    <div class="rd-top">
+      <label>Name<input class="form-input" id="rd-name" maxlength="120"></label>
+      <label class="rd-grow">Description<input class="form-input" id="rd-desc" maxlength="2000" placeholder="e.g. Monthly exposure review for the leadership team"></label>
+      <label>Design<span class="text-sm" id="rd-file" style="color:var(--fg);font-weight:500;padding:6px 0"></span></label>
+      <label class="btn btn--ghost btn--sm" style="cursor:pointer">Upload PowerPoint<input type="file" id="rd-upload" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden></label>
+      <button type="button" class="btn btn--ghost btn--sm" id="rd-download">Download design</button>
+      <button type="button" class="btn btn--ghost btn--sm" id="rd-builtin" hidden>Use the built-in design</button>
+      <button type="button" class="btn btn--ghost btn--sm" id="rd-copy">Copy</button>
+      <button type="button" class="btn btn--ghost btn--sm" id="rd-delete">Delete</button>
+    </div>
+    <div class="rd-top">
+      <label>Preview with<select class="filter-select" id="rd-range">
+        <option value="last_month" selected>Last month</option><option value="this_month">This month</option>
+        <option value="last_quarter">Last quarter</option><option value="last_year">Last calendar year</option></select></label>
+      <label>Vulnerabilities<select class="filter-select" id="rd-kind"><option value="infra" selected>Infrastructure</option><option value="all">All</option>
+        <option value="code">Code</option><option value="web">Web apps</option><option value="cloud">Cloud</option></select></label>
+      <span class="rd-grow"></span>
+      <span class="text-sm" id="rd-dirty" hidden style="color:var(--severity-high)">Unsaved changes</span>
+      <button type="button" class="btn btn--ghost btn--sm" id="rd-sample">Download a sample deck</button>
+      <button type="button" class="btn btn--primary btn--sm" id="rd-save" disabled>Save</button>
+    </div>
+    <div class="rd-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="deck" aria-selected="true">Deck</button>
+      <button type="button" role="tab" data-tab="roles" aria-selected="false">Slide roles</button>
+      <button type="button" role="tab" data-tab="vars" aria-selected="false">Variables and how-to</button>
+    </div>
+    <div data-pane="deck" class="rd-deck">
+      <div class="rd-strip" id="rd-strip" aria-label="Slides"></div>
+      <div class="rd-stage" id="rd-stage"><div class="rd-stage-label" id="rd-stage-label"></div><div id="rd-canvas"></div>
+        <p class="text-muted text-sm" style="margin-top:8px">Click the title to rename the slide; click a chart to choose what it shows. Numbers are live for the preview range; each deck fills them for the dates and filters picked on the SLA Report.</p></div>
+      <aside class="rd-insp" id="rd-insp" aria-label="Settings"></aside>
+    </div>
+    <div data-pane="roles" id="rd-roles" hidden></div>
+    <div data-pane="vars" id="rd-vars" hidden></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ static('vendor/echarts-6.1.0/echarts.min.js') }}"></script>
+<script src="{{ static('js/dash_filters.js') }}"></script>
+<script src="{{ static('js/report_designer_canvas.js') }}"></script>
+<script src="{{ static('js/report_designer_blocks.js') }}"></script>
+<script src="{{ static('js/report_designer.js') }}"></script>
+{% endblock %}

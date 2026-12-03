@@ -65,15 +65,24 @@
   }
   if (['due', 'found', 'fixed'].includes(init.get('basis'))) $('sr-basis').value = init.get('basis');
 
+  // Sources, device types and owners: any number of each (none means all); the server ORs within one, ANDs across
+  const pick = {
+    source: MultiPick($('vd-source'), { all: 'All sources', noun: 'sources', onChange: () => load() }),
+    type: MultiPick($('vd-type'), { all: 'All device types', noun: 'device types', onChange: () => load() }),
+    exec: MultiPick($('sr-exec'), { all: 'All executive owners', noun: 'executive owners', onChange: () => load() }),
+    tech: MultiPick($('sr-tech'), { all: 'All technical owners', noun: 'technical owners', onChange: () => load() }),
+  };
   function params() {
     const p = new URLSearchParams({ from: $('sr-from').value, to: $('sr-to').value, basis: $('sr-basis').value, kind });
-    if ($('vd-source').value) p.set('source', $('vd-source').value);
-    if ((kind === 'infra' || kind === 'all') && $('vd-type').value) p.set('device_type', $('vd-type').value);
-    if ($('sr-exec').value) p.set('exec_owner', $('sr-exec').value);
-    if ($('sr-tech').value) p.set('tech_owner', $('sr-tech').value);
+    const addAll = (k, vals) => vals.forEach(v => p.append(k, v));
+    addAll('source', pick.source.values());
+    if (kind === 'infra' || kind === 'all') addAll('device_type', pick.type.values());
+    addAll('exec_owner', pick.exec.values());
+    addAll('tech_owner', pick.tech.values());
     if (kind === 'code') Object.entries(code).forEach(([k, v]) => v && p.set(k, v));
     return p;
   }
+  window.slaParams = params;   // the PowerPoint dialog (sla_ppt.js) builds its deck from this same selection
   function listParams() {
     const p = params();
     ['sev', 'out', 'sort'].forEach(k => { const v = $(`sr-${k}`).value; if (v) p.set({ sev: 'severity', out: 'outcome', sort: 'sort' }[k], v); });
@@ -118,8 +127,8 @@
       const res = await fetch(`/api/v1/sla-report?${params()}`, { headers: { Accept: 'application/json' }, signal: mine.signal });
       if (res.status === 422) {
         const msg = await why(res);
-        if (/owner/.test(msg) && ($('sr-exec').value || $('sr-tech').value)) {   // an owner from an old link
-          $('sr-exec').value = $('sr-tech').value = ''; pending = null; return load();
+        if (/owner/.test(msg) && (pick.exec.values().length || pick.tech.values().length)) {   // an owner from an old link
+          pick.exec.setValues([]); pick.tech.setValues([]); pending = null; return load();
         }
         if (kind === 'code' && (code.org || code.app || code.repo) && /organization/.test(msg)) {
           code.org = code.app = code.repo = ''; pending = null; return load();
@@ -131,6 +140,7 @@
       if (mine !== pending) return;
       data = got;
       fillFilters(got.filters);
+      if (window.SlaPpt) window.SlaPpt.allow(got.can || {});
       status('');
       $('sr-grid').hidden = false;
       render();
@@ -255,11 +265,8 @@
   // ---- filters (the dashboard's) ----
   const add = (sel, vals, label) => vals.forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = label(v); sel.appendChild(o); });
   function sourceOptions() {
-    const sel = $('vd-source'), cur = sel.value;
     const list = kind === 'all' ? allSources : (byType[kind] || []);
-    sel.innerHTML = '<option value="">All sources</option>';
-    add(sel, list, v => v.replace(/_/g, ' '));
-    sel.value = list.includes(cur) ? cur : '';
+    pick.source.set(list.map(v => ({ value: v, label: v.replace(/_/g, ' ') })));
   }
   // Device type: the host types, with virtual desktops their own pick (Admin > Tag mapping says which tags mean one,
   // and then Workstations and Servers leave them out); on All, code repositories, web apps and cloud resources too
@@ -275,21 +282,17 @@
     return kind === 'all' ? [...list, ...APP_TYPES.filter(v => hostTypes.includes(v))] : list;
   }
   function typeOptions() {
-    const sel = $('vd-type'), cur = sel.value, list = typeList();
-    sel.innerHTML = '<option value="">All device types</option>';
-    add(sel, list, v => TYPE_LABEL[v] || v.replace(/_/g, ' '));
-    sel.value = list.includes(cur) ? cur : '';
+    pick.type.set(typeList().map(v => ({ value: v, label: TYPE_LABEL[v] || v.replace(/_/g, ' ') })));
     $('sr-type-wrap').hidden = !(kind === 'infra' || kind === 'all');   // Code, Web apps and Cloud are one type each
-    sel.title = vdi ? 'Workstations and Servers leave out virtual desktops, which are their own pick' : '';
+    $('sr-type-wrap').title = vdi ? 'Workstations and Servers leave out virtual desktops, which are their own pick' : '';
   }
   function ownerOptions(owners) {
-    [['sr-exec', 'exec_owner', 'All executive owners'], ['sr-tech', 'tech_owner', 'All technical owners']].forEach(([id, key, first]) => {
-      const sel = $(id), vals = (owners && owners[key]) || [], want = sel.value || init.get(key) || '';
-      sel.innerHTML = `<option value="">${esc(first)}</option>`;
-      add(sel, vals, v => v);
-      sel.value = vals.includes(want) ? want : '';
-      sel.disabled = !vals.length;   // always shown; with nothing mapped it says where owners come from
-      if (!vals.length) sel.innerHTML = '<option value="">None mapped (Admin &gt; Tag mapping)</option>';
+    [[pick.exec, 'exec_owner'], [pick.tech, 'tech_owner']].forEach(([mp, key]) => {
+      const vals = (owners && owners[key]) || [];
+      if (!vals.length) { mp.disable('None mapped (Admin > Tag mapping)'); return; }   // says where owners come from
+      const keep = mp.values().length ? mp.values() : init.getAll(key);
+      mp.set(vals);
+      mp.setValues(keep);
     });
   }
   function fillFilters(f) {
@@ -299,14 +302,12 @@
     byType = f.by_type || {};
     hostTypes = f.device_types || [];
     vdi = !!f.virtual_desktops;
-    const wantSrc = init.get('source'), wantType = init.get('device_type');
     sourceOptions();
     typeOptions();
     ownerOptions(f.owners);
-    let again = !!($('sr-exec').value || $('sr-tech').value);   // owners from a shared link
-    if (wantSrc && [...$('vd-source').options].some(o => o.value === wantSrc)) { $('vd-source').value = wantSrc; again = true; }
-    if (wantType && typeList().includes(wantType)) { $('vd-type').value = wantType; again = true; }
-    if (again) setTimeout(load);
+    pick.source.setValues(init.getAll('source'));   // picks from a shared link
+    pick.type.setValues(init.getAll('device_type'));
+    if (Object.values(pick).some(mp => mp.values().length)) setTimeout(load);
   }
   async function codeFilters() {
     $('vd-code-row').hidden = kind !== 'code';
@@ -347,9 +348,9 @@
   });
   $('sr-preset').addEventListener('change', () => { if ($('sr-preset').value !== 'custom') { setPreset($('sr-preset').value); load(); } });
   ['sr-from', 'sr-to'].forEach(id => $(id).addEventListener('change', () => { $('sr-preset').value = 'custom'; load(); }));
-  ['sr-basis', 'vd-source', 'vd-type', 'sr-exec', 'sr-tech'].forEach(id => $(id).addEventListener('change', load));
+  $('sr-basis').addEventListener('change', load);
   $('sr-clear').addEventListener('click', () => {
-    ['vd-source', 'vd-type', 'sr-exec', 'sr-tech'].forEach(id => { $(id).value = ''; });
+    Object.values(pick).forEach(mp => mp.setValues([]));
     load();
   });
   ['sr-sev', 'sr-out', 'sr-sort'].forEach(id => $(id).addEventListener('change', () => { page = 0; loadList(); }));

@@ -71,6 +71,7 @@ async def init_db() -> None:
     import api.models.snapshot      # noqa: F401
     import api.models.threat_rule   # noqa: F401
     import api.models.rfi           # noqa: F401 -- requests for information sent as links
+    import api.models.report_template  # noqa: F401 -- PowerPoint report templates
 
     # Enum values must be added outside any transaction (Postgres requirement)
     async with _engine.connect() as conn:
@@ -303,6 +304,7 @@ def init_db_worker() -> None:
     import api.models.snapshot      # noqa: F401
     import api.models.threat_rule   # noqa: F401
     import api.models.rfi           # noqa: F401 -- requests for information sent as links
+    import api.models.report_template  # noqa: F401 -- PowerPoint report templates
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:

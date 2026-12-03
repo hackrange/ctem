@@ -17,6 +17,22 @@
 .sr-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted);min-width:0}
 .sr-row label[hidden]{display:none}
 .sr-row select{min-width:180px;max-width:260px}
+.sr-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.sr-field[hidden]{display:none}
+.sr-field__label{font-size:12px;font-weight:600;color:var(--fg-muted)}
+/* multi-pick dropdowns (multi_pick.js) */
+.mp{position:relative}
+.mp__btn{min-width:190px;max-width:260px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.mp--on .mp__btn{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.mp__btn:disabled{opacity:.6;cursor:not-allowed}
+.mp__pop{position:absolute;z-index:50;top:calc(100% + 4px);left:0;min-width:260px;max-width:360px;background:var(--surface2,var(--surface));
+  border:1px solid var(--border2,var(--border));border-radius:8px;box-shadow:var(--shadow-modal);padding:8px;display:flex;flex-direction:column;gap:6px}
+.mp__pop[hidden]{display:none}
+.mp__find[hidden]{display:none}
+.mp__quick{display:flex;gap:6px;flex-wrap:wrap}
+.mp__list{max-height:280px;overflow:auto;display:flex;flex-direction:column}
+.mp__item{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:5px;font-size:13px;font-weight:500;color:var(--fg);cursor:pointer}
+.mp__item:hover{background:var(--accent-dim)}
 .sr-row input[type=date]{padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--fg)}
 .sr-grow{flex:1}
 .sr-exports{display:inline-flex;gap:8px;flex-wrap:nowrap}
@@ -54,6 +70,7 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
       <button type="button" data-kind="all" aria-pressed="false" title="Every type together">All</button>
     </div>
     <a class="btn btn--ghost btn--sm" href="/vulns/dashboard">Vuln Dashboard</a>
+    <a class="btn btn--ghost btn--sm" href="/vulns/sla/templates" id="sr-templates" hidden title="Design the PowerPoint decks (admins)">PowerPoint templates</a>
   </div>
 </div>
 
@@ -61,10 +78,10 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
 <div class="sr-filters">
   <div class="sr-row" role="group" aria-label="Which assets">
     <span class="sr-row__title">Assets</span>
-    <label>Source<select id="vd-source" class="filter-select"><option value="">All sources</option></select></label>
-    <label id="sr-type-wrap">Device type<select id="vd-type" class="filter-select"><option value="">All device types</option></select></label>
-    <label>Executive owner<select id="sr-exec" class="filter-select"><option value="">All executive owners</option></select></label>
-    <label>Technical owner<select id="sr-tech" class="filter-select"><option value="">All technical owners</option></select></label>
+    <div class="sr-field"><span class="sr-field__label">Sources</span><div id="vd-source"></div></div>
+    <div class="sr-field" id="sr-type-wrap"><span class="sr-field__label">Device types</span><div id="vd-type"></div></div>
+    <div class="sr-field"><span class="sr-field__label">Executive owners</span><div id="sr-exec"></div></div>
+    <div class="sr-field"><span class="sr-field__label">Technical owners</span><div id="sr-tech"></div></div>
     <span class="sr-grow"></span>
     <button type="button" class="btn btn--ghost btn--sm" id="sr-clear" title="Back to every source, device type and owner">Clear filters</button>
   </div>
@@ -93,6 +110,7 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
     <span class="sr-exports">
     <a class="btn btn--ghost btn--sm" id="sr-csv" href="#" title="Every breached finding in this report">Export breaches (CSV)</a>
     <a class="btn btn--ghost btn--sm" id="sr-pdf" data-pdf download href="#" title="This report as a PDF: the numbers, charts and the worst breaches">Download PDF</a>
+    <button type="button" class="btn btn--primary btn--sm" id="sr-ppt" hidden title="This selection as a PowerPoint deck, from a report template">PowerPoint</button>
     </span>
   </div>
 </div>
@@ -136,5 +154,7 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
 {% block extra_scripts %}
 <script src="{{ static('vendor/echarts-6.1.0/echarts.min.js') }}"></script>
 <script src="{{ static('js/pdf_download.js') }}"></script>
+<script src="{{ static('js/multi_pick.js') }}"></script>
+<script src="{{ static('js/sla_ppt.js') }}"></script>
 <script src="{{ static('js/sla_report.js') }}"></script>
 {% endblock %}

@@ -13,6 +13,7 @@ from api.core import vuln_dashboard as vd
 from api.core.db import get_session
 from api.models.device import DeviceType
 from api.models.user import User
+from api.auth.role_grants import can
 from api.routes.vuln_dashboard import _viewer
 
 router = APIRouter(prefix="/api/v1/sla-report", tags=["vulns"])
@@ -24,29 +25,49 @@ VDI = "virtual_desktop"   # a marker role (api/core/tag_roles.py): Admin > Tag m
 SPLIT = ("workstation", "server")   # these leave out the virtual desktops, which are their own pick
 
 
+MAX_PICKS = 25   # values per multi-pick filter
+
+
+def _picks(raw, n: int = 128) -> list[str]:
+    """A repeated query parameter as distinct, trimmed values (in order); 422 past MAX_PICKS or n characters."""
+    vals = [v.strip() for v in (raw or []) if isinstance(v, str) and v.strip()]
+    if len(vals) > MAX_PICKS or any(len(v) > n for v in vals):
+        raise HTTPException(422, detail="too many or too long filter values")
+    return list(dict.fromkeys(vals))
+
+
 class _Filters:
-    """The request's checked filters: date range, basis, the dashboard's own (allow-listed in vd._where), the
-    device type (virtual desktops included) and the executive and technical owner (values this person may see)."""
+    """The request's checked filters: date range, basis, the dashboard's own (allow-listed in vd._where), and,
+    each picked several at once (any of them), sources, device types (virtual desktops included) and executive
+    and technical owners (values this person may see). Different filters all apply together."""
 
     def __init__(self, start: date = Query(..., alias="from"), end: date = Query(..., alias="to"),
                  basis: str = Query("due", pattern="^(due|found|fixed)$"),
                  kind: str = Query("infra", pattern="^(infra|code|web|cloud|all)$"),
-                 source: str | None = Query(None, max_length=64), device_type: str | None = Query(None, max_length=32),
+                 source: list[str] | None = Query(None), device_type: list[str] | None = Query(None),
                  org: str | None = Query(None, max_length=200), app: str | None = Query(None, max_length=128),
                  repo: str | None = Query(None, max_length=253),
-                 exec_owner: str | None = Query(None, max_length=128), tech_owner: str | None = Query(None, max_length=128)):
-        if source and source not in vd.SOURCES:
+                 exec_owner: list[str] | None = Query(None), tech_owner: list[str] | None = Query(None)):
+        source, device_type = _picks(source, 64), _picks(device_type, 32)
+        if any(x not in vd.SOURCES for x in source):
             raise HTTPException(422, detail="unknown source")
-        if device_type and device_type not in DeviceType.__members__ and device_type != VDI:
+        if any(x not in DeviceType.__members__ and x != VDI for x in device_type):
             raise HTTPException(422, detail="unknown device type")
         try:
             self.lo, self.hi = sr.window(start, end)
         except ValueError as e:
             raise HTTPException(422, detail=str(e)) from None
         self.start, self.end, self.basis, self.kind = start, end, basis, kind
-        self.source, self.device_type = source or None, (device_type or None) if kind in ("infra", "all") else None
+        self.sources = sorted(source)
+        self.device_types = sorted(device_type) if kind in ("infra", "all") else []
         self.org, self.app, self.repo = org or None, app or None, repo or None
-        self.owners = {k: (v or "").strip() or None for k, v in (("exec_owner", exec_owner), ("tech_owner", tech_owner))}
+        self.owners = {k: sorted(_picks(v), key=str.lower) for k, v in (("exec_owner", exec_owner), ("tech_owner", tech_owner))}
+
+    def described(self) -> dict:
+        """The filters as words, for an export's cover: each multi-pick joined with commas."""
+        return {"source": ", ".join(x.replace("_", " ") for x in self.sources), "device_type": ", ".join(self.device_types),
+                "org": self.org or "", "app": self.app or "", "repo": self.repo or "",
+                "exec_owner": ", ".join(self.owners["exec_owner"]), "tech_owner": ", ".join(self.owners["tech_owner"])}
 
     async def resolve(self, u: User, db: AsyncSession) -> tuple[list, tuple]:
         """SQL filters for this viewer and a cache key that includes what they may see."""
@@ -56,7 +77,7 @@ class _Filters:
 
     async def resolve_for(self, db: AsyncSession, scope, access: str) -> tuple[list, tuple]:
         """The same for a device scope (None: every device, as the worker's refresh builds it)."""
-        from sqlalchemy import select
+        from sqlalchemy import false, or_, select
 
         from api.core import sla, tag_roles
         from api.models.device import Device, DeviceTag
@@ -71,31 +92,35 @@ class _Filters:
                 raise HTTPException(422, detail="unknown organization, application or repository")
             code = {k: v for k, v in (("org", self.org), ("repo", self.repo), ("app_tags", tags)) if v} or None
         self.sla = await sla.load(db)
-        filters = vd._where(self.source, None, self.kind, code) + vd.scoped(scope)
+        filters = vd._where(self.sources or None, None, self.kind, code) + vd.scoped(scope)
         roles = await tag_roles.ensure(db)
         vdi = await tag_roles.marked_devices(db, VDI, roles)
         self.has_vdi = vdi is not None
-        if self.device_type == VDI:
-            filters.append(Finding.device_id.in_(vdi) if vdi is not None else Finding.device_id.is_(None))
-        elif self.device_type:
-            typed = select(Device.id).where(Device.device_type == DeviceType[self.device_type])
-            if self.device_type in SPLIT and vdi is not None:
+        any_type = []
+        for t in self.device_types:
+            if t == VDI:
+                any_type.append(Finding.device_id.in_(vdi) if vdi is not None else false())
+                continue
+            typed = select(Device.id).where(Device.device_type == DeviceType[t])
+            if t in SPLIT and vdi is not None:
                 typed = typed.where(Device.id.not_in(vdi))
-            filters.append(Finding.device_id.in_(typed))
+            any_type.append(Finding.device_id.in_(typed))
+        if any_type:
+            filters.append(or_(*any_type))
         # Owners: the values on the devices this person may see; anything else is the same 422 as a name that doesn't exist
         opts = await tag_roles.options(db, roles, devices=scope)
         self.owner_opts = {q: sorted({o["value"] for o in opts.get(role, [])}, key=str.lower) for q, role in OWNERS.items()}
         for q, role in OWNERS.items():
-            want = self.owners[q]
+            want = {w.lower() for w in self.owners[q]}
             if not want:
                 continue
-            names = [o["tag"] for o in opts.get(role, []) if o["value"].lower() == want.lower()]
-            if not names:
+            names = [o["tag"] for o in opts.get(role, []) if o["value"].lower() in want]
+            if len({o["value"].lower() for o in opts.get(role, []) if o["value"].lower() in want}) < len(want):
                 raise HTTPException(422, detail="unknown owner")
             filters.append(Finding.device_id.in_(select(DeviceTag.device_id).join(Tag, Tag.id == DeviceTag.tag_id)
                                                  .where(Tag.name.in_(names[:500]))))
-        key = (self.start, self.end, self.basis, self.kind, self.source, self.device_type, self.org, self.app, self.repo,
-               self.owners["exec_owner"], self.owners["tech_owner"], self.has_vdi, tag_roles.fingerprint(roles),
+        key = (self.start, self.end, self.basis, self.kind, tuple(self.sources), tuple(self.device_types), self.org, self.app, self.repo,
+               tuple(self.owners["exec_owner"]), tuple(self.owners["tech_owner"]), self.has_vdi, tag_roles.fingerprint(roles),
                tuple(sorted(self.sla.items())), access)
         return filters, key
 
@@ -109,7 +134,8 @@ async def report(f: _Filters = Depends(), u: User = Depends(_viewer), db: AsyncS
     srcs = [s for s in vd.SOURCES if s in used]
     return {**out, "from": f.start.isoformat(), "to": f.end.isoformat(), "basis": f.basis, "kind": f.kind,
             "filters": {"sources": srcs, "by_type": sources_by_domain(srcs), "device_types": list(DeviceType.__members__),
-                        "virtual_desktops": f.has_vdi, "owners": f.owner_opts}}
+                        "virtual_desktops": f.has_vdi, "owners": f.owner_opts},
+            "can": {"ppt": can(u, "reports.ppt"), "templates": can(u, "reports.templates")}}
 
 
 @router.get("/breaches")
@@ -155,8 +181,8 @@ async def warm(db: AsyncSession) -> int:
     n = 0
     for kind in ("infra", "all"):
         for start, end in presets(datetime.now(timezone.utc).date()):
-            f = _Filters(start=start, end=end, basis="due", kind=kind, source=None, device_type=None, org=None, app=None,
-                         repo=None, exec_owner=None, tech_owner=None)
+            f = _Filters(start=start, end=end, basis="due", kind=kind, source=[], device_type=[], org=None, app=None,
+                         repo=None, exec_owner=[], tech_owner=[])
             filters, key = await f.resolve_for(db, None, "")
             await sr.summary(db, f.lo, f.hi, f.basis, f.sla, filters, key=key, fresh=True)
             await page(db, f, filters, key, None, None, "over", 50, 0, fresh=True)
@@ -229,9 +255,7 @@ async def report_pdf(f: _Filters = Depends(), u: User = Depends(_viewer), db: As
                 "app_title": brand.get("title", "open-ctem"), "org_name": brand.get("org_name"),
                 "accent_color": brand.get("accent_color", "#f5a623"), "logo_url": brand.get("logo_url"),
                 "light_logo_url": brand.get("login_logo_url"), "list_label": label,
-                "filters": {k: v or "" for k, v in (("source", f.source), ("device_type", f.device_type), ("org", f.org),
-                                                     ("app", f.app), ("repo", f.repo),
-                                                     ("exec_owner", f.owners["exec_owner"]), ("tech_owner", f.owners["tech_owner"]))}}
+                "filters": f.described()}
         out = {**rep, "from": f.start.isoformat(), "to": f.end.isoformat(), "basis": f.basis, "kind": f.kind}
         pdf = await asyncio.to_thread(build, out, [sr.row(x) for x in rows[:MAX_ROWS]], len(rows) > MAX_ROWS, meta)
     return Response(pdf, media_type="application/pdf", headers={

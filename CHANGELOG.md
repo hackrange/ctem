@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.59.0] - 2026-12-03
+
+### Added
+- **PowerPoint decks from the SLA Report.** Admins and the Cyber role (new permission *reports.ppt*) pick a report template on the SLA Report and get a .pptx for its dates and filters, built in the background with a progress bar (one at a time per person, kept 15 minutes, only for whoever asked), so a monthly, quarterly or yearly review is the same deck every time, from live or past data.
+- **Report templates and a designer** (SLA Report > Templates, admins; new permission *reports.templates*). As many templates as needed, each a PowerPoint uploaded as the design (or the built-in one) with its slides marked as first page, content designs and final page, and a deck of slides built on those designs. Variables in any text (`{{period}}`, `{{data_collected}}`, `{{company}}`, `{{kpi.met_pct}}` and more) keep the slide's own formatting; `{{#cves}}`...`{{/cves}}` repeats per CVE: the newly known-exploited and most exposed, or ones you name, with initial and current exposure, % fixed within SLA and status. A chart in a design is a slot that keeps its look (colors, fonts, 3D) with live data; a `{{chart}}` text box becomes any chart type, a table or a big number. Charts are SLA measures (new, open, not due yet, due, open past due, breached, fixed, met, fixed late, MTTR, risk exceptions), over time or grouped by owner, severity, source, device type, OS family, vulnerability or asset, for the report's dates or the last N periods, narrowed by dashboard device filters or to one tool's findings, or any dashboard chart. The designer draws each slide as it will look with live numbers for a sample range: rename a title on the slide, click a chart to set it, add, copy, hide, drag to reorder, write each slide's texts and speaker notes, and download a sample deck. Changes are versioned against overwrites and in the Audit Log.
+- **Uploads are checked**: .pptx only, at most 10 MB and 60 slides, zip size and ratio limits, no macros, ActiveX, embedded objects, DTDs or external links other than http(s) and mail hyperlinks; template pictures are served only as PNG, JPEG or GIF.
+
+### Changed
+- **SLA Report filters take several values**: sources, device types, executive owners and technical owners each open a searchable checklist, and the address, CSV, PDF and decks follow the choice.
+
 ## [1.58.0] - 2026-12-03
 
 ### Changed

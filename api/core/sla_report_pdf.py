@@ -88,9 +88,11 @@ def build(rep: dict, rows: list[dict], more: bool, meta: dict) -> bytes:
     sep = " &nbsp;·&nbsp; " if r.uni else " | "
     f = meta.get("filters") or {}
     facts = [KIND.get(rep["kind"], ""), f"Date by: {BASIS_LABEL[basis]}"] + [r.plain(v) for v in (
-        f.get("source", "").replace("_", " "), TYPE_LABEL.get(f.get("device_type", ""), f.get("device_type", "").replace("_", " ")),
+        f.get("source", "").replace("_", " "),
+        ", ".join(TYPE_LABEL.get(t, t.replace("_", " ")) for t in f.get("device_type", "").split(", ") if t),
         f.get("org"), f.get("app"), f.get("repo"),
-        f"Executive owner: {f['exec_owner']}" if f.get("exec_owner") else "", f"Technical owner: {f['tech_owner']}" if f.get("tech_owner") else "") if v]
+        f"Executive owner{'s' if ', ' in f.get('exec_owner', '') else ''}: {f['exec_owner']}" if f.get("exec_owner") else "",
+        f"Technical owner{'s' if ', ' in f.get('tech_owner', '') else ''}: {f['tech_owner']}" if f.get("tech_owner") else "") if v]
     story = [Spacer(1, 0.7 * 72), r.p("SLA REPORT", "small"), r.p(f"SLA report: {rep['from']} to {rep['to']}", "title", 200),
              Paragraph(sep.join(r.t(x) for x in [*facts, "Confidential"] if x), r.s["meta"]), Spacer(1, 8),
              _kpis(r, [("SLA met", _pct(k["compliance"])), ("Breached", _n(k["breached"])), ("Fixed late", _n(k["late"])),
