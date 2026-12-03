@@ -7,6 +7,20 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.54.0] - 2026-12-03
+
+### Added
+- Create an exception, in detail: people who may request exceptions but can't approve them (not admin or cyber) get "Create an exception" on a vulnerability's page, and the list's "Create exception" for ticked vulnerabilities (up to 50), in place of the short request form. It opens the same modern form a Broad Exception link uses, inside CTEM: types of data held, the questions about the setup, a proposal and notes, saved as they are typed and kept under Exceptions/RFI > Incomplete until submitted. From a vulnerability's page with assets ticked, it covers those assets. Submitting needs every answer, a proposal and an attestation (the signed-in account's email is the one recorded); the request is then locked and sealed, and a time-limited exception or "keep it with added controls" becomes a pending exception for admin or cyber, on the assets the request covers that still have it open and aren't already covered. Admin and cyber keep the quick form, in effect at once.
+- An answered Broad Exception link that proposes an exception or added controls also becomes a pending exception, for the assets the sender could see when the link was made. The email to the sender says so.
+- Ask to revoke: people who can't revoke can ask admin or cyber to end an exception that is in effect, with a reason. The ask shows under Pending; admin or cyber revoke it or keep it with a note. An attested request can't be changed.
+- An exception made from a Broad Exception request shows its reference, who attested it, and a link to the attested answers.
+
+### Changed
+- "Request for information (RFI)" is now "Broad Exception" everywhere it shows: the buttons, the form, the PDF, the emails and the references (BE-...; earlier ones keep RFI-...).
+- Exceptions is now Exceptions/RFI, with tabs Incomplete, Pending, Completed and All (admin and cyber also get Active). The RFIs page moved into Incomplete; its old address goes there.
+- People who can't decide exceptions now see their own and those on a vulnerability that is on one of their assets (not only their own). Assets they can't see are counted, not named.
+- A Broad Exception now needs a proposal (fix, exception or added controls) before it can be submitted.
+
 ## [1.53.2] - 2026-12-03
 
 ### Added

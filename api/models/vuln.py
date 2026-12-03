@@ -191,6 +191,13 @@ class VulnException(Base, UUIDPrimaryKey, TimestampMixin):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decision_note: Mapped[str | None] = mapped_column(EncryptedString)
     findings_covered: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    # The Broad Exception request whose attested answers asked for it (rfi_links.id), and a request to end it early
+    # from someone who can't revoke (admin or cyber decide it)
+    request_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    revoke_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoke_asked_by: Mapped[str | None] = mapped_column(String(255))
+    revoke_asked_by_id: Mapped[str | None] = mapped_column(String(36))
+    revoke_reason: Mapped[str | None] = mapped_column(EncryptedString)
 
     vuln: Mapped[Vulnerability] = relationship()
 

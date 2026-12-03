@@ -32,7 +32,7 @@ async def _pdf(kind: str, vuln_id: uuid.UUID, me: User, db: AsyncSession, fresh:
             "accent_color": brand.get("accent_color", "#f5a623"), "logo_url": brand.get("logo_url"),
             "light_logo_url": brand.get("login_logo_url")}
     pdf = await asyncio.to_thread(build_report if kind == "report" else build_rfi, s, text, how, meta)
-    name = "findings-report.pdf" if kind == "report" else "request-for-information.pdf"
+    name = "findings-report.pdf" if kind == "report" else "broad-exception.pdf"
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 

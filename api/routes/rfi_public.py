@@ -12,6 +12,7 @@ An unknown, withdrawn or expired key all get the same 404. Each address is rate 
 from __future__ import annotations
 
 import logging
+import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -61,8 +62,14 @@ async def _link(db: AsyncSession, key: str, lock: bool = False) -> RfiLink:
 
 @router.get("/rfi/respond", response_class=HTMLResponse)
 async def page():
+    return shell()
+
+
+def shell(request_id: str = "") -> HTMLResponse:
+    """The fixed page. Inside CTEM (a Broad Exception request) it carries the request's id, a UUID the route checked."""
     from api.web.assets import static_url
-    resp = HTMLResponse(_PAGE.format(css=static_url("css/rfi_respond.css"), js=static_url("js/rfi_respond.js")))
+    rid = str(uuid.UUID(request_id)) if request_id else ""
+    resp = HTMLResponse(_PAGE.format(css=static_url("css/rfi_respond.css"), js=static_url("js/rfi_respond.js"), rid=rid))
     resp.headers["Content-Security-Policy"] = (
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'none';")
@@ -74,9 +81,9 @@ async def page():
 # A fixed shell: no data and nothing from the request in it. The script fills it in.
 _PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>Request for information</title>
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>Broad Exception</title>
 <link rel="stylesheet" href="{css}"></head>
-<body><div id="rfi" class="rfi" aria-live="polite"><p class="rfi-muted rfi-loading">Opening the form...</p></div>
+<body data-request="{rid}"><div id="rfi" class="rfi" aria-live="polite"><p class="rfi-muted rfi-loading">Opening the form...</p></div>
 <script src="{js}"></script></body></html>"""
 
 
@@ -113,29 +120,17 @@ class Save(BaseModel):
 @router.patch("/api/v1/rfi/s/draft")
 async def save(body: Save, request: Request, key: str = _KEY, db: AsyncSession = Depends(get_session)):
     """Saves only the fields that changed, merged into what is there; returns everything, so others' edits show up."""
-    from api.core import rfi_form
+    from api.core import broad_exception as be
     await _limit(request, "save")
     x = await _link(db, key, lock=True)
     if x.submitted_at:
         raise HTTPException(409, detail="This request was already answered.")
-    f = (x.snapshot or {}).get("form") or {}
     try:
-        changes = rfi_form.clean_changes(f, body.changes)
+        out = be.save(x, body.editor, body.changes)
     except ValueError as e:
         raise HTTPException(400, detail=str(e)) from None
-    d = dict(x.draft or {})
-    answers, edits = dict(d.get("answers") or {}), dict(d.get("edits") or {})
-    t = now().isoformat()
-    for k, v in changes.items():
-        if answers.get(k, "") != v:
-            answers[k] = v
-            edits[k] = {"by": body.editor.strip() or "Someone with the link", "at": t}
-    if changes:
-        x.draft = {"answers": answers, "edits": edits}
-        x.draft_rev = (x.draft_rev or 0) + 1
-        x.last_saved_at = now()
     await db.commit()
-    return {"answers": answers, "edits": edits, "rev": x.draft_rev, "saved_at": t}
+    return out
 
 
 class Attest(BaseModel):
@@ -187,41 +182,43 @@ class Submit(BaseModel):
 @router.post("/api/v1/rfi/s/submit")
 async def submit(body: Submit, request: Request, key: str = _KEY, db: AsyncSession = Depends(get_session)):
     """Locks the response: the saved answers plus any last changes, every question answered, and the attestation."""
-    from api.core import rfi_form
+    from api.core import broad_exception as be
+    from api.core import rfi_verify
     await _limit(request, "submit")
     x = await _link(db, key, lock=True)
     if x.submitted_at:
         raise HTTPException(409, detail="This request was already answered.")
-    f = (x.snapshot or {}).get("form") or {}
+    checked = await rfi_verify.available()
+    a = body.attestation.model_dump()
+    code = a.pop("code", "")
     try:
-        answers = {**((x.draft or {}).get("answers") or {}), **rfi_form.clean_changes(f, body.changes)}
-        attest = rfi_form.clean_attestation(body.attestation.model_dump())
+        from api.core import rfi_form
+        email = rfi_form.clean_attestation(a)["email"]
     except ValueError as e:
         raise HTTPException(400, detail=str(e)) from None
-    need = rfi_form.missing(f, answers)
-    if need:
-        raise HTTPException(400, detail={"message": "Some questions still need an answer.", "missing": need})
-    from api.core import rfi_verify
-    checked = await rfi_verify.available()
+    f = (x.snapshot or {}).get("form") or {}
+    try:   # every answer first, so nobody spends a code on a form that isn't finished
+        pre = be.need(f, {**((x.draft or {}).get("answers") or {}), **rfi_form.clean_changes(f, body.changes)})
+    except ValueError as e:
+        raise HTTPException(400, detail=str(e)) from None
+    if pre:
+        raise HTTPException(400, detail={"message": "Some questions still need an answer.", "missing": pre})
     if checked:
         try:
-            rfi_verify.check_code(x, attest["email"], body.attestation.code)
+            rfi_verify.check_code(x, email, code)
         except ValueError as e:
             await db.commit()   # a wrong try counts
             raise HTTPException(400, detail={"message": str(e), "field": "code"}) from None
-    t = now()
-    attest |= {"email_verified": checked, "ip": _ip(request), "user_agent": (request.headers.get("user-agent") or "")[:300]}
-    x.answers, x.attestation, x.submitted_at = answers, attest, t
-    x.seal = rfi_form.seal(x.id, x.vuln_id, f, answers, attest, t)
-    x.draft = {"answers": {}, "edits": {}}   # the submitted copy is the record; no second copy lying around
-    from api.models.settings import AuditLog
-    db.add(AuditLog(actor_username=f"rfi: {attest['full_name']}"[:255], action="rfi_link.submit", resource_type="rfi_link",
-                    resource_id=x.id, detail=f"{f.get('ref')} answered and attested ({'email confirmed' if checked else 'email not confirmed'})",
-                    ip_address=attest["ip"]))
+    try:
+        out = await be.submit(db, x, body.editor, body.changes, a, ip=_ip(request), user_agent=request.headers.get("user-agent") or "",
+                              email_verified=checked, actor=f"rfi: {a.get('full_name')}", requested_by=f"{a.get('full_name')} (Broad Exception link)",
+                              requested_by_id=x.created_by)
+    except ValueError as e:
+        raise HTTPException(400, detail=str(e)) from None
     await db.commit()
     log.info("rfi %s answered", x.id)
-    await _tell(db, x, f, attest)
-    return {"state": "submitted", "ref": f.get("ref"), "submitted_at": t.isoformat(), "by": attest["full_name"], "seal": x.seal}
+    await _tell(db, x, f, x.attestation)
+    return out
 
 
 async def _tell(db: AsyncSession, x: RfiLink, f: dict, attest: dict) -> None:
@@ -235,8 +232,11 @@ async def _tell(db: AsyncSession, x: RfiLink, f: dict, attest: dict) -> None:
         to = getattr(u, "email", None) if u else None
         if not to:
             return
-        await get_email_client().send(to=to, subject=f"RFI answered: {f.get('ref')}",   # ref is CTEM's own (RFI-date-hex)
+        n = len(x.exception_ids or [])
+        await get_email_client().send(to=to, subject=f"Broad Exception answered: {f.get('ref')}",   # ref is CTEM's own (BE-date-hex)
                                       body_text=f"{attest['full_name']} ({attest['job_title']}) answered {f.get('ref')} "
-                                                f"about \"{str(f.get('title'))[:150]}\" and attested to it. Open the vulnerability in CTEM to read it.")
+                                                f"about \"{str(f.get('title'))[:150]}\" and attested to it."
+                                                + (f" It asks for an exception: {n} request{'s' if n != 1 else ''} now wait for approval under Exceptions/RFI." if n else
+                                                   " Open the vulnerability in CTEM to read it."))
     except Exception:
         log.warning("rfi %s: couldn't send the answered email", x.id, exc_info=True)

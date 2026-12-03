@@ -88,16 +88,10 @@
       Vuln Dashboard
     </a>
     {% endif %}
-    {% if can_see(user, '/vulns') %}
-    <a href="/vulns/rfis" class="sidebar__link {% if active_nav == 'rfis' %}active{% endif %}">
-      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4h16v12H8l-4 4z"/><path d="M9 9h6M9 12h4"/></svg>
-      RFIs
-    </a>
-    {% endif %}
     {% if can_see(user, '/exceptions') %}
     <a href="/exceptions" class="sidebar__link {% if active_nav == 'exceptions' %}active{% endif %}">
       <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
-      Exceptions <span id="nav-ex-badge" class="count-bubble" style="margin-left:auto" hidden></span>
+      Exceptions/RFI <span id="nav-ex-badge" class="count-bubble" style="margin-left:auto" hidden></span>
     </a>
     <script>
       // Requests waiting for approval (admin and cyber decide them): a bubble that stays current while the page is open

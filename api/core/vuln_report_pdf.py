@@ -230,8 +230,8 @@ def build_rfi(s: dict, text: dict, how: str, meta: dict, answers: dict | None = 
     r = _Report(uni, (font, bold, mono))
     v, acc = s["vuln"], meta["accent_color"]
     now = datetime.now(timezone.utc)
-    story = _head(r, s, "REQUEST FOR INFORMATION")
-    ref = meta.get("ref") or f"RFI-{now:%Y%m%d}-{str(v.get('id') or '')[:8].upper()}"
+    story = _head(r, s, "BROAD EXCEPTION")
+    ref = meta.get("ref") or f"BE-{now:%Y%m%d}-{str(v.get('id') or '')[:8].upper()}"
     filled = answers is not None
     story += [Spacer(1, 6), _grid([[r.p("Reference", "small"), r.p(ref, "cell"), r.p("Issued", "small"), r.p(f"{now:%Y-%m-%d}", "cell")],
                                    [r.p("To", "small"), r.p(", ".join(x for x in ((attest or {}).get("full_name"), (attest or {}).get("job_title")) if x), "cell") if filled
@@ -283,4 +283,4 @@ def build_rfi(s: dict, text: dict, how: str, meta: dict, answers: dict | None = 
     if attest:
         story += _attested(r, attest)
     story += [Spacer(1, 10), r.p(HOW.get(how, ""), "small")]
-    return _doc(story, meta, r, "Request for information", f"RFI: {v.get('title') or ''}", font, bold)
+    return _doc(story, meta, r, "Broad Exception", f"Broad Exception: {v.get('title') or ''}", font, bold)

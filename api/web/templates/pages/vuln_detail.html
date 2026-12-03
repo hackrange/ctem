@@ -15,8 +15,9 @@
     <div id="v-badges" style="display:flex;align-items:center;gap:8px"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end" id="v-pdfs" hidden>
       <a class="btn btn--ghost btn--sm" id="v-report-pdf" data-pdf download title="Executive summary, risk with real-world examples, heat chart, fixes and every affected resource">Findings report (PDF)</a>
-      <button type="button" class="btn btn--primary btn--sm" id="v-rfi-send" hidden title="A link to a fillable form the owner can answer online, save as they go, and attest to">Send RFI link</button>
-      <a class="btn btn--ghost btn--sm" id="v-rfi-pdf" data-pdf download title="A formal request for information to the owner: data types held, questions challenging the setup, and a decision sign-off">RFI (PDF)</a>
+      <button type="button" class="btn btn--primary btn--sm" id="v-rfi-send" hidden title="A link to a fillable form the owner can answer online, save as they go, and attest to">Send Broad Exception link</button>
+      <button type="button" class="btn btn--primary btn--sm" id="v-be-create" hidden title="A detailed exception request: the types of data held, questions about the setup, your proposal, and an attestation. Admin or cyber approve it">Create an exception</button>
+      <a class="btn btn--ghost btn--sm" id="v-rfi-pdf" data-pdf download title="A formal Broad Exception request to the owner: data types held, questions challenging the setup, and a decision sign-off">Broad Exception (PDF)</a>
     </div>
   </div>
 </div>
@@ -263,7 +264,10 @@ const openForm = kind => CtemFindings.exceptionForm({
   noun: { web: 'site', code: 'repository', cloud: 'resource' }[vdomain] || 'device',
   onDone: () => { picked.clear(); pickedLabel(); table && table.reload(); },
 });
-$('ex-btn').addEventListener('click', () => openForm('exception'));
+// Admin and cyber: the quick form, in effect at once. Everyone else: the detailed, attested request for the ticked assets
+$('ex-btn').addEventListener('click', () => (canDecide ? openForm('exception')
+  : RfiLinks.request([vulnId], [...picked.values()].map(d => d.id), $('ex-btn'))));
+$('v-be-create').addEventListener('click', () => RfiLinks.request([vulnId], null, $('v-be-create')));
 $('fp-btn').addEventListener('click', () => openForm('false_positive'));
 
 let timer;
@@ -278,6 +282,7 @@ fetch('/api/v1/exceptions/summary', { headers: { Accept: 'application/json' } })
     canExcept = !!s;
     canDecide = !!(s && s.can_decide);
     $('ex-btn').hidden = $('fp-btn').hidden = !canExcept;
+    $('v-be-create').hidden = !canExcept || canDecide;   // admin and cyber send a Broad Exception link instead
     pickedLabel();
     loadVuln();
   });

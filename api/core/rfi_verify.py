@@ -55,7 +55,7 @@ async def send_code(x, email: str, form: dict) -> None:
     ok = await get_email_client().send(
         to=email, subject=f"Your verification code: {code}",
         body_text=(f"Your code is {code}. It works for {CODE_MINUTES} minutes.\n\n"
-                   f"It confirms this address for an attestation on request for information {form.get('ref')} from {who}.\n"
+                   f"It confirms this address for an attestation on Broad Exception {form.get('ref')} from {who}.\n"
                    "If you didn't ask for it, ignore this email: nothing is submitted without the code."))
     if not ok:
         raise ValueError("The code couldn't be sent. Check the address, or try again in a minute.")
@@ -82,7 +82,7 @@ async def email_link(to: str, url: str, form: dict, expires: datetime, sender: s
     from api.core.email import get_email_client
     who = form.get("org") or form.get("app") or "the security team"
     return await get_email_client().send(
-        to=to, subject=_line(f"Request for information {form.get('ref')}: {_line(form.get('title'), 120)}"),
+        to=to, subject=_line(f"Broad Exception {form.get('ref')}: {_line(form.get('title'), 120)}"),
         body_text=(f"{sender} from {who} is asking for information about a security finding on resources you own:\n\n"
                    f"  {str(form.get('title'))[:200]}\n  {form.get('total')} resource(s) affected\n\n"
                    f"Please answer here (no account needed):\n{url}\n\n"

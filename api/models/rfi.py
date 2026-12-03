@@ -1,4 +1,5 @@
-"""A request for information sent as a link (api/routes/rfi_links.py, api/routes/rfi_public.py).
+"""A Broad Exception request: sent as a link to an owner (kind "link"), or filled in inside CTEM by a signed-in person
+(kind "request"); the table keeps its first name, rfi_links. Earlier text calls it a request for information sent as a link (api/routes/rfi_links.py, api/routes/rfi_public.py).
 
 Anyone holding the link can open the form, save answers (shared, so the next person sees them) and submit it once with
 an attestation. The link is found by a hash of its key; the key itself is kept only encrypted (key_enc), so people who
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.core.encryption import EncryptedJSON, EncryptedString
@@ -43,6 +44,13 @@ class RfiLink(UUIDPrimaryKey, Base):
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     email_count: Mapped[int] = mapped_column(Integer, default=0)
     key_enc: Mapped[str | None] = mapped_column(EncryptedString)       # the key, so the same link can be sent again
+    # A request filled in inside CTEM: who fills it, every vulnerability it covers (vuln_id is the first), the devices
+    # each covers (open findings the person could see when it was made), and the pending exceptions a submission made
+    kind: Mapped[str] = mapped_column(String(8), default="link", server_default=text("'link'"))
+    owner_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    vuln_ids: Mapped[list | None] = mapped_column(JSON)
+    device_map: Mapped[dict | None] = mapped_column(JSON)
+    exception_ids: Mapped[list | None] = mapped_column(JSON)
     # Email check for the attestation: a 6-digit code sent to the address being attested with (hash only, 10 minutes,
     # 5 tries; at most 5 codes an hour per link)
     verify_email: Mapped[str | None] = mapped_column(EncryptedString)

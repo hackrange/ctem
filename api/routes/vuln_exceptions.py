@@ -1,7 +1,9 @@
 """Vulnerability exceptions and finding proof.
 
 Admin and cyber create exceptions (in effect at once) and approve or reject requests; IT users request them for
-findings on devices they can see, and see their own requests and how they were decided. Every exception has a
+findings on devices they can see (a quick request, or a detailed, attested Broad Exception request:
+api/routes/exception_requests.py), and see their own and those on vulnerabilities they can see. They can't change an
+exception, but they can ask admin or cyber to end one early. Every exception has a
 reason and an end date at most a year out. Proof is fetched live from the scanner for one finding at a time.
 """
 from __future__ import annotations
@@ -32,7 +34,7 @@ proof_router = APIRouter(prefix="/api/v1/findings", tags=["findings"])
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000, pattern=r"^[^\x00-\x08\x0b-\x1f<>]*$")]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^[^\x00-\x08\x0b-\x1f<>]*$")]
-TABS = ("pending", "active", "mine", "rejected", "ended", "all")
+TABS = ("pending", "active", "mine", "rejected", "ended", "completed", "all")
 
 
 def _decider(u: User) -> bool:
@@ -201,10 +203,40 @@ def _after(touched: list[str], excs: list) -> None:
         _tell_tools(e)
 
 
-async def _own_or_decider(db, u: User, exc_id: uuid.UUID) -> VulnException:
-    exc = (await db.execute(select(VulnException).options(selectinload(VulnException.vuln))
-                            .where(VulnException.id == str(exc_id)))).scalar_one_or_none()
-    if exc is None or not (_decider(u) or exc.requested_by_id == str(u.id)):
+async def _seen(db, u: User):
+    """Which exceptions someone who can't decide may read: their own, and those on a vulnerability that is on an asset
+    they can see. Rule exceptions name no vulnerability, so only their requester sees them."""
+    from api.auth.device_scope import device_scope
+    from api.models.device import Device
+    mine = VulnException.requested_by_id == str(u.id)
+    if not can(u, "vulns.view"):
+        return mine
+    access = await device_scope(u, db)
+    on = select(Finding.id).join(Device, Device.id == Finding.device_id).where(Finding.vuln_id == VulnException.vuln_id,
+                                                                                *([access] if access is not None else []))
+    return or_(mine, on.correlate(VulnException).exists())
+
+
+async def _hidden_hosts(db, u: User, hosts: dict) -> dict:
+    """Hostnames only for devices this person can see; the rest are counted, not named."""
+    if _decider(u) or not hosts:
+        return hosts
+    from api.auth.device_scope import device_scope
+    from api.models.device import Device
+    access = await device_scope(u, db)
+    if access is None:
+        return hosts
+    ok = {str(r[0]) for r in (await db.execute(select(Device.id).where(Device.id.in_(list(hosts)), access))).all()}
+    return {k: v for k, v in hosts.items() if k in ok}
+
+
+async def _own_or_decider(db, u: User, exc_id: uuid.UUID, read: bool = False) -> VulnException:
+    """Admin or cyber, or its requester; to read, also anyone who can see its vulnerability. The same 404 otherwise."""
+    stmt = select(VulnException).options(selectinload(VulnException.vuln)).where(VulnException.id == str(exc_id))
+    if not _decider(u):
+        stmt = stmt.where(await _seen(db, u) if read else VulnException.requested_by_id == str(u.id))
+    exc = (await db.execute(stmt)).scalar_one_or_none()
+    if exc is None:
         raise HTTPException(404)
     return exc
 
@@ -286,8 +318,12 @@ async def cancel(exc_id: uuid.UUID, body: Decision, u: User = Depends(_requester
 def _tab_filter(tab: str, u: User):
     now = vx.now()
     S = ExceptionStatus
-    if tab == "pending":
-        return VulnException.status == S.pending
+    if tab == "pending":   # waiting for a decision: new requests, and asks to end an exception early
+        return or_(VulnException.status == S.pending,
+                   (VulnException.status == S.approved) & VulnException.revoke_asked_at.is_not(None) & (VulnException.expires_at > now))
+    if tab == "completed":
+        return (VulnException.status != S.pending) & ~((VulnException.status == S.approved) & VulnException.revoke_asked_at.is_not(None)
+                                                        & (VulnException.expires_at > now))
     if tab == "active":
         return (VulnException.status == S.approved) & (VulnException.expires_at > now)
     if tab == "rejected":
@@ -333,10 +369,14 @@ def _row(e: VulnException, hosts: dict, tags: dict, full: bool = False) -> dict:
            "expires_at": vx._aware(e.expires_at).isoformat(), "requested_by": e.requested_by,
            "requested_at": vx._aware(e.requested_at).isoformat(), "decided_by": e.decided_by,
            "decided_at": vx._aware(e.decided_at).isoformat() if e.decided_at else None,
-           "findings_covered": e.findings_covered, "reason": e.reason, "kind": e.kind or "exception"}
+           "findings_covered": e.findings_covered, "reason": e.reason, "kind": e.kind or "exception",
+           "request_id": e.request_id, "revoke_asked_by": e.revoke_asked_by,
+           "revoke_asked_at": vx._aware(e.revoke_asked_at).isoformat() if e.revoke_asked_at else None}
     if full:
         out.update({"compensating_controls": e.compensating_controls, "decision_note": e.decision_note, "rule": e.rule,
-                    "device_ids": devs, "devices": [{"id": d, "hostname": hosts.get(d)} for d in devs]})
+                    "revoke_reason": e.revoke_reason,
+                    "device_ids": [d for d in devs if d in hosts], "devices": [{"id": d, "hostname": hosts[d]} for d in devs if d in hosts],
+                    "devices_hidden": sum(1 for d in devs if d not in hosts)})
     return out
 
 
@@ -346,8 +386,8 @@ async def list_exceptions(u: User = Depends(_requester), db: AsyncSession = Depe
                           q: str | None = Query(None, max_length=200),
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100_000)):
     stmt = select(VulnException).outerjoin(Vulnerability, Vulnerability.id == VulnException.vuln_id)   # rules have none
-    if not _decider(u):   # IT users only ever see their own
-        stmt = stmt.where(VulnException.requested_by_id == str(u.id))
+    if not _decider(u):   # their own, and those on vulnerabilities they can see
+        stmt = stmt.where(await _seen(db, u))
     cond = _tab_filter(tab, u)
     if cond is not None:
         stmt = stmt.where(cond)
@@ -361,6 +401,7 @@ async def list_exceptions(u: User = Depends(_requester), db: AsyncSession = Depe
     rows = (await db.execute(stmt.options(selectinload(VulnException.vuln))
                              .order_by(VulnException.requested_at.desc()).limit(limit).offset(offset))).scalars().all()
     hosts, tags = await _names(db, rows)
+    hosts = await _hidden_hosts(db, u, hosts)
     return {"exceptions": [_row(e, hosts, tags) for e in rows], "total": total, "limit": limit, "offset": offset,
             "can_decide": _decider(u)}
 
@@ -369,8 +410,7 @@ async def list_exceptions(u: User = Depends(_requester), db: AsyncSession = Depe
 async def summary(u: User = Depends(_requester), db: AsyncSession = Depends(get_session)):
     """Counts for the menu badge: requests waiting (admin/cyber), or your own decided in the last week."""
     if _decider(u):
-        n = (await db.execute(select(func.count()).select_from(VulnException)
-                              .where(VulnException.status == ExceptionStatus.pending))).scalar_one()
+        n = (await db.execute(select(func.count()).select_from(VulnException).where(_tab_filter("pending", u)))).scalar_one()
         return {"pending": n, "can_decide": True, "is_admin": can(u, "exceptions.rules")}
     since = vx.now() - timedelta(days=7)
     mine = (await db.execute(select(VulnException.status, func.count()).where(
@@ -382,15 +422,62 @@ async def summary(u: User = Depends(_requester), db: AsyncSession = Depends(get_
 
 @router.get("/{exc_id}")
 async def get_exception(exc_id: uuid.UUID, u: User = Depends(_requester), db: AsyncSession = Depends(get_session)):
-    exc = await _own_or_decider(db, u, exc_id)
+    exc = await _own_or_decider(db, u, exc_id, read=True)
     from api.models.device import Device
     from api.routes import device_query as dq
     devs = exc.device_ids or []
     hosts = {str(d.id): dq.short_name(d.hostname) for d in (await db.execute(
         select(Device).where(Device.id.in_(devs[:vx.MAX_DEVICES])))).scalars()} if devs else {}
+    hosts = await _hidden_hosts(db, u, hosts)
     _, tags = await _names(db, [exc])
     return {**_row(exc, hosts, tags, full=True), "can_decide": _decider(u),
-            "can_cancel": exc.requested_by_id == str(u.id) and exc.status == ExceptionStatus.pending}
+            "can_cancel": exc.requested_by_id == str(u.id) and exc.status == ExceptionStatus.pending,
+            "can_ask_revoke": not _decider(u) and exc.status == ExceptionStatus.approved and vx.is_active(exc) and not exc.revoke_asked_at,
+            "request": await _request_ref(db, exc)}
+
+
+async def _request_ref(db, exc: VulnException) -> dict | None:
+    """The Broad Exception request behind it, so its attested answers are one click away."""
+    if not exc.request_id:
+        return None
+    from api.models.rfi import RfiLink
+    x = await db.get(RfiLink, exc.request_id)
+    if x is None:
+        return None
+    a = x.attestation or {}
+    return {"id": x.id, "ref": ((x.snapshot or {}).get("form") or {}).get("ref"), "kind": x.kind, "attested_by": a.get("full_name"),
+            "job_title": a.get("job_title")}
+
+
+@router.post("/{exc_id}/ask-revoke")
+async def ask_revoke(exc_id: uuid.UUID, body: Decision, u: User = Depends(_requester), db: AsyncSession = Depends(get_session)):
+    """Someone who can't revoke asks admin or cyber to end an exception early (it can't be changed once attested)."""
+    exc = await _own_or_decider(db, u, exc_id, read=True)
+    if exc.status != ExceptionStatus.approved or not vx.is_active(exc):
+        return _refuse("Only an exception that is in effect can be ended early.")
+    if exc.revoke_asked_at:
+        return _refuse(f"{exc.revoke_asked_by} already asked to end it; admin or cyber will decide.")
+    if not (body.note and len(body.note) >= 3):
+        return _refuse("Add a short note saying why it should end.")
+    exc.revoke_asked_at, exc.revoke_asked_by, exc.revoke_asked_by_id, exc.revoke_reason = vx.now(), u.username, str(u.id), body.note
+    _audit(db, u, "exception.ask_revoke", str(exc.id), body.note)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/{exc_id}/keep")
+async def keep(exc_id: uuid.UUID, body: Decision, u: User = Depends(_decider_only), db: AsyncSession = Depends(get_session)):
+    """Admin or cyber decline an ask to end it early: it stays in effect, and the note says why."""
+    exc = await _own_or_decider(db, u, exc_id)
+    if not exc.revoke_asked_at or exc.status != ExceptionStatus.approved:
+        return _refuse("Nobody has asked to end this exception.")
+    if not (body.note and len(body.note) >= 3):
+        return _refuse("Add a short note saying why it stays.")
+    _audit(db, u, "exception.keep", str(exc.id), f"kept after {exc.revoke_asked_by} asked to end it: {body.note}")
+    exc.revoke_asked_at = exc.revoke_asked_by = exc.revoke_asked_by_id = None
+    exc.decision_note = body.note
+    await db.commit()
+    return {"ok": True}
 
 
 @proof_router.get("/{finding_id}/proof")

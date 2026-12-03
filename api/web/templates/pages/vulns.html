@@ -77,6 +77,7 @@
 <script src="{{ static('js/sla_settings.js') }}"></script>
 <script src="{{ static('js/data_table.js') }}"></script>
 <script src="{{ static('js/exception_modal.js') }}"></script>
+<script src="{{ static('js/rfi_links.js') }}"></script>
 <script>
 const R = DataTable.R;
 const $ = id => document.getElementById(id);
@@ -202,10 +203,20 @@ syncPicks = CtemFindings.picker({
   mount: $('vulns-table'), rows: () => (table ? table.rows() : []), picked, onChange: pickedLabel,
   entry: v => ({ vulnId: v.id, label: v.cve_id || v.title }),
 });
-$('ex-btn').addEventListener('click', () => CtemFindings.exceptionForm({
-  vulns: [...picked.values()], canDecide: true, noun: { web: 'site', code: 'repository', cloud: 'resource' }[vkind] || 'device',
-  onDone: () => { picked.clear(); pickedLabel(); table && table.reload(false); },
-}));
+// Admin and cyber: the quick form, in effect at once. Everyone else who may ask: one detailed, attested Broad
+// Exception request covering the ticked vulnerabilities (up to 50), approved by admin or cyber
+let canDecide = false;
+$('ex-btn').addEventListener('click', () => {
+  if (!canDecide) {
+    if (picked.size > 50) { alert('Pick at most 50 vulnerabilities for one request.'); return; }
+    RfiLinks.request([...picked.values()].map(v => v.vulnId), null, $('ex-btn'));
+    return;
+  }
+  CtemFindings.exceptionForm({
+    vulns: [...picked.values()], canDecide: true, noun: { web: 'site', code: 'repository', cloud: 'resource' }[vkind] || 'device',
+    onDone: () => { picked.clear(); pickedLabel(); table && table.reload(false); },
+  });
+});
 
 let timer;
 $('search-input').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table && table.reload(), 300); });
@@ -217,6 +228,6 @@ window.addEventListener('tag-focus-changed', () => table && table.reload());
 document.addEventListener('ctem:sla-changed', () => table && table.reload());   // ages recolor with the new SLAs
 fetch('/api/v1/exceptions/summary', { headers: { Accept: 'application/json' } })
   .then(r => (r.ok ? r.json() : {})).catch(() => ({}))
-  .then(s => { const can = !!s.can_decide; $('ex-btn').hidden = !can; start(can); });
+  .then(s => { canDecide = !!s.can_decide; const can = canDecide || 'mine' in s; $('ex-btn').hidden = !can; start(can); });
 </script>
 {% endblock %}

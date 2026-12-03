@@ -1,4 +1,5 @@
-// Request for information, answered through its link (api/routes/rfi_public.py).
+// A Broad Exception request, answered through its link (api/routes/rfi_public.py), or inside CTEM by someone signed
+// in (api/routes/exception_requests.py: the page carries the request's id in data-request and no key is used).
 // The key arrives in the #fragment; it is moved to this tab's sessionStorage and taken out of the address bar, and sent
 // only in the X-RFI-Key header. Answers save to the server as they are typed (only the fields that changed), and other
 // people's saved answers appear here too. The page is built with DOM calls and textContent: nothing from the server
@@ -7,8 +8,9 @@
   'use strict';
   const root = document.getElementById('rfi');
   const KEY_RE = /^[A-Za-z0-9_-]{40,64}$/;
-  let key = location.hash.slice(1);
-  if (KEY_RE.test(key)) {
+  const RID = /^[0-9a-f-]{36}$/i.test(document.body.dataset.request || '') ? document.body.dataset.request : '';
+  let key = RID ? '' : location.hash.slice(1);
+  if (RID) { /* signed in: the session cookie, not a key */ } else if (KEY_RE.test(key)) {
     try { sessionStorage.setItem('rfi.key', key); } catch (e) { /* private mode: keep it in the address bar */ }
     try { if (sessionStorage.getItem('rfi.key') === key) history.replaceState(null, '', location.pathname); } catch (e) { /* keep */ }
   } else {
@@ -32,12 +34,14 @@
     const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
     return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(iso).toLocaleDateString();
   };
-  const fail = text => { root.replaceChildren(h('div', { class: 'rfi-main', style: 'display:block;max-width:640px' }, h('div', { class: 'rfi-card rfi-done' }, h('h2', { text: "This link can't be opened" }), h('p', { class: 'rfi-muted', text })))); };
+  const fail = text => { root.replaceChildren(h('div', { class: 'rfi-main', style: 'display:block;max-width:640px' }, h('div', { class: 'rfi-card rfi-done' }, h('h2', { text: RID ? "This request can't be opened" : "This link can't be opened" }), h('p', { class: 'rfi-muted', text }),
+    RID ? h('p', {}, h('a', { href: '/exceptions', text: 'Back to Exceptions/RFI' })) : null))); };
 
   async function api(method, path, body) {
-    const r = await fetch(`/api/v1/rfi/s/${path}`, {
-      method, headers: { Accept: 'application/json', 'X-RFI-Key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    const url = RID ? `/api/v1/exception-requests/${encodeURIComponent(RID)}${path === 'form' ? '' : `/${path}`}` : `/api/v1/rfi/s/${path}`;
+    const r = await fetch(url, {
+      method, headers: { Accept: 'application/json', ...(RID ? {} : { 'X-RFI-Key': key }), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined, credentials: RID ? 'same-origin' : 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
     });
     let j = null;
     try { j = await r.json(); } catch (e) { /* not JSON */ }
@@ -152,27 +156,32 @@
   function render(j) {
     F = j.form; answers = { ...j.answers }; edits = j.edits || {};
     if (/^#[0-9a-f]{6}$/i.test(F.accent || '')) document.documentElement.style.setProperty('--accent', F.accent);
-    document.title = `RFI ${F.ref}: ${F.title}`;
+    document.title = `Broad Exception ${F.ref}: ${F.title}`;
+    const me = j.signed_in || null;
     const qs = F.sections.flatMap(s => s.questions);
-    required = [...F.data_classes.map(d => `${d.id}_held`), ...qs.map(q => q.id)];
+    required = [...F.data_classes.map(d => `${d.id}_held`), ...qs.map(q => q.id), 'proposal'];
     let saved = ''; try { saved = localStorage.getItem('rfi.editor') || ''; } catch (e) { /* none */ }
+    if (me) saved = me.name || '';
     const editor = h('input', { id: 'rfi-editor', class: 'rfi-input', placeholder: 'Your name', maxlength: 80, value: saved,
       'aria-label': 'Your name, shown next to your answers', oninput: e => { try { localStorage.setItem('rfi.editor', e.target.value); } catch (x) { /* none */ } } });
 
     const hero = h('header', { class: 'rfi-hero' }, h('div', { class: 'rfi-hero-in' },
-      h('p', { class: 'rfi-kicker', text: ['Request for information', F.org || F.app].filter(Boolean).join(' · ') }),
+      RID ? h('p', { class: 'rfi-kicker' }, h('a', { href: '/exceptions', style: 'color:inherit', text: '← Exceptions/RFI' })) : null,
+      h('p', { class: 'rfi-kicker', text: [RID ? 'Exception request' : 'Broad Exception', F.org || F.app].filter(Boolean).join(' · ') }),
       h('h1', { text: F.title }),
       h('div', { class: 'rfi-chips' }, [F.ref, F.tool, F.cvss ? `CVSS ${F.cvss}` : '', `${F.total} resource${F.total === 1 ? '' : 's'}`,
         `Requested by ${F.requested_by}`, F.recipient ? `For ${F.recipient}` : '', `Open until ${new Date(j.expires_at).toLocaleDateString()}`]
         .filter(Boolean).map(t => h('span', { class: 'rfi-chip', text: t })))));
     const bar = h('div', { class: 'rfi-bar' }, h('div', { class: 'rfi-bar-in' },
       h('div', { class: 'rfi-progress' }, h('div', { class: 'rfi-progress-label', id: 'rfi-progress-label' }), h('div', { class: 'rfi-track' }, h('div', { class: 'rfi-fill', id: 'rfi-fill' }))),
-      h('label', { class: 'rfi-editor' }, 'Answering as', editor),
+      me ? h('span', { class: 'rfi-editor', text: `Answering as ${me.name}` }) : h('label', { class: 'rfi-editor' }, 'Answering as', editor),
       h('div', { class: 'rfi-save', id: 'rfi-save', 'data-state': 'ok', role: 'status', text: 'Answers save automatically' })));
 
     const intro = card('purpose', 'Why you are getting this', 'Purpose', h('p', { text: F.purpose }),
       F.analogy ? h('div', { class: 'rfi-callout' }, h('b', { text: 'In everyday terms: ' }), F.analogy) : null,
-      h('p', { class: 'rfi-muted', style: 'margin-top:14px', text: 'Everything you type is saved as you go, so you can stop and come back, or pass the link to a colleague: they will see what has been answered and who answered it. Nothing is final until you submit and attest at the end.' }));
+      h('p', { class: 'rfi-muted', style: 'margin-top:14px', text: RID
+        ? 'Everything you type is saved as you go, so you can stop and come back to it from Exceptions/RFI (Incomplete). Nothing is sent for approval until you submit and attest at the end, and after that it can no longer be changed.'
+        : 'Everything you type is saved as you go, so you can stop and come back, or pass the link to a colleague: they will see what has been answered and who answered it. Nothing is final until you submit and attest at the end.' }));
 
     const data = card('part1', 'Part 1', 'What data do these resources hold?', h('p', { class: 'rfi-lede', text: 'The kind of data decides how much exposure is acceptable. Answer each row and name the resources it applies to.' }),
       F.data_classes.map(d => h('div', { class: 'rfi-data' },
@@ -192,6 +201,8 @@
     if (F.exception_bar) ctx.push(h('div', { class: 'rfi-callout' }, h('b', { text: 'What it takes to justify an exception: ' }), F.exception_bar));
     const res = F.resources.map(r => h('tr', {}, h('td', { text: r.name }), h('td', { text: r.type }), h('td', { text: r.env }), h('td', { text: r.region })));
     const table = rows => h('table', { class: 'rfi-table', style: 'margin-top:12px' }, h('thead', {}, h('tr', {}, ['Resource', 'Type', 'Environment', 'Region'].map(t => h('th', { text: t })))), h('tbody', {}, rows));
+    if ((F.vulns || []).length) ctx.push(h('h3', { text: `Vulnerabilities this covers (${F.vulns.length})`, style: 'margin:18px 0 0;font-size:16px' }),
+      h('ul', {}, F.vulns.map(v => h('li', { text: [v.cve, v.title].filter(Boolean).join(' ') }))));
     ctx.push(h('h3', { text: `Affected resources (${F.total})`, style: 'margin:18px 0 0;font-size:16px' }), table(res.slice(0, 12)),
       res.length > 12 ? h('details', { class: 'rfi-more' }, h('summary', { text: `Show all ${res.length}` }), table(res.slice(12))) : null);
     const context = card('context', 'For reference', 'Where the current setup adds risk', ctx);
@@ -206,7 +217,7 @@
     inputs.set('proposal_date', { set: v => { date.value = v; }, meta: null, wrap: date });
     const notesEl = area('notes', 'Notes and evidence', 100, 4000);
     const finish = card('decision', 'Almost done', 'Your proposal and notes',
-      h('p', { class: 'rfi-lede', text: 'What do you propose? Security makes the final decision.' }), choices,
+      h('p', { class: 'rfi-lede', text: RID ? 'What do you propose? A time-limited exception, or keeping it with added controls, goes to admin or cyber to approve. Choosing to fix it asks for no exception.' : 'What do you propose? Security makes the final decision.' }), choices,
       h('label', { class: 'rfi-label', text: 'By (fix date, or the date an exception would end)' }), date,
       h('label', { class: 'rfi-label', text: 'Notes, and the evidence you can send (screenshots, policies, diagrams)' }), notesEl);
 
@@ -232,9 +243,9 @@
       codeMsg) : null;
     const btn = h('button', { type: 'button', class: 'rfi-btn', text: 'Submit and attest', onclick: () => submit(btn, err) });
     const attest = card('attest', 'Final step', 'Attestation',
-      h('p', { class: 'rfi-lede', text: `Submitting locks the answers. Your name${j.email_check ? ', confirmed email' : ''}, the time, your network address and browser are recorded with them, and the response is sealed so any later change shows.` }),
+      h('p', { class: 'rfi-lede', text: `Submitting locks the answers. Your name${j.email_check ? ', confirmed email' : me ? ', account' : ''}, the time, your network address and browser are recorded with them, and the response is sealed so any later change shows.` }),
       h('div', { class: 'rfi-grid2' }, h('div', {}, f('a-name', 'Full name', { autocomplete: 'name', maxlength: 120, value: saved })), h('div', {}, f('a-title', 'Job title', { autocomplete: 'organization-title', maxlength: 120 })),
-        h('div', {}, f('a-email', 'Work email', { type: 'email', autocomplete: 'email', maxlength: 254 })), h('div', {}, f('a-team', 'Team (optional)', { maxlength: 120 }))),
+        h('div', {}, f('a-email', 'Work email', { type: 'email', autocomplete: 'email', maxlength: 254, ...(me && me.email ? { value: me.email, readonly: true, title: 'Your account email' } : {}) })), h('div', {}, f('a-team', 'Team (optional)', { maxlength: 120 }))),
       codeBox,
       h('label', { class: 'rfi-check' }, h('input', { type: 'checkbox', id: 'a-acc' }), h('span', { text: j.statement })),
       h('label', { class: 'rfi-check' }, h('input', { type: 'checkbox', id: 'a-auth' }), h('span', { text: 'I am the owner of these resources, or authorized by the owner to answer for them.' })),
@@ -283,10 +294,12 @@
     const card2 = h('div', { class: 'rfi-card rfi-done' }, h('div', { class: 'rfi-tick', text: '✓' }),
       h('h2', { text: justNow ? 'Thank you. Your response is submitted.' : 'This request has been answered.' }),
       h('p', { class: 'rfi-muted', text: `${r.ref || ''} · answered by ${r.by || 'the owner'} on ${new Date(r.submitted_at).toLocaleString()}` }),
-      h('p', { class: 'rfi-muted', text: 'The answers are locked and sealed. Security will review them and follow up.' }),
+      h('p', { class: 'rfi-muted', text: r.exceptions ? `The answers are locked and sealed. ${r.exceptions} exception request${r.exceptions === 1 ? ' is' : 's are'} now waiting for admin or cyber to approve.`
+        : 'The answers are locked and sealed. Security will review them and follow up.' }),
+      RID ? h('p', {}, h('a', { href: '/exceptions?tab=pending', text: 'See it under Exceptions/RFI' })) : null,
       h('p', { class: 'rfi-seal', text: `Seal ${r.seal || ''}` }),
       justNow ? h('div', { class: 'rfi-actions', style: 'justify-content:center' }, h('button', { type: 'button', class: 'rfi-btn rfi-btn--ghost', text: 'Print or save a copy of your answers', onclick: () => window.print() })) : null);
-    if (justNow) {   // keep the answers on screen (read-only) above the receipt, so they can be printed
+    if (justNow || r.keep) {   // keep the answers on screen (read-only) above the receipt, so they can be printed
       document.querySelectorAll('.rfi-area, .rfi-input, .rfi-seg button, .rfi-choice input, #rfi-editor').forEach(x => { x.disabled = true; });
       const bar = document.querySelector('.rfi-bar'); if (bar) bar.remove();
       const att = document.getElementById('attest'); if (att) att.replaceWith(card2);
@@ -294,7 +307,17 @@
     } else root.replaceChildren(h('main', { class: 'rfi-main', style: 'display:block;max-width:640px' }, card2));
   }
 
-  if (!KEY_RE.test(key)) { fail('The link is incomplete. Open it again from the message you received.'); return; }
-  api('GET', 'form').then(j => (j.state === 'submitted' ? done(j, false) : render(j)))
+  // Inside CTEM a submitted or someone else's request is shown read-only, answers and all
+  function readOnly(j) {
+    render(j);
+    if (j.state === 'submitted') { done({ ...j, keep: true }, false); return; }
+    document.querySelectorAll('.rfi-area, .rfi-input, .rfi-seg button, .rfi-choice input').forEach(x => { x.disabled = true; });
+    const bar = document.querySelector('.rfi-bar'); if (bar) bar.remove();
+    const att = document.getElementById('attest');
+    if (att) att.replaceWith(h('div', { class: 'rfi-card rfi-done' }, h('h2', { text: j.status === 'withdrawn' ? 'This request was discarded.' : j.status === 'expired' ? 'This request ran out of time before it was submitted.' : `${j.owner || 'Its owner'} is still filling this in.` }),
+      h('p', {}, h('a', { href: '/exceptions', text: 'Back to Exceptions/RFI' }))));
+  }
+  if (!RID && !KEY_RE.test(key)) { fail('The link is incomplete. Open it again from the message you received.'); return; }
+  api('GET', 'form').then(j => (RID && (j.state !== 'open') ? readOnly(j) : j.state === 'submitted' ? done(j, false) : render(j)))
     .catch(e => fail(e.status === 404 ? e.message : e.status === 429 ? e.message : "Couldn't open the form. Check your connection and try again."));
 })();

@@ -73,7 +73,15 @@ def _row(x: RfiLink) -> dict:
             "email_verified": a.get("email_verified"), "vuln_id": x.vuln_id,
             "emailed_at": aware(x.emailed_at).isoformat() if x.emailed_at else None, "email_count": x.email_count or 0,
             "last_viewed_at": aware(x.last_viewed_at).isoformat() if x.last_viewed_at else None,
-            "resendable": bool(x.key_enc) and state(x) in ("sent", "viewed")}
+            "resendable": bool(x.key_enc) and state(x) in ("sent", "viewed"), "kind": x.kind or "link",
+            "vulns": len(x.vuln_ids or [x.vuln_id]), "exceptions": len(x.exception_ids or [])}
+
+
+def _draft_hidden(x: RfiLink, me: User) -> bool:
+    """Someone's unfinished request inside CTEM is theirs (and admin's or cyber's) until it is submitted."""
+    from api.auth.role_grants import can
+    return (x.kind == "request" and not x.submitted_at and x.owner_id != str(me.id)
+            and not (can(me, "exceptions.decide") or can(me, "vulns.update")))
 
 
 async def _email(request: Request, x: RfiLink, key: str, to: str, me: User) -> tuple[bool, str]:
@@ -97,31 +105,20 @@ async def _email(request: Request, x: RfiLink, key: str, to: str, me: User) -> t
 async def make_link(vuln_id: uuid.UUID, body: NewLink, request: Request, me: User = Depends(require("vulns.update")),
                     db: AsyncSession = Depends(get_session)):
     """A new link. Its key is in the answer once (as the link's #fragment, which browsers never send to a server)."""
+    from api.core import broad_exception as be
     from api.core import rfi_form
-    from api.core.vuln_report_data import gather
-    from api.core.vuln_report_text import words
-    from api.main import _get_branding
     to = body.email_to.strip()
     if to and not rfi_form.EMAIL.match(to):
         raise HTTPException(400, detail="That email address doesn't look right.")
-    s = await gather(db, me, vuln_id)   # 404 unless this person can see it; only the resources they can see
     open_now = (await db.execute(select(RfiLink.id).where(RfiLink.vuln_id == str(vuln_id), RfiLink.submitted_at.is_(None),
                                                           RfiLink.revoked_at.is_(None), RfiLink.expires_at > now()))).all()
     if len(open_now) >= MAX_OPEN:
         raise HTTPException(409, detail=f"This vulnerability already has {MAX_OPEN} open links; withdraw some first.")
-    text, how = await words(db, "rfi", s)
-    brand = await _get_branding(db)
-    t, key = now(), secrets.token_urlsafe(32)
-    meta = {"ref": f"RFI-{t:%Y%m%d}-{secrets.token_hex(3).upper()}", "requested_by": me.username, "recipient": body.recipient.strip(),
-            "org_name": brand.get("org_name"), "app_title": brand.get("title", "open-ctem"), "accent_color": brand.get("accent_color", "#f5a623")}
-    report = {"s": {k: s[k] for k in ("vuln", "resources", "total", "category", "heat", "by_env")}, "text": text, "how": how}
-    x = RfiLink(vuln_id=str(vuln_id), key_hash=key_hash(key), key_enc=key, recipient=body.recipient.strip() or None, created_by=str(me.id),
-                created_by_name=me.username, created_at=t, expires_at=t + timedelta(days=body.days),
-                snapshot=json.loads(json.dumps({"form": rfi_form.form(s, text, meta), "report": report}, default=str)), draft={"answers": {}, "edits": {}}, draft_rev=0)
-    db.add(x)
-    await db.flush()
+    x, key = await be.build(db, me, [vuln_id], kind="link", recipient=body.recipient.strip(), days=body.days)
+    meta = {"ref": x.snapshot["form"]["ref"]}
+    title = x.snapshot["form"].get("title") or ""
     emailed, note = (await _email(request, x, key, to, me)) if to else (False, "")
-    await _audit(db, me, request, "rfi_link.create", x, f"{meta['ref']} for {s['vuln'].get('title', '')[:120]}, {body.days} days"
+    await _audit(db, me, request, "rfi_link.create", x, f"{meta['ref']} for {title[:120]}, {body.days} days"
                  + (", emailed to the owner" if emailed else ""))
     await db.commit()
     return {**_row(x), "path": f"/rfi/respond#{key}", "emailed": emailed, "note": note}
@@ -134,6 +131,8 @@ async def _mine(db: AsyncSession, me: User, link_id: uuid.UUID) -> RfiLink:
     if x is None:
         raise HTTPException(404)
     await get_vuln(vuln_id=uuid.UUID(x.vuln_id), current_user=me, db=db, tag=None, _sla=None)
+    if _draft_hidden(x, me):
+        raise HTTPException(404)
     return x
 
 
@@ -143,7 +142,8 @@ async def list_links(vuln_id: uuid.UUID, me: User = Depends(require("vulns.view"
     await get_vuln(vuln_id=vuln_id, current_user=me, db=db, tag=None, _sla=None)
     rows = (await db.execute(select(RfiLink).where(RfiLink.vuln_id == str(vuln_id)).order_by(RfiLink.created_at.desc()).limit(100))).scalars().all()
     from api.auth.role_grants import can
-    return {"links": [_row(x) for x in rows], "can_send": can(me, "vulns.update")}
+    return {"links": [{**_row(x), "mine": x.owner_id == str(me.id)} for x in rows if not _draft_hidden(x, me)],
+            "can_send": can(me, "vulns.update")}
 
 
 _STATES = ("sent", "viewed", "submitted", "expired", "withdrawn")
@@ -172,7 +172,9 @@ async def all_links(me: User = Depends(require("vulns.view")), db: AsyncSession 
     needle = (q or "").strip().lower()
     out, counts = [], dict.fromkeys(_STATES, 0)
     for x, cve, title in rows:
-        r = {**_row(x), "vuln": " ".join(v for v in (cve, (title or "")[:200]) if v)}
+        if _draft_hidden(x, me):
+            continue
+        r = {**_row(x), "vuln": " ".join(v for v in (cve, (title or "")[:200]) if v), "mine": x.owner_id == str(me.id)}
         counts[r["state"]] += 1
         if state_ and (r["state"] not in ("sent", "viewed") if state_ == "open" else r["state"] != state_):
             continue
@@ -257,4 +259,4 @@ async def link_pdf(link_id: uuid.UUID, me: User = Depends(require("vulns.view"))
             "logo_url": brand.get("logo_url"), "light_logo_url": brand.get("login_logo_url")}
     pdf = await asyncio.to_thread(build_rfi, rep["s"], rep["text"], rep["how"], meta, answers, attest)
     return Response(pdf, media_type="application/pdf", headers={
-        "Content-Disposition": 'attachment; filename="rfi-response.pdf"', "Cache-Control": "no-store"})
+        "Content-Disposition": 'attachment; filename="broad-exception-response.pdf"', "Cache-Control": "no-store"})
