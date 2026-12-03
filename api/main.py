@@ -125,6 +125,7 @@ def create_app() -> FastAPI:
     from api.routes.vuln_exceptions import router as vuln_exceptions_router
     from api.routes.exception_rules import router as exception_rules_router
     from api.routes.vuln_dashboard import router as vuln_dashboard_router
+    from api.routes.sla_report import router as sla_report_router
     from api.routes.fixes import router as fixes_router
     from api.routes.software import router as software_router
     from api.routes.software_exceptions import router as software_exc_router
@@ -225,6 +226,7 @@ def create_app() -> FastAPI:
     app.include_router(exception_rules_router)   # before /{exc_id} routes
     app.include_router(vuln_exceptions_router)
     app.include_router(vuln_dashboard_router)
+    app.include_router(sla_report_router)
     app.include_router(fixes_router)
     app.include_router(software_exc_router)
     app.include_router(truncate_router)
@@ -380,6 +382,7 @@ def _register_web_routes(app: FastAPI) -> None:
     app.get("/vulns", response_class=HTMLResponse, include_in_schema=False)(_render("pages/vulns.html", "/vulns"))
     # before /vulns/{vuln_id}, which would otherwise take "dashboard" as an id
     app.get("/vulns/dashboard", response_class=HTMLResponse, include_in_schema=False)(_render("pages/vuln_dashboard.html", "/vulns"))
+    app.get("/vulns/sla", response_class=HTMLResponse, include_in_schema=False)(_render("pages/sla_report.html", "/vulns"))
     app.get("/vulns/fixes", response_class=HTMLResponse, include_in_schema=False)(_render("pages/fixes.html", "/vulns"))
     # 1.53.2's RFIs page moved into Exceptions/RFI (Incomplete)
     app.get("/vulns/rfis", include_in_schema=False)(lambda: RedirectResponse("/exceptions?tab=incomplete", status_code=307))

@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.54.0  
+> Version: 1.55.0  
 > License: MIT
 
 ## Install
@@ -272,6 +272,8 @@ A **generic installer** (no code inside) is also available: the box signs in onc
 *Vuln Dashboard* (admin, cyber, read-only) shows the whole fleet: headline tiles (open, critical, high, KEV, exploit available, critical/high past SLA, devices affected, new and fixed in the last week, exceptions), open findings over time by severity with a KEV line (zoomable), new versus fixed per day, the age of open findings against the SLA, mean days to remediate by month, open findings by device type, and the most widespread vulnerabilities (one line per CVE, each device counted once however many scanners report it) and riskiest devices. Filter by range, source and device type; tiles, slices and rows click through to the matching list. The **Code** tab adds a second row of filters, organization, application and code repository (an organization or application narrows the repository list), and labels everything in repositories; the main dashboard's Code tab has organization and repository filters too. Trends are rebuilt from each finding's first-detected and fixed dates, so there is history from day one; findings fixed before CTEM started tracking aren't in the data, so the chart marks where fix tracking began. The unfiltered view is rebuilt every 15 minutes in the background. Every view is built once and kept: a visit answers at once from the last build, and a build older than 30 minutes or than the latest sync is redone in the background. A view nobody has opened before is built once however many people open it at the same moment (the page says it is being built and opens it when ready), so a busy morning never runs the same heavy query once per person.
 
 Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and the dashboard grid [GridStack.js](https://gridstackjs.com/) 14.1.1 (MIT), served from CTEM itself (`api/web/static/vendor/`, with licenses and checksums), never from a CDN. Read-only, IT and other scoped viewers see the Vuln Dashboard for their own devices only; the views of anyone who opened it in the last week are rebuilt in the background too, so their first click doesn't wait for a build. While a view loads, the page says so.
+
+**SLA Report** (`/vulns/sla`) reports SLA breaches for a date range with the same tabs and filters: findings whose SLA due date (or, by choice, first-found or fixed date) falls in the range, each met, fixed late, still open past due or not due yet, with % met, breaches over time by severity, by source and by asset, and the breached findings worst first, exportable in full as CSV. Ranges are presets (this or last month or quarter, last 30 or 90 days, year to date, last calendar year) or any dates up to three years; the address keeps the filters for bookmarking and sharing.
 
 ## Vulnerability exceptions and proof
 

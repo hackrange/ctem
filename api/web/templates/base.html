@@ -88,6 +88,12 @@
       Vuln Dashboard
     </a>
     {% endif %}
+    {% if can_see(user, '/vulns') %}
+    <a href="/vulns/sla" class="sidebar__link {% if active_nav == 'sla-report' %}active{% endif %}">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>
+      SLA Report
+    </a>
+    {% endif %}
     {% if can_see(user, '/exceptions') %}
     <a href="/exceptions" class="sidebar__link {% if active_nav == 'exceptions' %}active{% endif %}">
       <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>

@@ -1,0 +1,121 @@
+"""SLA report API (api/core/sla_report.py): the Vulnerability dashboard's roles and filters, plus a date range.
+Scoped viewers (IT users, scoped read-only) get their own assets only."""
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.core import sla_report as sr
+from api.core import vuln_dashboard as vd
+from api.core.db import get_session
+from api.models.device import DeviceType
+from api.models.user import User
+from api.routes.vuln_dashboard import _viewer
+
+router = APIRouter(prefix="/api/v1/sla-report", tags=["vulns"])
+_EXPORTS = asyncio.Semaphore(2)   # a full export can be millions of rows: two at a time per process, others told to retry
+
+
+class _Filters:
+    """The request's checked filters: date range, basis, and the dashboard's own (allow-listed in vd._where)."""
+
+    def __init__(self, start: date = Query(..., alias="from"), end: date = Query(..., alias="to"),
+                 basis: str = Query("due", pattern="^(due|found|fixed)$"),
+                 kind: str = Query("infra", pattern="^(infra|code|web|cloud|all)$"),
+                 source: str | None = Query(None, max_length=64), device_type: str | None = Query(None, max_length=32),
+                 org: str | None = Query(None, max_length=200), app: str | None = Query(None, max_length=128),
+                 repo: str | None = Query(None, max_length=253)):
+        if source and source not in vd.SOURCES:
+            raise HTTPException(422, detail="unknown source")
+        if device_type and device_type not in DeviceType.__members__:
+            raise HTTPException(422, detail="unknown device type")
+        try:
+            self.lo, self.hi = sr.window(start, end)
+        except ValueError as e:
+            raise HTTPException(422, detail=str(e)) from None
+        self.start, self.end, self.basis, self.kind = start, end, basis, kind
+        self.source, self.device_type = source or None, (device_type or None) if kind == "infra" else None
+        self.org, self.app, self.repo = org or None, app or None, repo or None
+
+    async def resolve(self, u: User, db: AsyncSession) -> tuple[list, tuple]:
+        """SQL filters for this viewer and a cache key that includes what they may see."""
+        from api.auth.device_scope import access_key, device_scope
+        from api.core import sla
+        scope = await device_scope(u, db)
+        code = None
+        if self.kind == "code" and (self.org or self.app or self.repo):
+            opts = await vd.code_filters(db, scope)   # picks must be names this person may see; else the same 422
+            tags = next((a["tags"] for a in opts["apps"] if a["value"] == self.app), None) if self.app else None
+            if (self.org and self.org not in opts["orgs"]) or (self.repo and self.repo not in {r["name"] for r in opts["repos"]}) \
+                    or (self.app and tags is None):
+                raise HTTPException(422, detail="unknown organization, application or repository")
+            code = {k: v for k, v in (("org", self.org), ("repo", self.repo), ("app_tags", tags)) if v} or None
+        self.sla = await sla.load(db)
+        filters = vd._where(self.source, self.device_type, self.kind, code) + vd.scoped(scope)
+        key = (self.start, self.end, self.basis, self.kind, self.source, self.device_type, self.org, self.app, self.repo,
+               tuple(sorted(self.sla.items())), await access_key(u, db) if scope is not None else "")
+        return filters, key
+
+
+@router.get("")
+async def report(f: _Filters = Depends(), u: User = Depends(_viewer), db: AsyncSession = Depends(get_session)):
+    filters, key = await f.resolve(u, db)
+    out = await sr.summary(db, f.lo, f.hi, f.basis, f.sla, filters, key=key)
+    used = set(await vd.configured_sources(db)) | {r["source"] for r in out["by_source"]}
+    from api.core.finding_domain import sources_by_domain
+    srcs = [s for s in vd.SOURCES if s in used]
+    return {**out, "from": f.start.isoformat(), "to": f.end.isoformat(), "basis": f.basis, "kind": f.kind,
+            "filters": {"sources": srcs, "by_type": sources_by_domain(srcs), "device_types": list(DeviceType.__members__)}}
+
+
+@router.get("/breaches")
+async def breaches(f: _Filters = Depends(), u: User = Depends(_viewer), db: AsyncSession = Depends(get_session),
+                   severity: str | None = Query(None, pattern="^(critical|high|medium|low)$"),
+                   outcome: str | None = Query(None, pattern="^(late|overdue)$"),
+                   sort: str = Query("over", pattern="^(over|first|severity)$"),
+                   limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=1_000_000)):
+    filters, _ = await f.resolve(u, db)
+    stmt = sr.breaches(db, f.lo, f.hi, f.basis, f.sla, filters, severity, outcome, sort)
+    rows = (await db.execute(stmt.limit(limit + 1).offset(offset))).all()
+    return {"breaches": [sr.row(r) for r in rows[:limit]], "more": len(rows) > limit, "offset": offset, "limit": limit}
+
+
+@router.get("/breaches.csv")
+async def export(f: _Filters = Depends(), u: User = Depends(_viewer), db: AsyncSession = Depends(get_session),
+                 severity: str | None = Query(None, pattern="^(critical|high|medium|low)$"),
+                 outcome: str | None = Query(None, pattern="^(late|overdue)$"),
+                 sort: str = Query("over", pattern="^(over|first|severity)$")):
+    """Every breached finding in the report (no cap), streamed from one query; cells are formula-safe (csv_export)."""
+    if _EXPORTS.locked():
+        raise HTTPException(429, detail="Other exports are running. Try again in a minute.", headers={"Retry-After": "60"})
+    async with _EXPORTS:
+        return await _export(f, u, db, severity, outcome, sort)
+
+
+async def _export(f: _Filters, u: User, db: AsyncSession, severity, outcome, sort):
+    from api.core.csv_export import _CHUNK, csv_paged_response
+    filters, _ = await f.resolve(u, db)
+    result = await db.stream(sr.breaches(db, f.lo, f.hi, f.basis, f.sla, filters, severity, outcome, sort)
+                             .execution_options(yield_per=_CHUNK))
+    parts = result.partitions(_CHUNK).__aiter__()
+    head = ["Severity", "Outcome", "Days over SLA", "SLA days", "First found", "Due", "Fixed", "Source", "Asset", "Asset type",
+            "CVE", "Vulnerability"]
+
+    async def fetch(_offset: int, _limit: int) -> list[list]:
+        try:
+            chunk = await parts.__anext__()
+        except StopAsyncIteration:
+            return []
+        out = []
+        for r in chunk:
+            x = sr.row(r)
+            out.append([x["severity"], "Fixed late" if x["outcome"] == "late" else "Open past due", x["days_over"], x["sla_days"],
+                        x["first_found"], x["due"], x["fixed"] or "", x["source"], x["asset"], x["asset_type"], x["cve"] or "", x["title"]])
+        return out
+    try:
+        return await csv_paged_response(f"sla-breaches-{f.start}-to-{f.end}.csv", head, fetch)
+    finally:
+        await result.close()

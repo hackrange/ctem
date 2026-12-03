@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.55.0] - 2026-12-03
+
+### Added
+- **SLA Report** (Vulnerabilities > SLA Report, `/vulns/sla`): how findings did against their SLA in a chosen date range, for reporting breaches. The Vulnerability dashboard's tabs (Infrastructure, Code, Web apps, Cloud, All) and filters (source, device type; organization, application and repository on Code), plus a date range (this or last month, this or last quarter, last 30 or 90 days, year to date, last calendar year, or any dates up to three years) and which date has to fall in it: the SLA due date (default), first found, or fixed. Each finding counted is met (fixed by its due date), fixed late, still open past due, or not due yet; tiles for % met, breached, fixed late, open past due, met, not due yet and average days over; breaches by week or month by severity with a % met line, met versus breached by severity, breaches by source, the assets with the most breaches, and the breached findings, worst first, paged, filtered by severity or outcome and exported in full as CSV (formula-safe cells; two exports at a time). SLA days are the install's own (Vulnerabilities > Change SLAs). Findings closed as accepted risk, false positive or merged, and Contained or Not In Scope assets, aren't counted. The filters and range are kept in the page's address, so a report can be bookmarked or shared; a preset such as "last month" stays relative. The dashboard's roles see it; scoped viewers see their own assets only. A report's numbers are kept 10 minutes.
+
 ## [1.54.0] - 2026-12-03
 
 ### Added
