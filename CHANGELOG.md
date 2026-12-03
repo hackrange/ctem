@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.59.3] - 2026-12-03
+
+### Fixed
+- **Charts in an uploaded design follow the real data**: a template chart's fixed value-axis bounds and steps, single-bar colors and hand-moved labels were set for its sample numbers and carried onto the deck's data (a 0 to 200 axis flattened real counts, and a color landed on whichever bar took that place). They're dropped; series colors, label styles and the rest of the chart's look stay.
+- **No automatic chart title**: a chart with no title in its block showed its one series' name (such as "Open") above a doughnut. It now shows none.
+
 ## [1.59.2] - 2026-12-03
 
 ### Added

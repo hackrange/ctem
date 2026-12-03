@@ -302,6 +302,7 @@ def _styled_chart(slide, src, frame_el, rect, block) -> None:
     for tag in ("c:userShapes",):   # drawings laid over the old data (hand-placed labels) can't follow new data
         for x in el.findall(qn(tag)):
             el.remove(x)
+    _forget_sample(el)
     ext = el.find(qn("c:externalData"))
     if ext is None:
         ext = el._add_externalData()
@@ -314,6 +315,22 @@ def _styled_chart(slide, src, frame_el, rect, block) -> None:
     if block.get("title"):
         frame.chart.has_title = True
         frame.chart.chart_title.text_frame.text = plain(block["title"])
+
+
+def _forget_sample(el) -> None:
+    """What a template chart set for its own sample numbers, which new data would inherit at the wrong places:
+    one bar's color (c:dPt), one label moved by hand (c:dLbl), and fixed axis bounds and steps (a 0-200 axis
+    flattens real counts). Series colors, label styles and the rest of the look stay."""
+    for tag in ("dPt", "dLbl"):
+        for x in list(el.iter(f"{{{C}}}{tag}")):
+            x.getparent().remove(x)
+    for ax in el.iter(f"{{{C}}}valAx"):
+        for tag in ("max", "min"):
+            for x in ax.findall(f"{{{C}}}scaling/{{{C}}}{tag}"):
+                x.getparent().remove(x)
+        for tag in ("majorUnit", "minorUnit"):
+            for x in ax.findall(f"{{{C}}}{tag}"):
+                ax.remove(x)
 
 
 def to_3d(part) -> None:
@@ -367,6 +384,8 @@ def _new_chart(slide, rect, block) -> None:
         chart.has_title = True
         chart.chart_title.text_frame.text = plain(block["title"])
         chart.chart_title.text_frame.paragraphs[0].runs[0].font.size = Pt(14)
+    else:   # no automatic title (a one-series chart would show the series' name)
+        chart.has_title = False
     _colors(chart, block, keep=False)
 
 
