@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.57.0] - 2026-12-03
+
+### Added
+- **Friendly names for tag values** (Admin > Tag mapping > Friendly names): when sources spell the same owner differently, for example one tags `exec_owner:jane.doe@acme.example` and another `owner:E-O: Jane Doe`, give the address a friendly name and CTEM shows and filters both as one: owner lists, dashboards, the SLA Report's owner filters, and access rules by owner (a rule for the name then also covers assets tagged with the address; the panel says so). Suggestions for owner email addresses that have none yet: the owner name already in use with the same last name and a matching first name (Ed for Edward), or the address's own name in title case; use one, all, or type your own. Matching ignores case; tags are never changed; at most 1,000 names, no chains. Admins only, and every change is in the Audit Log.
+
 ## [1.56.1] - 2026-12-03
 
 ### Changed

@@ -68,11 +68,13 @@
         Matching ignores case; when several prefixes match a tag, the longest wins. Your tags are never changed.</p></div>
       ${suggestionsHtml()}
       <div id="tm-cards">${roles.map(card).join('')}</div>
+      <div id="tm-names"></div>
       <div class="panel" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <strong style="margin-right:6px">Add a role</strong>
         <input class="form-input" id="tm-new-name" maxlength="60" placeholder="e.g. Data owner" style="max-width:240px">
         <button type="button" class="btn btn--ghost btn--sm" id="tm-new">Add role</button></div>`;
     roles.forEach(r => preview(r.key));
+    if (window.TagNames) TagNames.mount(document.getElementById('tm-names'));
   }
 
   async function preview(key) {

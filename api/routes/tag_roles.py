@@ -141,6 +141,55 @@ async def preview(body: PreviewIn, _: User = Depends(require("admin.settings")),
     return {"ok": True, **await tr.preview(db, rules, body.title_case, key, others)}
 
 
+class NameRow(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    from_: str = Field(alias="from", max_length=254)
+    to: str = Field(max_length=128)
+
+
+class NamesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    names: list[NameRow] = Field(default_factory=list, max_length=1000)
+
+
+@router.get("/names")
+async def get_names(_: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
+    """Friendly names for tag values, and suggestions for the owner email addresses that have none yet."""
+    from api.core import tag_names
+    from api.models.device import DeviceTag
+    from api.models.tag import Tag
+    roles = await tr.ensure(db)
+    rows = await tag_names.load(db, fresh=True)
+    owner = set(tr.OWNER_ROLES)
+    raw, named_vals = [], []
+    for (n,) in (await db.execute(select(Tag.name).where(Tag.id.in_(select(DeviceTag.tag_id).distinct())))).all():
+        m = tr.match(n, roles, raw=True)
+        if m and m[0] in owner:
+            raw.append(m[1])
+            named_vals.append(tag_names.name(m[1]))
+    return {"names": rows, "suggestions": tag_names.suggest(raw, named_vals, {r["from"].lower() for r in rows})}
+
+
+@router.put("/names")
+async def put_names(body: NamesIn, actor: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
+    from api.core import tag_names, user_access
+    before = {r["from"].lower(): r["to"] for r in await tag_names.load(db, fresh=True)}
+    try:
+        rows = await tag_names.save(db, [{"from": r.from_, "to": r.to} for r in body.names])
+    except ValueError as e:
+        return _refuse(str(e).capitalize() + ".")
+    after = {r["from"].lower(): r["to"] for r in rows}
+    changed = [f"{k} -> {after.get(k, '(removed)')}" for k in sorted(set(before) | set(after)) if before.get(k) != after.get(k)]
+    db.add(AuditLog(actor_user_id=str(actor.id), actor_username=actor.username, action="tag_names.update",
+                    resource_type="tag_role", resource_id="names", detail=(f"{len(rows)} friendly names; " + "; ".join(changed))[:500]))
+    from api.scoring.dirty import mark_app_assets
+    await mark_app_assets(db)
+    await db.commit()
+    tr.forget()
+    user_access.forget()   # access rules by owner name read the names too
+    return {"ok": True, "names": rows}
+
+
 @router.put("/{key}")
 async def update_role(key: str, body: RoleIn, actor: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
     if not tr.valid_key(key):

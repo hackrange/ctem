@@ -97,6 +97,8 @@ async def seed(db: AsyncSession) -> None:
 
 
 async def ensure(db: AsyncSession, fresh: bool = False) -> list[Role]:
+    from api.core import tag_names
+    await tag_names.load(db, fresh=fresh)   # friendly names for values, on the same clock
     if not fresh and _cache["roles"] is not None and time.monotonic() - _cache["at"] < _TTL:
         return _cache["roles"]
     from api.models.tag_role import TagRole
@@ -132,14 +134,18 @@ def _best(tag: str, roles: list[Role] | None):
     return best
 
 
-def match(tag: str, roles: list[Role] | None = None) -> tuple[str, str] | None:
-    """(role key, value) for a tag name, or None. The longest matching rule wins."""
+def match(tag: str, roles: list[Role] | None = None, raw: bool = False) -> tuple[str, str] | None:
+    """(role key, value) for a tag name, or None. The longest matching rule wins. The value is its friendly name
+    when Admin > Tag mapping gives one (api/core/tag_names.py); raw=True gives the tag's own spelling."""
     best = _best(tag, roles)
     if best is None:
         return None
     _, r, kind, v = best
     value = tag if kind == "exact" else tag[len(v):]
     value = _tidy(value, r.title_case)
+    if value and not raw:
+        from api.core import tag_names
+        value = tag_names.name(value)
     return (r.key, value) if value else None
 
 
