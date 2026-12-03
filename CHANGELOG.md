@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.53.2] - 2026-12-03
+
+### Added
+- An RFIs page (Vulnerabilities > RFIs in the sidebar) lists every request for information on the vulnerabilities you can see: reference, vulnerability, who it was sent to (and the address it was emailed to, with how many times), who sent it, status (sent, opened, answered, expired, withdrawn) with the last activity, and when it was sent and closes. Filter by status, search by reference, vulnerability or person, and open the answers, the PDF, or withdraw from there. A vulnerability's own list links to it.
+- Send again: people who may send RFIs (permission to change vulnerabilities) can send the same link again while it is open, emailed to an address and shown to copy, so answers saved so far stay with it. Each resend is audited, and a link can be emailed at most 10 times.
+
+### Changed
+- A link's key is now also kept encrypted (AES-256-GCM, like answers and attestations) so it can be sent again; links are still found by the key's hash. Links made before this release can't be sent again: send a new one.
+
 ## [1.53.1] - 2026-12-03
 
 ### Changed

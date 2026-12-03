@@ -379,6 +379,7 @@ def _register_web_routes(app: FastAPI) -> None:
     # before /vulns/{vuln_id}, which would otherwise take "dashboard" as an id
     app.get("/vulns/dashboard", response_class=HTMLResponse, include_in_schema=False)(_render("pages/vuln_dashboard.html", "/vulns"))
     app.get("/vulns/fixes", response_class=HTMLResponse, include_in_schema=False)(_render("pages/fixes.html", "/vulns"))
+    app.get("/vulns/rfis", response_class=HTMLResponse, include_in_schema=False)(_render("pages/rfis.html", "/vulns"))
     app.get("/software", response_class=HTMLResponse, include_in_schema=False)(_render("pages/software.html", "/software"))
     app.get("/vulns/{vuln_id}", response_class=HTMLResponse, include_in_schema=False)(_render("pages/vuln_detail.html", "/vulns"))
     app.get("/exceptions", response_class=HTMLResponse, include_in_schema=False)(_render("pages/exceptions.html", "/exceptions"))

@@ -1,7 +1,8 @@
 """A request for information sent as a link (api/routes/rfi_links.py, api/routes/rfi_public.py).
 
 Anyone holding the link can open the form, save answers (shared, so the next person sees them) and submit it once with
-an attestation. Only a hash of the link's key is kept. The form is fixed when the link is made (snapshot), so answers
+an attestation. The link is found by a hash of its key; the key itself is kept only encrypted (key_enc), so people who
+may send links can send the same one again while it is open (links made before 1.53.2 have none and can't be resent). The form is fixed when the link is made (snapshot), so answers
 always match the questions asked. Answers, drafts and the attestation are encrypted at rest. `seal` is an HMAC over the
 submitted response, so a later change to the stored answers shows up as a broken seal. When email is set up, the
 attestation also needs a code sent to the attester's email address."""
@@ -38,7 +39,10 @@ class RfiLink(UUIDPrimaryKey, Base):
     attestation: Mapped[dict | None] = mapped_column(EncryptedJSON)   # who attested, the statement, address and browser
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     seal: Mapped[str | None] = mapped_column(String(64))
-    emailed_to: Mapped[str | None] = mapped_column(EncryptedString)   # when CTEM emailed the link itself
+    emailed_to: Mapped[str | None] = mapped_column(EncryptedString)   # the last address CTEM emailed the link to
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_count: Mapped[int] = mapped_column(Integer, default=0)
+    key_enc: Mapped[str | None] = mapped_column(EncryptedString)       # the key, so the same link can be sent again
     # Email check for the attestation: a 6-digit code sent to the address being attested with (hash only, 10 minutes,
     # 5 tries; at most 5 codes an hour per link)
     verify_email: Mapped[str | None] = mapped_column(EncryptedString)

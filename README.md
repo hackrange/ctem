@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.53.1  
+> Version: 1.53.2  
 > License: MIT
 
 ## Install
@@ -98,7 +98,7 @@ impact       = CVSS and asset criticality                                       
 | Drill-down lists | Device and vulnerability lists with server-side paging, sorting, search, and detail pages (devices -> findings, vulnerabilities -> affected devices) |
 | CSV export | Every list exports all matching rows with its current filters and sort; formula-injection safe |
 | Findings report and RFI | Each vulnerability downloads as a findings report PDF (plain-language executive summary with an everyday example, potential risks, environment-by-age heat chart, fixes simplest first, compensating controls, every affected resource) and a fillable request-for-information PDF the owner can answer, save and send back (what types of data the resources hold, from public to PII, SPII, PHI, PCI and secrets; questions that challenge the setup; what an exception needs; sign-off). AI writes the narrative when it is turned on, from kinds and counts only, never names, accounts or addresses; built-in text otherwise. Same permissions and asset scope as the page |
-| RFI links | Send the RFI as a link to an online form the owner answers without an account: answers save as they are typed and are shared with the next person, every question must be answered, and submitting needs an attestation (name, title, work email confirmed with an emailed code when email is set up, typed signature). The response is locked and sealed (HMAC), and printable as a PDF with the attestation. Links last up to 30 days, keep only a hash of their key, and can be withdrawn |
+| RFI links | Send the RFI as a link to an online form the owner answers without an account: answers save as they are typed and are shared with the next person, every question must be answered, and submitting needs an attestation (name, title, work email confirmed with an emailed code when email is set up, typed signature). The response is locked and sealed (HMAC), and printable as a PDF with the attestation. Links last up to 30 days and can be withdrawn. An RFIs page lists every request with who it went to, who sent it and its status; people who may send RFIs can send the same link again (emailed or copied, audited, at most 10 emails a link), so the key is kept encrypted and looked up by its hash |
 | Public addresses to check | Cloud findings list the public addresses a resource would answer on (storage buckets and websites, AI service endpoints, queues, topics), worked out from its type and name and never fetched, so security can check whether it is really exposed |
 | No indexing | `X-Robots-Tag` noindex/noai on every response, robots meta on every page, `/robots.txt` disallows all crawlers including AI crawlers |
 | NodeZero reachability | ×2.0 if confirmed exploitable, ×0.3 if confirmed safe |

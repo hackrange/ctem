@@ -2,7 +2,9 @@
 
 Making a link needs permission to change vulnerabilities; reading the links and their answers needs the vulnerability's
 page (vulns.view and the same asset scope: get_vuln answers 404 when it can't be seen). The key is shown once, when the
-link is made, and only its hash is kept. The form a link shows is fixed then (api/core/rfi_form.py)."""
+link is made; the link is found by the key's hash and the key itself is kept only encrypted, so people who may send
+links can send the same one again (emailed or copied, audited) while it is open. The form a link shows is fixed then
+(api/core/rfi_form.py). /api/v1/rfi-links lists every link on the vulnerabilities this person can see."""
 from __future__ import annotations
 
 import asyncio
@@ -12,7 +14,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -25,7 +27,7 @@ from api.models.settings import AuditLog
 from api.models.user import User
 
 router = APIRouter(tags=["vulns"])
-MAX_DAYS, MAX_OPEN = 30, 20   # a link lasts at most 30 days; at most 20 open links per vulnerability
+MAX_DAYS, MAX_OPEN, MAX_EMAILS = 30, 20, 10   # a link lasts at most 30 days; 20 open links per vulnerability; 10 emails per link
 
 
 def now() -> datetime:
@@ -68,7 +70,27 @@ def _row(x: RfiLink) -> dict:
             "views": x.views or 0, "last_saved_at": aware(x.last_saved_at).isoformat() if x.last_saved_at else None,
             "submitted_at": aware(x.submitted_at).isoformat() if x.submitted_at else None,
             "respondent": a.get("full_name"), "ref": ((x.snapshot or {}).get("form") or {}).get("ref"), "emailed_to": x.emailed_to,
-            "email_verified": a.get("email_verified")}
+            "email_verified": a.get("email_verified"), "vuln_id": x.vuln_id,
+            "emailed_at": aware(x.emailed_at).isoformat() if x.emailed_at else None, "email_count": x.email_count or 0,
+            "last_viewed_at": aware(x.last_viewed_at).isoformat() if x.last_viewed_at else None,
+            "resendable": bool(x.key_enc) and state(x) in ("sent", "viewed")}
+
+
+async def _email(request: Request, x: RfiLink, key: str, to: str, me: User) -> tuple[bool, str]:
+    """Emails the link; (sent, why not). Records the address, when, and how many times."""
+    from api.collector.installer import public_url
+    from api.core import rfi_verify
+    base = public_url(request)
+    if not base or not await rfi_verify.available():
+        return False, "The link wasn't emailed: email or this server's public address isn't set up. Copy it instead."
+    try:
+        sent = await rfi_verify.email_link(to, f"{base}/rfi/respond#{key}", (x.snapshot or {}).get("form") or {}, x.expires_at, me.username)
+    except Exception:   # the link stands either way; say it didn't go
+        sent = False
+    if not sent:
+        return False, "The email couldn't be sent. Copy the link instead."
+    x.emailed_to, x.emailed_at, x.email_count = to, now(), (x.email_count or 0) + 1
+    return True, ""
 
 
 @router.post("/api/v1/vulns/{vuln_id}/rfi-links")
@@ -93,27 +115,12 @@ async def make_link(vuln_id: uuid.UUID, body: NewLink, request: Request, me: Use
     meta = {"ref": f"RFI-{t:%Y%m%d}-{secrets.token_hex(3).upper()}", "requested_by": me.username, "recipient": body.recipient.strip(),
             "org_name": brand.get("org_name"), "app_title": brand.get("title", "open-ctem"), "accent_color": brand.get("accent_color", "#f5a623")}
     report = {"s": {k: s[k] for k in ("vuln", "resources", "total", "category", "heat", "by_env")}, "text": text, "how": how}
-    x = RfiLink(vuln_id=str(vuln_id), key_hash=key_hash(key), recipient=body.recipient.strip() or None, created_by=str(me.id),
+    x = RfiLink(vuln_id=str(vuln_id), key_hash=key_hash(key), key_enc=key, recipient=body.recipient.strip() or None, created_by=str(me.id),
                 created_by_name=me.username, created_at=t, expires_at=t + timedelta(days=body.days),
                 snapshot=json.loads(json.dumps({"form": rfi_form.form(s, text, meta), "report": report}, default=str)), draft={"answers": {}, "edits": {}}, draft_rev=0)
     db.add(x)
     await db.flush()
-    emailed, note = False, ""
-    if to:
-        from api.collector.installer import public_url
-        from api.core import rfi_verify
-        base = public_url(request)
-        if not base or not await rfi_verify.available():
-            note = "The link wasn't emailed: email or this server's public address isn't set up. Copy it instead."
-        else:
-            try:
-                emailed = await rfi_verify.email_link(to, f"{base}/rfi/respond#{key}", x.snapshot["form"], x.expires_at, me.username)
-            except Exception:   # the link is made either way; say it didn't go
-                emailed = False
-            if emailed:
-                x.emailed_to = to
-            else:
-                note = "The email couldn't be sent. Copy the link instead."
+    emailed, note = (await _email(request, x, key, to, me)) if to else (False, "")
     await _audit(db, me, request, "rfi_link.create", x, f"{meta['ref']} for {s['vuln'].get('title', '')[:120]}, {body.days} days"
                  + (", emailed to the owner" if emailed else ""))
     await db.commit()
@@ -137,6 +144,69 @@ async def list_links(vuln_id: uuid.UUID, me: User = Depends(require("vulns.view"
     rows = (await db.execute(select(RfiLink).where(RfiLink.vuln_id == str(vuln_id)).order_by(RfiLink.created_at.desc()).limit(100))).scalars().all()
     from api.auth.role_grants import can
     return {"links": [_row(x) for x in rows], "can_send": can(me, "vulns.update")}
+
+
+_STATES = ("sent", "viewed", "submitted", "expired", "withdrawn")
+
+
+@router.get("/api/v1/rfi-links")
+async def all_links(me: User = Depends(require("vulns.view")), db: AsyncSession = Depends(get_session),
+                    state_: str | None = Query(None, alias="state", pattern="^(open|" + "|".join(_STATES) + ")$"),
+                    q: str | None = Query(None, max_length=120, pattern=r"^[^\x00-\x1f<>]*$"),
+                    limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=100000)):
+    """Every request for information on the vulnerabilities this person can see (the same rule as a vulnerability's page)."""
+    from sqlalchemy import or_
+
+    from api.auth.device_scope import device_scope
+    from api.auth.role_grants import can
+    from api.models.device import Device
+    from api.models.vuln import Finding, Vulnerability
+    from api.routes.vulns import _PRIVATE_DOMAINS
+    stmt = (select(RfiLink, Vulnerability.cve_id, Vulnerability.title).join(Vulnerability, Vulnerability.id == RfiLink.vuln_id)
+            .order_by(RfiLink.created_at.desc()))
+    access = await device_scope(me, db)
+    if access is not None:
+        seen = select(Finding.id).join(Device, Device.id == Finding.device_id).where(Finding.vuln_id == Vulnerability.id, access)
+        stmt = stmt.where(or_(Vulnerability.domain.not_in(_PRIVATE_DOMAINS), seen.correlate(Vulnerability).exists()))
+    rows = (await db.execute(stmt.limit(5000))).all()
+    needle = (q or "").strip().lower()
+    out, counts = [], dict.fromkeys(_STATES, 0)
+    for x, cve, title in rows:
+        r = {**_row(x), "vuln": " ".join(v for v in (cve, (title or "")[:200]) if v)}
+        counts[r["state"]] += 1
+        if state_ and (r["state"] not in ("sent", "viewed") if state_ == "open" else r["state"] != state_):
+            continue
+        if needle and not any(needle in str(r.get(k) or "").lower() for k in ("ref", "recipient", "vuln", "created_by", "respondent")):
+            continue
+        out.append(r)
+    return {"links": out[offset:offset + limit], "total": len(out), "counts": counts, "can_send": can(me, "vulns.update")}
+
+
+class Resend(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email_to: str = Field("", max_length=254)   # empty: just show the link to copy
+
+
+@router.post("/api/v1/rfi-links/{link_id}/resend")
+async def resend(link_id: uuid.UUID, body: Resend, request: Request, me: User = Depends(require("vulns.update")),
+                 db: AsyncSession = Depends(get_session)):
+    """The same link again, while it is open: emailed to an address, and shown to copy. Audited either way."""
+    from api.core import rfi_form
+    x = await _mine(db, me, link_id)
+    if state(x) not in ("sent", "viewed"):
+        raise HTTPException(409, detail="Only a link that is still open can be sent again. Send a new one instead.")
+    if not x.key_enc:
+        raise HTTPException(409, detail="This link was made before links could be sent again. Send a new one instead.")
+    to = body.email_to.strip()
+    if to and not rfi_form.EMAIL.match(to):
+        raise HTTPException(400, detail="That email address doesn't look right.")
+    if to and (x.email_count or 0) >= MAX_EMAILS:
+        raise HTTPException(409, detail=f"This link has been emailed {MAX_EMAILS} times. Copy it instead, or send a new one.")
+    emailed, note = (await _email(request, x, x.key_enc, to, me)) if to else (False, "")
+    ref = ((x.snapshot or {}).get("form") or {}).get("ref", "")
+    await _audit(db, me, request, "rfi_link.resend", x, f"{ref} " + ("emailed again" if emailed else "link shown to copy"))
+    await db.commit()
+    return {**_row(x), "path": f"/rfi/respond#{x.key_enc}", "emailed": emailed, "note": note}
 
 
 def _seal_ok(x: RfiLink) -> bool | None:
