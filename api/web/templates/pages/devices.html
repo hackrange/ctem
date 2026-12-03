@@ -74,6 +74,9 @@
       <option value="">All sources</option>
     </select>
     <select id="filter-location" class="filter-select" aria-label="Location" hidden></select>
+    <label class="text-sm" id="filter-findings-wrap" style="display:none;align-items:center;gap:6px">
+      <input type="checkbox" id="filter-findings" checked> With findings
+    </label>
   </div>
 </div>
 
@@ -145,6 +148,13 @@ const CARD = {
 };
 const card = {};
 Object.entries(CARD).forEach(([k, [re]]) => { const v = initial.get(k); if (v && re.test(v)) card[k] = v; });
+// Cloud resources: "With findings" is a checkbox there (checked to start), not a card chip
+const findingsBox = initial.get('asset') === 'cloud';
+if (findingsBox) {
+  delete card.with_findings;
+  if (initial.has('with_findings')) $('filter-findings').checked = /^(1|true)$/.test(initial.get('with_findings'));
+  $('filter-findings-wrap').style.display = 'flex';
+}
 // Hosts, Repositories (code), Web apps (sites) or All: repositories and sites are not devices, so each tab has its
 // own title and columns. Hosts is the default.
 const ASSETS = {
@@ -193,7 +203,8 @@ const table = DataTable.create({
     const q = $('search-input').value.trim();
     return { q: normalizeMac(q) || q, grade: $('filter-grade').value,
              device_type: $('filter-type').value, source: $('filter-source').value, status: $('filter-status').value,
-             tag: TagFocus.get(), ...card, ...(asset === 'all' ? {} : { asset }) };
+             tag: TagFocus.get(), ...card, ...(asset === 'all' ? {} : { asset }),
+             ...(findingsBox ? { with_findings: $('filter-findings').checked ? 'true' : 'false' } : {}) };
   },
   columns: asset === 'repositories' ? [
     { label: 'Repository', sort: 'hostname', render: d => `<span class="text-mono">${R.link(`/devices/${encodeURIComponent(d.id)}`, d.hostname)}</span>` },
@@ -256,6 +267,7 @@ $('search-input').addEventListener('input', () => { clearTimeout(timer); timer =
 TagFocus.chips($('tag-filters'), 'Tag');
 window.addEventListener('tag-focus-changed', () => table.reload());
 showStale();
+$('filter-findings').addEventListener('change', () => table.reload());
 $('stale-filter').addEventListener('click', e => { const b = e.target.closest('[data-clear]'); if (b) { delete card[b.dataset.clear]; showStale(); table.reload(); } });
 LocationFilter.mount($('filter-location'), card, () => { showStale(); table.reload(); });
 </script>

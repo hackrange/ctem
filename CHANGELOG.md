@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.53.1] - 2026-12-03
+
+### Changed
+- Devices > Cloud resources has a "With findings" box, ticked to start, so resources with nothing open are hidden; untick it to see every resource. The choice stays in the page's link.
+- The "Riskiest devices" dashboard widget lists only devices with open findings.
+
 ## [1.53.0] - 2026-12-02
 
 ### Added

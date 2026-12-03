@@ -98,7 +98,7 @@ async def _inventory(ctx, p):
 async def _riskiest(ctx, p):
     w = _base(ctx, p)
     rows = (await ctx.db.execute(select(Device.id, Device.hostname, Device.risk_grade, Device.risk_score, Device.open_findings,
-                                        Device.kev_findings).where(*w).order_by(Device.risk_score.desc().nulls_last())
+                                        Device.kev_findings).where(*w, Device.open_findings > 0).order_by(Device.risk_score.desc().nulls_last())
                                  .limit(p["limit"]))).all()
     from api.routes import device_query as dq
     return {"columns": ["Device", "Grade", "Score", "Open", "KEV"],
