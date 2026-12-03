@@ -6,7 +6,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from api.core.encryption import EncryptedJSON
+from api.core.encryption import EncryptedJSON, EncryptedString
 from api.models.base import Base, TimestampMixin, UUIDPrimaryKey
 
 
@@ -53,6 +53,23 @@ class AttackPath(Base, UUIDPrimaryKey, TimestampMixin):
 
     source_device: Mapped[object | None] = relationship("Device", foreign_keys=[source_device_id])
     target_device: Mapped[object | None] = relationship("Device", foreign_keys=[target_device_id])
+
+
+class PentestRun(Base, UUIDPrimaryKey, TimestampMixin):
+    """One finished pentest and the attack impacts it proved, kept after they're fixed (AttackPath keeps only what's
+    real now), so reports can count impacts per month. impacts: [{"id", "type", "severity", "open", "pairs"}];
+    open is judged again on every sync from what NodeZero still has open."""
+    __tablename__ = "pentest_runs"
+    __table_args__ = (UniqueConstraint("source", "op_id", name="uq_pentest_runs_source_op"),)
+
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    op_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str | None] = mapped_column(EncryptedString())   # names can carry host names
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    impacts_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    weaknesses_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    impacts_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)   # its attack paths were read
+    impacts: Mapped[list | None] = mapped_column(EncryptedJSON)
 
 
 class ThirdPartyRisk(Base, UUIDPrimaryKey, TimestampMixin):

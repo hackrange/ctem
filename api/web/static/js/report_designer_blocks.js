@@ -5,7 +5,9 @@ window.DeckBlocks = (() => {
     new: 'first found in the period', open: 'found in the period, still open', on_track: 'found in the period, open, not due yet',
     due: 'fell due in the period', overdue: 'fell due in the period, still open', breached: 'fell due in the period: open past due or fixed late',
     fixed: 'fixed in the period', met: 'fixed in the period by the due date', late: 'fixed in the period after the due date',
-    mttr: 'mean days from found to fixed', exceptions: 'accepted as a risk, first found in the period' };
+    mttr: 'mean days from found to fixed', exceptions: 'accepted as a risk, first found in the period',
+    impacts: 'attack impacts a NodeZero pentest finished in the period proved (whole pentest: device filters do not apply)',
+    impacts_open: 'of those impacts, the ones NodeZero still has open now', pentests: 'NodeZero pentests finished in the period' };
   const CHART_LABEL = { template: "The design's own chart (keeps its look)", column: 'Columns', column3d: '3D columns', stacked: 'Stacked columns',
     bar: 'Bars (horizontal)', line: 'Line', area: 'Area', pie: 'Pie', doughnut: 'Doughnut' };
   const GROUP_LABEL = { none: 'Nothing (one bar per period)', severity: 'Severity', source: 'Source', device_type: 'Device type',

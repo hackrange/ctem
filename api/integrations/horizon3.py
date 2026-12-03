@@ -153,20 +153,28 @@ class Horizon3Connector(BaseConnector):
         read = set(state.get("paths_read") or [])
         recent = datetime.now(timezone.utc) - timedelta(days=int(self.config.get("op_days") or 30))
         still_open = None if open_series is None else {(s.get("ip"), str(s.get("vuln_id") or "")[:200]) for s in open_series}
+        from api.integrations import horizon3_runs as runs_
         cache: dict = {}
+        runs = await runs_.known(db)   # every finished pentest is kept, with the impacts it proved (reports count them)
         for op in ops:
-            if str(op.get("state") or "").lower() not in ("done", "complete", "completed", "ended") or not op.get("impacts_count"):
+            if not runs_.finished(op) or not op.get("impacts_count"):
+                await runs_.record(db, runs, op, None)
                 continue
-            if op["op_id"] in read and (_dt(op.get("completed_at")) or recent) < recent:
+            if op["op_id"] in read and (_dt(op.get("completed_at")) or recent) < recent and not runs_.needs_paths(runs, op):
+                await runs_.record(db, runs, op, None)
                 continue
             try:
                 paths = await self._pages(client, story.PATHS_QUERY, "attack_paths_page", "attack_paths", {"op_id": op["op_id"]}, cap=50)
             except ValueError as e:
                 self.notes.append("Horizon3 didn't answer the attack path chain, so paths keep their summary only")
                 log.warning("Horizon3 attack paths refused: %s", str(e)[:200])
+                await db.commit()
                 return
             await story.save_paths(db, op, paths, lambda ip, name: apply._device(db, ip, name, cache, create=False), still_open, recent)
+            await runs_.record(db, runs, op, paths)
             read.add(op["op_id"])
+        runs_.judge(runs, still_open, recent)
+        await db.commit()
         pruned = await story.prune(db, still_open, recent)
         if pruned["paths"] or pruned["assets"]:
             log.info("Horizon3: removed %d attack paths and %d assets that are no longer real", pruned["paths"], pruned["assets"])

@@ -38,6 +38,10 @@ MEASURES = {
     "fixed": ("fixed", ("met", "late"), "Fixed"), "met": ("fixed", ("met",), "Met SLA"),
     "late": ("fixed", ("late",), "Fixed late"), "mttr": ("fixed", ("met", "late"), "MTTR (days)"),
     "exceptions": ("exception", None, "Exceptions"),
+    # NodeZero pentests finished in the period (api/integrations/horizon3_runs.py): the attack impacts they proved
+    # (credential theft, host or domain compromise...), those still open now, and how many pentests ran
+    "impacts": ("pentest", ("impact",), "Proven impacts"), "impacts_open": ("pentest", ("open",), "Impacts still open"),
+    "pentests": ("pentest", ("pentest",), "Pentests run"),
 }
 GROUPS = ("none", "severity", "source", "device_type", "os_family", "vulnerability", "asset")   # plus role:<key>
 DEVICE_GROUPS = ("device_type", "os_family", "asset")
@@ -121,8 +125,27 @@ def _gcol(s, group: str):
     return _NO_GROUP
 
 
+async def _pentest_rows(db, lo, hi) -> list[tuple]:
+    """Pentests finished in [lo, hi) as rows: one per pentest (severity None), one per impact it proved, and one more
+    per impact still open. Pentest-wide: a report's device and source filters don't narrow a pentest's impacts."""
+    from api.models.risk import PentestRun
+    out = []
+    for r in (await db.execute(select(PentestRun).where(PentestRun.completed_at >= lo, PentestRun.completed_at < hi)
+                               .limit(5000))).scalars():
+        day = r.completed_at.date()
+        out.append((day, "", None, "pentest", 1, 0))
+        for i in r.impacts or []:
+            sev = i.get("severity") if i.get("severity") in SEV_LABEL else "low"
+            out.append((day, "", sev, "impact", 1, 0))
+            if i.get("open"):
+                out.append((day, "", sev, "open", 1, 0))
+    return out
+
+
 async def _rows(db, lo, hi, basis: str, sla: dict, filters: list, group: str, unit: str) -> list[tuple]:
     """(period start, group key, severity, outcome, count, days taken) for one counting date."""
+    if basis == "pentest":
+        return await _pentest_rows(db, lo, hi)
     if basis == "exception":
         sev = vd._sev()
         day = sr._day(db, Finding.first_detected)
@@ -207,13 +230,13 @@ async def compute(db, ctx: dict, b: dict) -> dict:
         rows = await _rows(db, lo, hi, basis, sla, filters, group, unit)
         names = await _names(db, group, {r[1] for r in rows}) if group not in ("none", "severity") else {}
         for day, gk, sev, outcome, n, took in rows:
-            if sev not in sevs:
+            if sev is not None and sev not in sevs:   # None: a pentest itself, which has no severity
                 continue
             d = sr._as_date(day)
             if d is None:
                 continue
             p = start_of(d, unit)
-            labels = [SEV_LABEL.get(sev, sev)] if group == "severity" else [""] if group == "none" else names.get(gk) or []
+            labels = ([SEV_LABEL.get(sev, sev)] if sev else []) if group == "severity" else [""] if group == "none" else names.get(gk) or []
             if not labels and b.get("unassigned"):
                 labels = ["Unassigned"]
             for m in b["measures"]:

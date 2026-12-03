@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.60.0] - 2026-12-03
+
+### Added
+- **Pentest impacts in PowerPoint decks**: SLA charts gain three series: **Proven impacts** (the attack impacts, such as host, credential or domain compromise, that NodeZero pentests finished in the period proved), **Impacts still open** (of those, the ones NodeZero still has open now) and **Pentests run**. Each impact series can be limited to severities, so a slide can show critical and high impacts per month in their own colors, and a chart can be split by severity. They count whole pentests: a slide's device filters don't narrow them.
+- **Pentest history**: the Horizon3 sync now keeps every finished NodeZero pentest with the impacts it proved, after they're fixed (attack paths keep only what's real now). The first sync after the upgrade reads the impacts of earlier pentests once, with the same read-only queries. Whether an impact is still open is judged again on every sync; once fixed it keeps only its type, severity and pentest date, no hosts or weaknesses. Pentest names are stored encrypted.
+
 ## [1.59.3] - 2026-12-03
 
 ### Fixed
