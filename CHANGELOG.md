@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.58.0] - 2026-12-03
+
+### Changed
+- **SLA Report is faster.** Its queries run with more sort memory and 8 parallel workers (for that report's transaction only), and a report's two queries run at the same time, about half the time on a large install. A report and each page of its breaches are kept 20 minutes in Redis, so every app process answers from the same copy (each process used to keep its own, so a reload on another process built it again). The worker builds the common views ahead every 15 minutes: the last 90 and 30 days, this and last month and this quarter, by SLA due date, on Infrastructure and All, with the first page of breaches, so opening the page answers at once. Preset ranges are now UTC days, the same as the server's, so they match what is built ahead. Without Redis, each process keeps its own copy as before.
+
 ## [1.57.1] - 2026-12-03
 
 ### Fixed

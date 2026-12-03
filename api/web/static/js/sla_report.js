@@ -39,7 +39,9 @@
   // ---- date range ----
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   function presetRange(p) {
-    const t = new Date(), y = t.getFullYear(), m = t.getMonth(), q = Math.floor(m / 3) * 3;
+    // UTC days, like the server: the common ranges it builds ahead then match what this page asks for
+    const now = new Date(), t = new Date(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const y = t.getFullYear(), m = t.getMonth(), q = Math.floor(m / 3) * 3;
     const days = k => { const a = new Date(t); a.setDate(a.getDate() - k + 1); return [a, t]; };
     const r = { this_month: [new Date(y, m, 1), t], last_month: [new Date(y, m - 1, 1), new Date(y, m, 0)],
       this_quarter: [new Date(y, q, 1), t], last_quarter: [new Date(y, q - 3, 1), new Date(y, q, 0)],

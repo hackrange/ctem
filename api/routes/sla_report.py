@@ -50,14 +50,18 @@ class _Filters:
 
     async def resolve(self, u: User, db: AsyncSession) -> tuple[list, tuple]:
         """SQL filters for this viewer and a cache key that includes what they may see."""
+        from api.auth.device_scope import access_key, device_scope
+        scope = await device_scope(u, db)
+        return await self.resolve_for(db, scope, await access_key(u, db) if scope is not None else "")
+
+    async def resolve_for(self, db: AsyncSession, scope, access: str) -> tuple[list, tuple]:
+        """The same for a device scope (None: every device, as the worker's refresh builds it)."""
         from sqlalchemy import select
 
-        from api.auth.device_scope import access_key, device_scope
         from api.core import sla, tag_roles
         from api.models.device import Device, DeviceTag
         from api.models.tag import Tag
         from api.models.vuln import Finding
-        scope = await device_scope(u, db)
         code = None
         if self.kind == "code" and (self.org or self.app or self.repo):
             opts = await vd.code_filters(db, scope)   # picks must be names this person may see; else the same 422
@@ -92,7 +96,7 @@ class _Filters:
                                                  .where(Tag.name.in_(names[:500]))))
         key = (self.start, self.end, self.basis, self.kind, self.source, self.device_type, self.org, self.app, self.repo,
                self.owners["exec_owner"], self.owners["tech_owner"], self.has_vdi, tag_roles.fingerprint(roles),
-               tuple(sorted(self.sla.items())), await access_key(u, db) if scope is not None else "")
+               tuple(sorted(self.sla.items())), access)
         return filters, key
 
 
@@ -114,10 +118,51 @@ async def breaches(f: _Filters = Depends(), u: User = Depends(_viewer), db: Asyn
                    outcome: str | None = Query(None, pattern="^(late|overdue)$"),
                    sort: str = Query("over", pattern="^(over|first|severity)$"),
                    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=1_000_000)):
-    filters, _ = await f.resolve(u, db)
+    filters, key = await f.resolve(u, db)
+    return await page(db, f, filters, key, severity, outcome, sort, limit, offset)
+
+
+async def page(db: AsyncSession, f: "_Filters", filters: list, key: tuple, severity, outcome, sort: str, limit: int, offset: int,
+               fresh: bool = False) -> dict:
+    """One page of breached findings, kept like the report (any app process answers it from the cache)."""
+    pk = (*key, severity, outcome, sort, limit, offset)
+    if not fresh:
+        hit = await sr.cache_get("page", pk)
+        if hit is not None:
+            return hit
+    await sr.tune(db)
     stmt = sr.breaches(db, f.lo, f.hi, f.basis, f.sla, filters, severity, outcome, sort)
     rows = (await db.execute(stmt.limit(limit + 1).offset(offset))).all()
-    return {"breaches": [sr.row(r) for r in rows[:limit]], "more": len(rows) > limit, "offset": offset, "limit": limit}
+    out = {"breaches": [sr.row(r) for r in rows[:limit]], "more": len(rows) > limit, "offset": offset, "limit": limit}
+    await sr.cache_put("page", pk, out)
+    return out
+
+
+def presets(today: date) -> list[tuple[date, date]]:
+    """The page's common ranges (in UTC days): last 90 and 30 days, this and last month, this quarter."""
+    from datetime import timedelta
+    first = today.replace(day=1)
+    last_month_end = first - timedelta(days=1)
+    q = today.replace(month=(today.month - 1) // 3 * 3 + 1, day=1)
+    return [(today - timedelta(days=89), today), (today - timedelta(days=29), today), (first, today),
+            (last_month_end.replace(day=1), last_month_end), (q, today)]
+
+
+async def warm(db: AsyncSession) -> int:
+    """Builds the common reports ahead (every device, SLA due date, Infrastructure and All, the preset ranges) and
+    the first page of each one's breaches, so opening the page answers from the cache. Returns how many it built."""
+    from datetime import datetime, timezone
+    n = 0
+    for kind in ("infra", "all"):
+        for start, end in presets(datetime.now(timezone.utc).date()):
+            f = _Filters(start=start, end=end, basis="due", kind=kind, source=None, device_type=None, org=None, app=None,
+                         repo=None, exec_owner=None, tech_owner=None)
+            filters, key = await f.resolve_for(db, None, "")
+            await sr.summary(db, f.lo, f.hi, f.basis, f.sla, filters, key=key, fresh=True)
+            await page(db, f, filters, key, None, None, "over", 50, 0, fresh=True)
+            await db.rollback()   # ends the transaction (and its SET LOCAL) before the next one
+            n += 1
+    return n
 
 
 @router.get("/breaches.csv")

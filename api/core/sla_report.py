@@ -27,8 +27,9 @@ BREACH = ("late", "overdue")
 SEVERITIES = ("critical", "high", "medium", "low")
 MAX_DAYS = 1096           # three years in one report
 AHEAD_DAYS = 366          # a range may run into the future (what falls due next)
-_TTL, _MAX_CACHED = 600.0, 64
-_cache: dict[tuple, tuple[float, dict]] = {}
+_TTL, _MAX_CACHED = 1200, 64   # seconds a report is kept; the worker rebuilds the common ones every 15 minutes
+_cache: dict[str, tuple[float, dict]] = {}   # this process's copy, when Redis can't be reached
+WORK_MEM, WORKERS = "256MB", 8   # per SLA query: sorts in memory, 8 parallel workers (more aren't used on this table)
 
 
 def window(start: date, end: date, today: date | None = None) -> tuple[datetime, datetime]:
@@ -173,23 +174,104 @@ def shape(rows, lo: datetime, hi: datetime) -> dict:
     }
 
 
+async def tune(db: AsyncSession) -> None:
+    """For this transaction only: more sort memory and parallel workers, so one report uses more of a big host."""
+    if not _sqlite(db):
+        from sqlalchemy import text
+        await db.execute(text(f"SET LOCAL work_mem = '{WORK_MEM}'"))
+        await db.execute(text(f"SET LOCAL max_parallel_workers_per_gather = {int(WORKERS)}"))
+
+
+def _ck(kind: str, key: tuple) -> str:
+    import hashlib
+    return f"sla:{kind}:" + hashlib.sha256(repr(key).encode()).hexdigest()
+
+
+_down = {"until": 0.0}   # Redis unreachable: this process's copy only, for a minute, instead of waiting on each call
+
+
+def _redis():
+    if time.monotonic() < _down["until"]:
+        return None
+    try:
+        import redis.asyncio as aioredis
+
+        from api.core.config import get_settings
+        return aioredis.from_url(get_settings().redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=2)
+    except Exception:   # noqa: BLE001 - no Redis: this process's own copy
+        return None
+
+
+async def cache_get(kind: str, key: tuple):
+    """A kept answer for this key from any app process (Redis), or this process's own copy."""
+    import json
+    ck = _ck(kind, key)
+    r = _redis()
+    if r is not None:
+        try:
+            raw = await r.get(ck)
+            if raw:
+                return json.loads(raw)
+        except Exception:   # noqa: BLE001
+            _down["until"] = time.monotonic() + 60
+        finally:
+            await r.aclose()
+    hit = _cache.get(ck)
+    return hit[1] if hit and time.monotonic() - hit[0] < _TTL else None
+
+
+async def cache_put(kind: str, key: tuple, value) -> None:
+    import json
+    ck = _ck(kind, key)
+    if len(_cache) >= _MAX_CACHED:
+        _cache.pop(min(_cache, key=lambda x: _cache[x][0]))
+    _cache[ck] = (time.monotonic(), value)
+    r = _redis()
+    if r is not None:
+        try:
+            await r.set(ck, json.dumps(value, default=str), ex=_TTL)
+        except Exception:   # noqa: BLE001
+            _down["until"] = time.monotonic() + 60
+        finally:
+            await r.aclose()
+
+
+async def _both(db: AsyncSession, first, second):
+    """Runs two queries at the same time, the second in its own session (one after the other on SQLite)."""
+    import asyncio
+
+    from api.core import db as dbm
+    if _sqlite(db) or dbm._session_factory is None:
+        return await first(db), await second(db)
+    async with dbm._session_factory() as other:
+        await tune(other)
+        return await asyncio.gather(first(db), second(other))
+
+
 async def summary(db: AsyncSession, lo: datetime, hi: datetime, basis: str, sla: dict[str, int], filters: list,
-                  key: tuple | None = None) -> dict:
-    """Counts, by severity, source and week or month, and the assets with the most breaches. Kept 10 minutes per key."""
-    if key is not None:
-        hit = _cache.get(key)
-        if hit and time.monotonic() - hit[0] < _TTL:
-            return hit[1]
-    s = base(db, lo, hi, basis, sla, filters)
-    # days taken = days over + SLA days, for fixed ones (met or late); the open ones' sum is ignored in shape()
-    rows = (await db.execute(select(s.c.sev, s.c.outcome, s.c.day, s.c.source, func.count(), func.sum(s.c.over), func.sum(s.c.over + s.c.sla))
-                             .group_by(s.c.sev, s.c.outcome, s.c.day, s.c.source))).all()
+                  key: tuple | None = None, fresh: bool = False) -> dict:
+    """Counts, by severity, source and week or month, and the assets with the most breaches. Kept 20 minutes per
+    key for every app process; fresh=True builds it again (the worker's refresh)."""
+    if key is not None and not fresh:
+        hit = await cache_get("sum", key)
+        if hit is not None:
+            return hit
+    await tune(db)
+
+    async def counts(s_db):
+        s = base(s_db, lo, hi, basis, sla, filters)
+        # days taken = days over + SLA days, for fixed ones (met or late); the open ones' sum is ignored in shape()
+        return (await s_db.execute(select(s.c.sev, s.c.outcome, s.c.day, s.c.source, func.count(), func.sum(s.c.over),
+                                          func.sum(s.c.over + s.c.sla)).group_by(s.c.sev, s.c.outcome, s.c.day, s.c.source))).all()
+
+    async def worst(s_db):
+        s = base(s_db, lo, hi, basis, sla, filters)
+        return (await s_db.execute(select(s.c.device_id, func.count().label("n"), func.max(s.c.over),
+                                          func.sum(case((s.c.sev == "critical", 1), else_=0)))
+                                   .where(s.c.outcome.in_(BREACH)).group_by(s.c.device_id)
+                                   .order_by(func.count().desc(), s.c.device_id).limit(15))).all()
+    rows, top = await _both(db, counts, worst)
     out = shape(rows, lo, hi)
-    s = base(db, lo, hi, basis, sla, filters)
-    top = (await db.execute(select(s.c.device_id, func.count().label("n"), func.max(s.c.over),
-                                   func.sum(case((s.c.sev == "critical", 1), else_=0)))
-                            .where(s.c.outcome.in_(BREACH)).group_by(s.c.device_id)
-                            .order_by(func.count().desc(), s.c.device_id).limit(15))).all()
     names = {}
     if top:
         names = {str(i): (h, t.value if hasattr(t, "value") else str(t)) for i, h, t in (await db.execute(
@@ -198,9 +280,7 @@ async def summary(db: AsyncSession, lo: datetime, hi: datetime, basis: str, sla:
                       "breached": int(n), "critical": int(c or 0), "max_days_over": round(float(m or 0))} for d, n, m, c in top]
     out["sla_days"] = dict(sla)
     if key is not None:
-        if len(_cache) >= _MAX_CACHED:
-            _cache.pop(min(_cache, key=lambda x: _cache[x][0]))
-        _cache[key] = (time.monotonic(), out)
+        await cache_put("sum", key, out)
     return out
 
 
