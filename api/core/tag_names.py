@@ -104,8 +104,11 @@ def suggest(raw_values: list[str], names_in_use: list[str], named: set[str]) -> 
         w = n.split()
         if len(w) >= 2 and "@" not in n:
             people.setdefault(w[-1].lower(), []).append(n)
-    out = []
+    out, seen = [], set()
     for v in sorted(set(raw_values), key=str.lower):
+        if v.lower() in seen:   # the same address in two capitals: one suggestion (names ignore case)
+            continue
+        seen.add(v.lower())
         m = _EMAIL.match(v.strip())
         if not m or v.lower() in named:
             continue

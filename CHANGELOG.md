@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.57.1] - 2026-12-03
+
+### Fixed
+- **Friendly name suggestions** list an address once when sources spell it in different capitals (saving the suggestions refused the list as a duplicate).
+- **SLA Report numbers follow a Tag mapping change at once** (owners, virtual desktops, friendly names): its 10-minute cache is now keyed on the mapping too, so a change shows on the next load instead of after the cache runs out.
+
 ## [1.57.0] - 2026-12-03
 
 ### Added

@@ -91,7 +91,7 @@ class _Filters:
             filters.append(Finding.device_id.in_(select(DeviceTag.device_id).join(Tag, Tag.id == DeviceTag.tag_id)
                                                  .where(Tag.name.in_(names[:500]))))
         key = (self.start, self.end, self.basis, self.kind, self.source, self.device_type, self.org, self.app, self.repo,
-               self.owners["exec_owner"], self.owners["tech_owner"], self.has_vdi,
+               self.owners["exec_owner"], self.owners["tech_owner"], self.has_vdi, tag_roles.fingerprint(roles),
                tuple(sorted(self.sla.items())), await access_key(u, db) if scope is not None else "")
         return filters, key
 

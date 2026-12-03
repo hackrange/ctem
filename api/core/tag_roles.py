@@ -111,6 +111,16 @@ async def ensure(db: AsyncSession, fresh: bool = False) -> list[Role]:
     return roles
 
 
+def fingerprint(roles: list[Role] | None = None) -> str:
+    """A short hash of the mapping as loaded (every role's rules and the friendly names), for caches keyed on what
+    the mapping says: a change to it is a new key at once, not after the cache runs out."""
+    import hashlib
+
+    from api.core import tag_names
+    raw = repr(([(r.key, r.rules) for r in (roles or current())], sorted(tag_names._cache["map"].items())))
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
 def forget() -> None:
     _cache.update(at=0.0, roles=None)
 
