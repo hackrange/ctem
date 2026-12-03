@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.59.1] - 2026-12-03
+
+### Fixed
+- **PowerPoint decks with a chart not split by a group** (one bar per period, such as Late, Patch Now and New by month) failed to build: the database refused the chart's query. They build again.
+- **CVE names in a deck's CVE list** no longer repeat the CVE id or stop mid-word: a name taken from the scanner's title drops the id (the slide shows it beside the name) and is cut at a word.
+
 ## [1.59.0] - 2026-12-03
 
 ### Added

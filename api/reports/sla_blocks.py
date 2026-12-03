@@ -18,6 +18,8 @@ A chart shows them per period (week, month, quarter or year; categories grouped 
 per group over the whole range."""
 from __future__ import annotations
 
+import re
+
 import json
 from datetime import date, datetime, time as dtime, timedelta, timezone
 
@@ -101,6 +103,14 @@ def _trunc(db, col, unit: str):
     return cast(func.date_trunc(literal_column(f"'{unit}'"), col), Date)
 
 
+_NO_GROUP = literal_column("''")   # the group key when a chart isn't split
+
+
+def _keys(*cols) -> list:
+    """GROUP BY columns without the no-group constant: Postgres refuses a constant there."""
+    return [c for c in cols if c is not _NO_GROUP]
+
+
 def _gcol(s, group: str):
     if group == "source":
         return s.c.source
@@ -108,7 +118,7 @@ def _gcol(s, group: str):
         return s.c.device_id
     if group == "vulnerability":
         return s.c.vuln_id
-    return literal_column("''")
+    return _NO_GROUP
 
 
 async def _rows(db, lo, hi, basis: str, sla: dict, filters: list, group: str, unit: str) -> list[tuple]:
@@ -118,17 +128,17 @@ async def _rows(db, lo, hi, basis: str, sla: dict, filters: list, group: str, un
         day = sr._day(db, Finding.first_detected)
         g = {"source": Finding.source, "vulnerability": Finding.vuln_id}.get(group)
         if g is None:
-            g = Finding.device_id if group in DEVICE_GROUPS or group.startswith("role:") else literal_column("''")
+            g = Finding.device_id if group in DEVICE_GROUPS or group.startswith("role:") else _NO_GROUP
         b = _trunc(db, day, unit)
         q = (select(b, g, sev, literal_column("'exception'"), func.count(), literal_column("0"))
              .join(Vulnerability, Vulnerability.id == Finding.vuln_id)
              .where(Finding.status == FindingStatus.risk_accepted, Finding.first_detected >= lo, Finding.first_detected < hi, *filters)
-             .group_by(b, g, sev))
+             .group_by(*_keys(b, g, sev)))
         return (await db.execute(q.limit(MAX_GROUP_ROWS))).all()
     s = sr.base(db, lo, hi, basis, sla, filters)
     b, g = _trunc(db, s.c.day, unit), _gcol(s, group)
     q = (select(b, g, s.c.sev, s.c.outcome, func.count(), func.sum(case((s.c.fixed_at.is_not(None), s.c.over + s.c.sla), else_=0)))
-         .group_by(b, g, s.c.sev, s.c.outcome))
+         .group_by(*_keys(b, g, s.c.sev, s.c.outcome)))
     return (await db.execute(q.limit(MAX_GROUP_ROWS))).all()
 
 
@@ -287,6 +297,19 @@ async def cves(db, ctx: dict, spec: dict) -> list[dict]:
     return [await _cve_row(db, cve, hi, filters, item, spec, sla, took, open_) for cve, item in picks]
 
 
+def short_name(title: str | None, cve: str, n: int = 60) -> str:
+    """A scanner title as a CVE's display name: without the CVE id (the deck shows it beside the name) and cut at a
+    word, e.g. "Microsoft Office: CVE-2026-1: Outlook Spoofing Vulnerability" -> "Microsoft Office: Outlook Spoofing
+    Vulnerability"."""
+    t = re.sub(rf"\s*[(\[]?{re.escape(cve)}[)\]]?\s*:?", " ", title or "", flags=re.I)
+    t = " ".join(t.replace(" :", ":").split()).strip(" :-")
+    if not t:
+        return cve
+    if len(t) > n:
+        t = t[:n].rsplit(" ", 1)[0].rstrip(" :,-") + "..."
+    return t
+
+
 async def _cve_row(db, cve, hi, filters, item, spec, sla, took, open_) -> dict:
     first = (await db.execute(select(func.max(Vulnerability.cvss_base), func.max(Vulnerability.title))
                               .where(_cve_match(cve)))).one()
@@ -301,7 +324,7 @@ async def _cve_row(db, cve, hi, filters, item, spec, sla, took, open_) -> dict:
         .where(_cve_match(cve), Finding.status.in_(CVE_COUNTED), Finding.first_detected.is_not(None), Finding.first_detected < hi, *filters)
     )).one()
     initial, current, met = int(initial or 0), int(current or 0), int(met or 0)
-    name = item.get("name") or " ".join((title or cve).split())[:60]
+    name = item.get("name") or short_name(title, cve)
     return {"id": cve, "name": name, "title": " ".join((title or "").split())[:200], "severity": SEV_LABEL[sev],
             "status": "Complete" if initial and not current else "In-Progress" if initial else "Not seen",
             "initial": f"{initial:,}", "current": f"{current:,}", "sla": str(days), "noun": spec["noun"],
