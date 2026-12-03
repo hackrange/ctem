@@ -189,14 +189,14 @@
     $('vd-kpis').innerHTML = [
       tile('SLA met', pct, k.compliance == null ? '' : k.compliance >= 90 ? 'vd-kpi--low' : k.compliance >= 70 ? 'vd-kpi--medium' : 'vd-kpi--critical',
            'Share of the findings decided in the range (met or breached) that were fixed by their due date'),
+      tile('Met', n(k.met), 'vd-kpi--low', 'Fixed on or before the due date'),
       tile('Breached', n(k.breached), 'vd-kpi--critical', 'Fixed late, plus still open past their due date. Click to list both.', 'all'),
       tile('Fixed late', n(k.late), 'vd-kpi--high', 'Fixed after the due date. Click to list them.', 'late'),
       tile('Open past due', n(k.overdue), 'vd-kpi--critical', 'Still open and past the due date. Click to list them.', 'overdue'),
-      tile('Met', n(k.met), 'vd-kpi--low', 'Fixed on or before the due date'),
       tile('MTTR (days)', k.mttr == null ? '--' : n(k.mttr), 'vd-kpi--low',
            'Mean Time to Remediate: average days from first found to fixed, for the findings fixed in this report (met and late)'),
-      tile('Not due yet', n(k.on_track), 'vd-kpi--ok', 'Still open, due date not reached (a range that runs past today)'),
       tile('Avg days over', k.avg_days_over == null ? '--' : n(k.avg_days_over), '', 'Average days past the due date, across the breaches'),
+      tile('Not due yet', n(k.on_track), 'vd-kpi--ok', 'Still open, due date not reached (a range that runs past today)'),
       tile('Findings counted', n(k.counted)),
     ].join('');
 

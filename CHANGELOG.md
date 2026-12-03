@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.56.1] - 2026-12-03
+
+### Changed
+- **SLA Report tiles are wide enough for large counts.** At least 190 pixels each, so seven-digit numbers fit, in two rows on a laptop screen: outcomes (SLA met, Met, Breached, Fixed late, Open past due), then timing and totals (MTTR, Avg days over, Not due yet, Findings counted). The CSV and PDF buttons stay together when the filters wrap.
+
 ## [1.56.0] - 2026-12-03
 
 ### Added

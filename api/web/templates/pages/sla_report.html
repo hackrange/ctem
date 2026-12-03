@@ -19,6 +19,7 @@
 .sr-row select{min-width:180px;max-width:260px}
 .sr-row input[type=date]{padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--fg)}
 .sr-grow{flex:1}
+.sr-exports{display:inline-flex;gap:8px;flex-wrap:nowrap}
 .sr-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin:-4px 0 16px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:10px}
 .sr-bar[hidden]{display:none}
 .sr-bar label[hidden]{display:none}
@@ -26,8 +27,11 @@
 .sr-bar input[type=date]{padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--fg)}
 .sr-bar select{min-width:160px}
 .sr-bar .sr-grow{flex:1}
+.sr-exports{display:inline-flex;gap:8px;flex-wrap:nowrap}
 .sr-note{font-size:13px;color:var(--fg-muted);margin:-6px 0 12px}
-.vd-kpis{grid-template-columns:repeat(auto-fill,minmax(116px,1fr))}
+/* wide enough for seven-digit counts: five a row on a laptop (outcomes, then timing and totals), fewer on smaller screens */
+.vd-kpis{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.vd-kpi__value{white-space:nowrap}
 .vd-kpi{cursor:default}
 button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
 .sr-pager{display:flex;align-items:center;gap:8px;justify-content:flex-end;padding:10px 14px}
@@ -86,8 +90,10 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
     </select></label>
     <span class="sr-grow"></span>
     <span class="sr-err" id="sr-err" role="alert"></span>
+    <span class="sr-exports">
     <a class="btn btn--ghost btn--sm" id="sr-csv" href="#" title="Every breached finding in this report">Export breaches (CSV)</a>
     <a class="btn btn--ghost btn--sm" id="sr-pdf" data-pdf download href="#" title="This report as a PDF: the numbers, charts and the worst breaches">Download PDF</a>
+    </span>
   </div>
 </div>
 
