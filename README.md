@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.55.0  
+> Version: 1.55.1  
 > License: MIT
 
 ## Install
@@ -273,7 +273,7 @@ A **generic installer** (no code inside) is also available: the box signs in onc
 
 Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and the dashboard grid [GridStack.js](https://gridstackjs.com/) 14.1.1 (MIT), served from CTEM itself (`api/web/static/vendor/`, with licenses and checksums), never from a CDN. Read-only, IT and other scoped viewers see the Vuln Dashboard for their own devices only; the views of anyone who opened it in the last week are rebuilt in the background too, so their first click doesn't wait for a build. While a view loads, the page says so.
 
-**SLA Report** (`/vulns/sla`) reports SLA breaches for a date range with the same tabs and filters: findings whose SLA due date (or, by choice, first-found or fixed date) falls in the range, each met, fixed late, still open past due or not due yet, with % met, breaches over time by severity, by source and by asset, and the breached findings worst first, exportable in full as CSV. Ranges are presets (this or last month or quarter, last 30 or 90 days, year to date, last calendar year) or any dates up to three years; the address keeps the filters for bookmarking and sharing.
+**SLA Report** (`/vulns/sla`) reports SLA breaches for a date range with the same tabs and filters: findings whose SLA due date (or, by choice, first-found or fixed date) falls in the range, each met, fixed late, still open past due or not due yet, with % met, breaches over time by severity, by source and by asset, and the breached findings worst first, exportable in full as CSV. Ranges are presets (this or last month or quarter, last 30 or 90 days, year to date, last calendar year) or any dates up to three years; the address keeps the filters for bookmarking and sharing. **Download PDF** gives the same report as a branded PDF: a summary built from the counts, the charts and tables, and the 200 worst breaches.
 
 ## Vulnerability exceptions and proof
 

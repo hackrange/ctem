@@ -119,3 +119,37 @@ async def _export(f: _Filters, u: User, db: AsyncSession, severity, outcome, sor
         return await csv_paged_response(f"sla-breaches-{f.start}-to-{f.end}.csv", head, fetch)
     finally:
         await result.close()
+
+
+@router.get("/report.pdf")
+async def report_pdf(f: _Filters = Depends(), u: User = Depends(_viewer), db: AsyncSession = Depends(get_session),
+                     severity: str | None = Query(None, pattern="^(critical|high|medium|low)$"),
+                     outcome: str | None = Query(None, pattern="^(late|overdue)$"),
+                     sort: str = Query("over", pattern="^(over|first|severity)$")):
+    """The report as a PDF: the same numbers as the page, and the worst breached findings (the list's own filters)."""
+    if _EXPORTS.locked():
+        raise HTTPException(429, detail="Other exports are running. Try again in a minute.", headers={"Retry-After": "60"})
+    async with _EXPORTS:
+        from datetime import datetime, timezone
+
+        from fastapi.responses import Response
+
+        from api.core.sla_report_pdf import MAX_ROWS, build
+        from api.main import _get_branding
+        filters, key = await f.resolve(u, db)
+        rep = await sr.summary(db, f.lo, f.hi, f.basis, f.sla, filters, key=key)
+        rows = (await db.execute(sr.breaches(db, f.lo, f.hi, f.basis, f.sla, filters, severity, outcome, sort).limit(MAX_ROWS + 1))).all()
+        brand = await _get_branding(db)
+        label = {"over": "most days over first", "first": "oldest first found first", "severity": "most severe first"}[sort]
+        label = ", ".join(x for x in ({"critical": "critical only", "high": "high only", "medium": "medium only", "low": "low only"}.get(severity or ""),
+                                      {"late": "fixed late only", "overdue": "open past due only"}.get(outcome or ""), label) if x)
+        meta = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "prepared_by": u.username,
+                "app_title": brand.get("title", "open-ctem"), "org_name": brand.get("org_name"),
+                "accent_color": brand.get("accent_color", "#f5a623"), "logo_url": brand.get("logo_url"),
+                "light_logo_url": brand.get("login_logo_url"), "list_label": label,
+                "filters": {k: v or "" for k, v in (("source", f.source), ("device_type", f.device_type), ("org", f.org),
+                                                     ("app", f.app), ("repo", f.repo))}}
+        out = {**rep, "from": f.start.isoformat(), "to": f.end.isoformat(), "basis": f.basis, "kind": f.kind}
+        pdf = await asyncio.to_thread(build, out, [sr.row(x) for x in rows[:MAX_ROWS]], len(rows) > MAX_ROWS, meta)
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="sla-report-{f.start}-to-{f.end}.pdf"', "Cache-Control": "no-store"})

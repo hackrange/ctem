@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.55.1] - 2026-12-03
+
+### Added
+- **SLA Report as a PDF** (Download PDF on the SLA Report): the branded report for the same tab, filters and date range as the page, with a summary written from the counts (no AI), the tiles, breaches by week or month as a stacked chart by severity with a table per period (% met), met versus breached by severity with each one's SLA days, breaches by source, the assets with the most breaches, the 200 worst breached findings (following the list's severity, outcome and sort choices; the CSV export has them all) and how the numbers are counted. Every piece of text is escaped before it becomes PDF markup; it shares the export limit (two at a time).
+
 ## [1.55.0] - 2026-12-03
 
 ### Added

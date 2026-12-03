@@ -78,7 +78,7 @@
     const p = params();
     if ($('sr-preset').value !== 'custom') p.set('preset', $('sr-preset').value);
     history.replaceState(null, '', `${location.pathname}?${p}`);
-    $('sr-csv').href = `/api/v1/sla-report/breaches.csv?${listParams()}`;
+    $('sr-csv').href = `/api/v1/sla-report/breaches.csv?${listParams()}`; $('sr-pdf').href = `/api/v1/sla-report/report.pdf?${listParams()}`;
   }
 
   // ---- loading ----
@@ -141,7 +141,7 @@
     $('sr-prev').disabled = $('sr-next').disabled = true;
     const p = listParams();
     p.set('limit', PAGE); p.set('offset', page * PAGE);
-    $('sr-csv').href = `/api/v1/sla-report/breaches.csv?${listParams()}`;
+    $('sr-csv').href = `/api/v1/sla-report/breaches.csv?${listParams()}`; $('sr-pdf').href = `/api/v1/sla-report/report.pdf?${listParams()}`;
     try {
       const res = await fetch(`/api/v1/sla-report/breaches?${p}`, { headers: { Accept: 'application/json' }, signal: mine.signal });
       if (!res.ok) throw new Error(await why(res));

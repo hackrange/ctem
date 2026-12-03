@@ -66,6 +66,7 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
   <span class="sr-grow"></span>
   <span class="sr-err" id="sr-err" role="alert"></span>
   <a class="btn btn--ghost btn--sm" id="sr-csv" href="#" title="Every breached finding in this report">Export breaches (CSV)</a>
+  <a class="btn btn--ghost btn--sm" id="sr-pdf" data-pdf download href="#" title="This report as a PDF: the numbers, charts and the worst breaches">Download PDF</a>
 </div>
 
 <div class="sr-bar" id="vd-code-row" role="group" aria-label="Code filters" hidden>
@@ -106,5 +107,6 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
 
 {% block extra_scripts %}
 <script src="{{ static('vendor/echarts-6.1.0/echarts.min.js') }}"></script>
+<script src="{{ static('js/pdf_download.js') }}"></script>
 <script src="{{ static('js/sla_report.js') }}"></script>
 {% endblock %}
