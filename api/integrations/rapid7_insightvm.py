@@ -262,7 +262,7 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
     async def _upsert_cloud(self, assets: list[dict], vuln_ids: dict, db: AsyncSession) -> int:
         from sqlalchemy import select
 
-        from api.core.device_match import add_source, find_device, host_os, remember_fqdn, type_from_os
+        from api.core.device_match import _named, add_source, find_device, fits_domain, host_os, remember_fqdn, type_from_os
         from api.core.device_tags import R7_MANAGED, r7_tags, sync_tags
         from api.core.encryption import search_hash
         from api.core.device_claim import claim_device
@@ -277,26 +277,31 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
                 Device.source == "rapid7_insightvm", Device.source_id == a["id"]))).scalar_one_or_none()
             hostname = a.get("host_name") or a.get("ip")
             if dev is None and hostname:
-                dev = await find_device(db, hostname)
+                dev = await find_device(db, hostname, ip=a.get("ip"), mac=a.get("mac"))
             if dev is None:
                 if not hostname:
                     continue
                 dev = await claim_device(db, hostname[:253], device_type=_device_type(a, DeviceType),
                                          source="rapid7_insightvm")
+            # a second asset record of a host that has its own, under a name from somewhere else (its cloud-internal
+            # one): it adds findings, never takes the tags. A record made again under a new id has the host's name.
+            second = (dev.source == "rapid7_insightvm" and bool(dev.source_id) and dev.source_id != a["id"]
+                      and not fits_domain(_named(a.get("host_name")), dev))
             remember_fqdn(dev, a.get("host_name"))
             # its last assessment, not now: Rapid7 keeps listing an agent that stopped checking in
             add_source(dev, "rapid7_insightvm", seen=r7.parse_dt(a.get("last_assessed_for_vulnerabilities") or a.get("last_scan_end")) or True)
             dev.source_id = dev.source_id or a["id"]
-            dev.os = host_os(dev.os, a.get("os_description") or a.get("os_name"))   # WSL is a subsystem, not the host
-            dev.device_type = type_from_os(dev.os, dev.device_type)
-            dev.os_version = (a.get("os_version") or "")[:128] or dev.os_version
-            dev.mac_address = (a.get("mac") or "")[:17] or dev.mac_address
+            if not second or not dev.os:   # a network scan's guess never replaces what the host's own record says
+                dev.os = host_os(dev.os, a.get("os_description") or a.get("os_name"))   # WSL is a subsystem, not the host
+                dev.device_type = type_from_os(dev.os, dev.device_type)
+                dev.os_version = (a.get("os_version") or "")[:128] or dev.os_version
+            dev.mac_address = dev.mac_address if second and dev.mac_address else (a.get("mac") or "")[:17] or dev.mac_address
             seen = r7.parse_dt(a.get("last_assessed_for_vulnerabilities") or a.get("last_scan_end"))
             if seen and (dev.last_seen is None or seen > _aware(dev.last_seen)):
                 dev.last_seen = seen
             if a.get("ip"):
                 dev.ip, dev.ip_hash = a["ip"], search_hash(a["ip"])
-            if "tags" in a:  # absent means the API didn't say, not "no tags"
+            if "tags" in a and not second:  # absent means the API didn't say, not "no tags"
                 names, crit = r7_tags(a.get("tags"))
                 dev.criticality = crit
                 await db.flush()

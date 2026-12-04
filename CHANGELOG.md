@@ -7,6 +7,13 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.60.1] - 2026-12-04
+
+### Fixed
+- **A cloud instance could get a new device row on every sync.** When two device rows already shared an instance's private address and its name (an instance's display name and its host name each matching a row, say), the cloud sync (AWS, Azure, OCI) could not choose between them and made a third, then another on each run. It now picks one and stays with it: the row the instance was matched to last time, else the one an EDR reports on, then the one most sources know, then the oldest. When the address belongs only to rows with other names (an address since reused), the instance is found by its name instead of being made again.
+- **One host its scanner knows under two unrelated DNS names is one device.** A machine with a scanner agent, named by its corporate DNS name, that a network scan also finds under its cloud-internal name (`ebsdb01.acme.example` and `ebsdb01.prod.cloudvcn.example`) became two devices, the second with no EDR and no OS. A scanner asset whose name is in a domain no device of that name is in now joins the device of that name at the same address: the same MAC, or the same IP when the MACs don't disagree. Two different MACs keep them apart (the same private range in two networks), a name alone still never crosses unrelated domains, and a name that is the address spelled out (`ip-10-0-0-5`) is never joined this way. The second asset record adds its findings; the device's OS, MAC, tags and criticality stay those of its own record, so they no longer depend on which record synced last.
+- The rows both problems left behind are folded into one device each by a one-time job after the upgrade (syncing pauses briefly while it runs, as with earlier merges); merged devices are rescored. A merge now also moves the cloud inventory record to the surviving device instead of leaving it unmatched until the next cloud sync.
+
 ## [1.60.0] - 2026-12-03
 
 ### Added

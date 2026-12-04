@@ -1,5 +1,6 @@
 """Once per install: fold duplicate devices that overlapping syncs made before 1.33.3, and (v2) hosts split across
-a disjoint DNS namespace, and (v3) short-name rows an endpoint tool made for machines it said were in domain "none"
+a disjoint DNS namespace, and (v3) short-name rows an endpoint tool made for machines it said were in domain "none",
+and (v4) rows a cloud sync kept adding for one instance and hosts a scanner knows under two unrelated DNS names
 (api/maintenance/merge_devices.py).
 
 Syncing is paused while it runs, because a sync still holding a device it's about to delete would fail. It waits
@@ -17,7 +18,7 @@ from api.core.tasks import celery_app
 
 log = logging.getLogger("open-ctem.tasks")
 
-DONE_KEY = "maintenance.device_merge_v3"   # v1: overlapping syncs (1.33.4); v2: disjoint namespace (1.35.1)
+DONE_KEY = "maintenance.device_merge_v4"   # v1: overlapping syncs (1.33.4); v2: disjoint namespace (1.35.1); v4: 1.60.1
 ACTOR = "open-ctem upgrade (merging duplicate devices)"
 WAIT_SECONDS = 20 * 60
 PAUSE_MINUTES = 120   # an ended worker can't leave syncing paused for longer than this

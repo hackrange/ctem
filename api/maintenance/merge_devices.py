@@ -11,8 +11,8 @@ from collections import Counter, defaultdict
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.core.device_match import (NOT_HOSTS, add_source, device_domain, device_domains, host_key, same_domain,
-                                   source_list)
+from api.core.device_match import (NOT_HOSTS, add_source, address_named, device_domain, device_domains, host_key,
+                                   same_domain, same_machine, source_list)
 from api.models.device import NON_HOST_TYPES, DeviceType
 
 log = logging.getLogger("open-ctem.merge_devices")
@@ -41,6 +41,18 @@ def _clusters(rows: list) -> list[list]:
     return out
 
 
+def _join_by_address(key: str, clusters: list[list]) -> list[list]:
+    """Unrelated domains, one machine: a host its scanner knows by its corporate name and by its cloud-internal
+    one, at the same address. A name made from the address (ip-10-0-0-5) proves nothing, so those stay apart."""
+    if address_named(key):
+        return clusters
+    out: list[list] = []
+    for c in clusters:
+        home = [o for o in out if any(same_machine(a.ip_hash, a.mac_address, b.ip_hash, b.mac_address) for a in c for b in o)]
+        out = [o for o in out if not any(o is h for h in home)] + [c + [x for h in home for x in h]]
+    return out
+
+
 def _home_for_short(clusters: list[list], primary: str | None) -> list | None:
     """A bare name joins the AD-joined cluster, else the fleet's main domain, else nothing."""
     ad = [c for c in clusters if any(d.ad_joined for d in c)]
@@ -63,7 +75,7 @@ def plan(devices: list, finding_counts: dict) -> tuple[list[tuple], list[tuple]]
     for key, rows in groups.items():
         if len(rows) < 2:
             continue
-        clusters = _clusters([d for d in rows if device_domains(d)])
+        clusters = _join_by_address(key, _clusters([d for d in rows if device_domains(d)]))
         bare = [d for d in rows if not device_domains(d)]
         if bare:
             home = clusters[0] if len(clusters) == 1 else _home_for_short(clusters, primary) if clusters else None
@@ -102,9 +114,40 @@ def _absorb(keep, dup) -> None:
             setattr(keep, f, getattr(dup, f))
 
 
+async def _drop_twin_findings(db: AsyncSession, keep_id, dup_id) -> None:
+    """A sync that landed on either row left the same finding on both: one stays. One a person acted on first
+    (in progress, accepted, false positive), then an open one, and the survivor's own on a tie."""
+    from api.models.vuln import Finding, FindingStatus as S
+
+    order = (S.in_progress, S.risk_accepted, S.false_positive, S.open, S.merged, S.remediated)
+
+    def rank(status) -> int:
+        return order.index(status) if status in order else len(order)
+    cols = (Finding.id, Finding.vuln_id, Finding.source, Finding.status)
+    best: dict[tuple, tuple] = {}
+    for fid, vuln_id, source, status in (await db.execute(select(*cols).where(Finding.device_id == keep_id))).all():
+        key = (vuln_id, source)
+        if key not in best or rank(status) < rank(best[key][1]):
+            best[key] = (fid, status)
+    drop = []
+    for fid, vuln_id, source, status in (await db.execute(select(*cols).where(Finding.device_id == dup_id))).all():
+        mine = best.get((vuln_id, source))
+        if mine is None:
+            best[(vuln_id, source)] = (fid, status)   # a second copy on the duplicate itself goes too
+        elif rank(status) < rank(mine[1]):
+            drop.append(mine[0])
+            best[(vuln_id, source)] = (fid, status)
+        else:
+            drop.append(fid)
+    for i in range(0, len(drop), _BATCH):
+        await db.execute(delete(Finding).where(Finding.id.in_(drop[i:i + _BATCH]), Finding.device_id.in_([keep_id, dup_id]))
+                         .execution_options(synchronize_session=False))
+
+
 async def _merge_one(db: AsyncSession, keep, dup) -> None:
     from api.models.device import Device, DeviceTag
     from api.models.risk import AttackPath, RiskScore, RiskScoreHistory
+    from api.models.cloud import CloudAsset
     from api.models.vuln import CVEChain, Finding
 
     _absorb(keep, dup)
@@ -113,8 +156,10 @@ async def _merge_one(db: AsyncSession, keep, dup) -> None:
     if not (await db.execute(select(DeviceAssignment.id).where(DeviceAssignment.device_id == keep.id))).first():
         await db.execute(update(DeviceAssignment).where(DeviceAssignment.device_id == dup.id)
                          .values(device_id=keep.id).execution_options(synchronize_session=False))
+    await _drop_twin_findings(db, keep.id, dup.id)
     for model, col in ((Finding, Finding.device_id), (CVEChain, CVEChain.device_id),
-                       (AttackPath, AttackPath.source_device_id), (AttackPath, AttackPath.target_device_id)):
+                       (AttackPath, AttackPath.source_device_id), (AttackPath, AttackPath.target_device_id),
+                       (CloudAsset, CloudAsset.device_id)):
         await db.execute(update(model).where(col == dup.id).values({col.key: keep.id})
                          .execution_options(synchronize_session=False))
     have = set((await db.execute(select(DeviceTag.tag_id).where(DeviceTag.device_id == keep.id))).scalars())

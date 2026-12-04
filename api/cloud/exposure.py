@@ -109,6 +109,16 @@ def _ip_ok(ip) -> str | None:
 _CREATE = {"server": "server", "website": "website", "resource": "cloud_resource"}   # else cloud_instance
 
 
+def _nearest(rows: list, known_id: str | None):
+    """One of several rows with the instance's address and name: the one it had, else the one an EDR reports
+    on, then the one most feeds know, then the oldest. The same answer on every sync."""
+    had = next((d for d in rows if known_id and str(d.id) == str(known_id)), None)
+    if had is not None:
+        return had
+    return min(rows, key=lambda d: (not d.edr_active, -len([s for s in (d.sources or "").split(",") if s]),
+                                    d.created_at is None, d.created_at, str(d.id)))
+
+
 async def _match(db: AsyncSession, inst: Instance, known_id: str | None = None):
     """The CTEM device for an instance: a unique private-IP match, else a hostname or name match. A website or a
     cloud resource is only ever its own row (the one it had, else its exact name), never a host named like it."""
@@ -131,9 +141,9 @@ async def _match(db: AsyncSession, inst: Instance, known_id: str | None = None):
         if rows:   # same private IP in several networks: the name decides
             names = {(dq.short_name(n) or "").upper() for n in (inst.hostname, inst.name) if n}
             named = [d for d in rows if (dq.short_name(d.hostname) or "").upper() in names]
-            if len(named) == 1:
-                return named[0]
-            return None
+            if named:   # never None here: that made a new row for the instance on every sync
+                return _nearest(named, known_id)
+            # the address is some other machine's now (reused): the name decides
     for n in (inst.hostname, inst.name):
         if n:
             d = await find_device(db, n)

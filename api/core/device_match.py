@@ -75,8 +75,27 @@ def _named(name: str | None) -> str | None:
     return dom if dom and "." in dom else None
 
 
-def _pick(candidates: list, name: str, fqdn: str | None = None):
-    """A host row: exact name first, then one whose domain fits ours, AD-joined first, oldest first. A website,
+_ADDRESS_NAME = re.compile(r"ip-\d{1,3}(-\d{1,3}){3}")
+
+
+def address_named(key: str | None) -> bool:
+    """ip-10-0-0-5 (or a bare address) is the address spelled as a name: it's no second witness to the address."""
+    return not key or _is_ip(key) or bool(_ADDRESS_NAME.fullmatch(key))
+
+
+def same_machine(ip_hash: str | None, mac: str | None, other_ip_hash: str | None, other_mac: str | None) -> bool:
+    """Two rows of one name are one machine: the same MAC, or the same address with no MAC to say otherwise.
+    Two different MACs keep them apart whatever the address (the same private range in two networks)."""
+    a, b = normalize_mac(mac), normalize_mac(other_mac)
+    if a and b:
+        return a == b
+    return bool(ip_hash) and ip_hash == other_ip_hash
+
+
+def _pick(candidates: list, name: str, fqdn: str | None = None, ip_hash: str | None = None, mac: str | None = None):
+    """A host row: exact name first, then one whose domain fits ours, AD-joined first, oldest first. With an
+    address (ip_hash, mac) and no domain that fits, the row of that name at that address: one machine a scanner
+    knows under two unrelated DNS names (its corporate name and its cloud-internal one). A website,
     repository or cloud resource shares a host's short name but is never a host (app.acme.example the site is not
     app.ad.acme.example the server), so one is returned only by its exact name, and only when no host row fits."""
     from api.models.device import DeviceType, NON_HOST_TYPES
@@ -91,17 +110,27 @@ def _pick(candidates: list, name: str, fqdn: str | None = None):
     fits = [d for d in hosts if fits_domain(ours, d)]
     if fits:
         return min(fits, key=lambda d: (not d.ad_joined, d.created_at is None, d.created_at))
+    if (ip_hash or mac) and not address_named(host_key(name) or host_key(fqdn)):
+        near = [d for d in hosts if same_machine(ip_hash, mac, d.ip_hash, d.mac_address)]
+        if near:
+            return min(near, key=lambda d: (not d.ad_joined, d.created_at is None, d.created_at))
     return exact([d for d in candidates if d.device_type == DeviceType.website])
 
 
-async def find_device(db: AsyncSession, hostname: str | None, fqdn: str | None = None):
+async def find_device(db: AsyncSession, hostname: str | None, fqdn: str | None = None,
+                      ip: str | None = None, mac: str | None = None):
+    """ip, mac: the address the feed saw the host at, for a name in a domain no row of that name is in."""
     from api.models.device import Device
 
     key = host_key(hostname) or host_key(fqdn)
     if key is None:
         return None
     rows = list((await db.execute(select(Device).where(Device.host_key == key))).scalars())
-    return _pick(rows, hostname or fqdn, fqdn)
+    ip_hash = None
+    if ip and isinstance(ip, str) and _is_ip(ip.strip()):
+        from api.core.encryption import search_hash
+        ip_hash = search_hash(ip.strip())
+    return _pick(rows, hostname or fqdn, fqdn, ip_hash, mac if isinstance(mac, str) else None)
 
 
 async def find_devices(db: AsyncSession, items: Iterable) -> dict:

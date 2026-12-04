@@ -84,7 +84,7 @@ class ConsoleMixin:
             hostname = a.get("hostName") or a.get("ip")
             if not hostname:
                 continue
-            dev = await find_device(db, hostname)
+            dev = await find_device(db, hostname, ip=a.get("ip"), mac=a.get("mac"))
             if dev is None:
                 dev = await claim_device(db, hostname[:253], device_type=DeviceType.unknown, source="rapid7_insightvm")
             # the console sends no scan time: with the Cloud feed on, its assessment time stands instead of "now"
