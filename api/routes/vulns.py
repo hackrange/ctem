@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import distinct, func, or_, select
+from sqlalchemy import case, distinct, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -69,13 +69,28 @@ _TYPE = Query(None, alias="type", pattern="^(infra|code|web|cloud)$", descriptio
 _GRADE = Query(None, pattern="^[ABCDF]$", description="Only vulnerabilities with an open finding at this risk grade")
 
 
+def _scoped_counts(scope, grade=None):
+    """Per vuln: visible devices with an open finding and the oldest one, in one pass instead of one per vuln."""
+    has_grade = func.max(case((Finding.risk_grade == grade, 1), else_=0)) if grade else literal(1)
+    return (select(Finding.vuln_id.label("vuln_id"), func.count(distinct(Finding.device_id)).label("n"),
+                   func.min(Finding.first_detected).label("oldest"), has_grade.label("has_grade"))
+            .join(Device, Device.id == Finding.device_id)
+            .where(Finding.status.in_(_OPEN), in_scope(), scope)
+            .group_by(Finding.vuln_id)
+            # materialized: otherwise the planner sorts the whole catalog and probes these rows per vuln
+            .cte("scoped_counts").prefix_with("MATERIALIZED"))
+
+
 def _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype=None, min_age_days=None, exploited=None, past_sla=False,
                 grade=None):
     # Global roles read the stored count and age; tag-scoped users get live ones for only their devices
-    affected = (Vulnerability.affected_devices if scope is None else _affected_count(scope)).label("affected")
-    oldest_expr = Vulnerability.first_found if scope is None else _oldest(scope)
-    oldest = oldest_expr.label("oldest")
+    sc = _scoped_counts(scope, grade) if scope is not None else None
+    affected_expr = Vulnerability.affected_devices if sc is None else func.coalesce(sc.c.n, 0)
+    oldest_expr = Vulnerability.first_found if sc is None else sc.c.oldest
+    affected, oldest = affected_expr.label("affected"), oldest_expr.label("oldest")
     stmt = select(Vulnerability, affected, oldest)
+    if sc is not None:   # affected_only: an inner join keeps just the vulns on this person's devices
+        stmt = stmt.join(sc, sc.c.vuln_id == Vulnerability.id, isouter=not affected_only)
     if min_age_days is not None:
         from datetime import datetime, timedelta, timezone
         stmt = stmt.where(oldest_expr <= datetime.now(timezone.utc) - timedelta(days=min_age_days))
@@ -96,18 +111,23 @@ def _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype=None, m
         stmt = stmt.where(Vulnerability.source == source[:64])
     if vtype:
         stmt = stmt.where(Vulnerability.domain == vtype)
-    if affected_only:
-        stmt = stmt.where((Vulnerability.affected_devices if scope is None else _affected_count(scope)) > 0)
+    if affected_only and scope is None:
+        stmt = stmt.where(Vulnerability.affected_devices > 0)
     if past_sla:   # an open finding older than its severity's SLA (the Security Overview's "past SLA" rows)
         from api.dashboards.m_posture import _past_sla
-        late = select(Finding.id).join(Device, Device.id == Finding.device_id).where(
-            Finding.vuln_id == Vulnerability.id, Finding.status.in_(_OPEN), in_scope(), _past_sla(), *([scope] if scope is not None else []))
-        stmt = stmt.where(late.correlate(Vulnerability).exists())
+        if sc is not None:   # some visible finding is past SLA exactly when the oldest one is
+            stmt = stmt.where(_past_sla(sc.c.oldest))
+        else:
+            late = select(Finding.id).join(Device, Device.id == Finding.device_id).where(
+                Finding.vuln_id == Vulnerability.id, Finding.status.in_(_OPEN), in_scope(), _past_sla())
+            stmt = stmt.where(late.correlate(Vulnerability).exists())
     if grade:   # the dashboard's Risk grade cards: an open finding in the viewer's scope at that grade
-        at = select(Finding.id).join(Device, Device.id == Finding.device_id).where(
-            Finding.vuln_id == Vulnerability.id, Finding.status.in_(_OPEN), Finding.risk_grade == grade, in_scope(),
-            *([scope] if scope is not None else []))
-        stmt = stmt.where(at.correlate(Vulnerability).exists())
+        if sc is not None:
+            stmt = stmt.where(sc.c.has_grade == 1)
+        else:
+            at = select(Finding.id).join(Device, Device.id == Finding.device_id).where(
+                Finding.vuln_id == Vulnerability.id, Finding.status.in_(_OPEN), Finding.risk_grade == grade, in_scope())
+            stmt = stmt.where(at.correlate(Vulnerability).exists())
     return stmt, (affected, oldest)
 
 

@@ -58,11 +58,13 @@ async def _devices(ctx, *cond, since=None) -> tuple[int, float | None, float | N
     return (r[0] or 0, r[1], r[2]) if since is not None else (r[0] or 0, None, None)
 
 
-def _past_sla():
+def _past_sla(found=None):
+    """found: when it was first found (a finding's own date by default, or a vuln's oldest open one)."""
     from api.core.sla import current
     sev = vd._sev()
     cut = fleet.now()
-    return or_(*[and_(sev == s, Finding.first_detected < cut - timedelta(days=d)) for s, d in current().items()])
+    found = Finding.first_detected if found is None else found
+    return or_(*[and_(sev == s, found < cut - timedelta(days=d)) for s, d in current().items()])
 
 
 def _without_role(role_tags: list[str]):

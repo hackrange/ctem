@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, event
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api.core.device_match import NOT_HOSTS, add_source, host_key, normalize_mac
@@ -182,6 +182,8 @@ class DeviceAssignment(Base, UUIDPrimaryKey, TimestampMixin):
 
 class DeviceTag(Base):
     __tablename__ = "device_tags"
+    # Tag-scoped access looks devices up by tag; the primary key leads with device_id, so that was a full scan
+    __table_args__ = (Index("ix_device_tags_tag_id", "tag_id", info={"concurrent": True}),)
 
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True)
     tag_id: Mapped[str] = mapped_column(ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True)

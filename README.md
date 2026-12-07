@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.60.1  
+> Version: 1.60.2  
 > License: MIT
 
 ## Install
@@ -104,7 +104,7 @@ impact       = CVSS and asset criticality                                       
 | No indexing | `X-Robots-Tag` noindex/noai on every response, robots meta on every page, `/robots.txt` disallows all crawlers including AI crawlers |
 | NodeZero reachability | ×2.0 if confirmed exploitable, ×0.3 if confirmed safe |
 | Identity blast radius | Privileged AD group membership raises user risk score |
-| Tag-based RBAC | Groups see only assets matching their assigned tags |
+| Tag-based RBAC | Groups see only assets matching their assigned tags; their vulnerability lists count, age and filter (past SLA, risk grade) by those assets alone |
 | Object-level authz | Every GET-by-ID returns 404 for forbidden: no enumeration oracle |
 | AES-256-GCM encryption | All PII and credentials encrypted per-record with unique nonce |
 | OIDC/PKCE + TOTP | Full SSO with break glass local auth and progressive lockout |

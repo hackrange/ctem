@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.60.2] - 2026-12-07
+
+### Fixed
+- **The Vulnerabilities list was slow for people who see only some assets.** For anyone whose access is limited by tags, each load counted affected devices and the oldest finding separately for every vulnerability in the catalog, so a list of a few thousand could take 20 seconds or more, with any sort or filter. It now reads that person's open findings once and joins the counts in, which brings the same list back in well under a second. The past SLA and risk grade filters use the same counts. Results are unchanged, and admins and other global roles were not affected (they read stored counts).
+- Looking up devices by tag, which every tag-scoped page does, no longer reads every tag link: the tag links table has an index on the tag. It is built in the background after the upgrade without blocking writes.
+
 ## [1.60.1] - 2026-12-04
 
 ### Fixed
