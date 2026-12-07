@@ -21,9 +21,10 @@ SENSOR = "Running Processes"
 KEY = "tanium.ai_processes"
 MAX_DEVICES = 50
 _PAGE = 200
-# Process names (without .exe / .app) that are AI agents or model runners
+KEY_DEVICES = "tanium.ai_processes.devices"   # every endpoint per process, for the AI page's "more" list
+# Process names (without .exe / .app) that are AI agents or model runners; no bare "lms": Intel's LMS.exe is everywhere
 AI_PROCESS = re.compile(
-    r"^(ollama( app)?|lm ?studio|lms|llama(-server|-cli|file|\.cpp)?|vllm|localai|local-ai|gpt4all|jan|koboldcpp|"
+    r"^(ollama( app)?|lm ?studio|llama(-server|-cli|file|\.cpp)?|vllm|localai|local-ai|gpt4all|jan|koboldcpp|"
     r"text-generation-webui|open-webui|claude( code)?|codex|aider|gemini(-cli)?|goose|cursor|windsurf|"
     r"copilot(-language-server|-agent)?|github copilot.*|chatgpt|openai.*|anthropic.*|perplexity|tabnine.*|codeium.*|"
     r"mcp(-server.*)?|.*-mcp(-server)?|mcp-.*)$", re.I)
@@ -52,6 +53,7 @@ async def sync(gw, db: AsyncSession, warnings: list[str]) -> int:
     from api.models.device import Device
     fields = f"name sensorReadings(sensors: {sensor_args([SENSOR])}) {{ columns {{ name values }} }}"
     summary: dict[str, dict] = {}
+    every: dict[str, list[str]] = {}
     running = 0
     try:
         async for page in gw.pages("endpoints", fields, _PAGE):
@@ -72,6 +74,7 @@ async def sync(gw, db: AsyncSession, warnings: list[str]) -> int:
                 for p in procs:
                     s = summary.setdefault(p.lower(), {"name": p, "hosts": 0, "devices": []})
                     s["hosts"] += 1
+                    every.setdefault(p.lower(), []).append(str(dev.id))
                     if len(s["devices"]) < MAX_DEVICES:
                         s["devices"].append({"id": str(dev.id), "hostname": dev.hostname})
             await db.commit()
@@ -83,13 +86,25 @@ async def sync(gw, db: AsyncSession, warnings: list[str]) -> int:
         return 0
     from api.models.settings import AppSetting
     value = json.dumps({"at": datetime.now(timezone.utc).isoformat(), "processes": sorted(summary.values(), key=lambda s: -s["hosts"])})
-    row = (await db.execute(select(AppSetting).where(AppSetting.key == KEY))).scalar_one_or_none()
-    if row is None:
-        db.add(AppSetting(key=KEY, value=value))
-    else:
-        row.value = value
+    for key, val in ((KEY, value), (KEY_DEVICES, json.dumps(every))):
+        row = (await db.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none()
+        if row is None:
+            db.add(AppSetting(key=key, value=val))
+        else:
+            row.value = val
     await db.commit()
     return running
+
+
+async def device_ids(db: AsyncSession, name: str) -> list[str] | None:
+    """Every endpoint seen running this process at the last sync; None when it isn't one (or before that sync)."""
+    from api.models.settings import AppSetting
+    raw = (await db.execute(select(AppSetting.value).where(AppSetting.key == KEY_DEVICES))).scalar_one_or_none()
+    try:
+        ids = (json.loads(raw) if raw else {}).get(name.lower())
+    except (ValueError, AttributeError):
+        return None
+    return ids if isinstance(ids, list) else None
 
 
 async def summary(db: AsyncSession) -> dict | None:

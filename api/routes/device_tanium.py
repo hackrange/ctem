@@ -54,5 +54,11 @@ async def device_tanium(device_id: uuid.UUID, u: User = Depends(require("devices
                       "recent": p.get("recent") or [], "view": patch_view(t)},
             "encryption": {"encrypted": t.get("encrypted"), "bitlocker": t.get("bitlocker") or []} if "encrypted" in t else None,
             "vulns": {"open": open_n, "also_by_scanner": merged_n},
-            "ai_processes": t.get("ai_processes"),   # AI agents seen running (only when the Running Processes pull is on)
+            "ai_processes": ai_now(t.get("ai_processes")),   # AI agents seen running (only when the Running Processes pull is on)
             }
+
+
+def ai_now(procs):
+    """Stored AI process names that still match the pattern (a name dropped from it goes before the next sync)."""
+    from api.integrations.tanium_processes import AI_PROCESS
+    return [p for p in procs if AI_PROCESS.match(str(p))] if isinstance(procs, list) else procs

@@ -30,3 +30,15 @@
   font-size:14px;cursor:pointer;border-radius:8px 8px 0 0;margin-bottom:-1px}
 .dev-tabs button[aria-selected="true"]{color:var(--fg);background:var(--surface);border-color:var(--border);box-shadow:inset 0 2px 0 var(--accent)}
 .dev-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+/* Zscaler tab: a live read in progress (an indeterminate bar, a spinner and the seconds so far) */
+.zs-busy { margin: 8px 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.zs-busy__line { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: .85rem; }
+.zs-busy__secs { margin-left: auto; font-variant-numeric: tabular-nums; }
+.zs-busy__bar { position: relative; height: 4px; margin-top: 8px; overflow: hidden; border-radius: 2px; background: var(--border); }
+.zs-busy__bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: 2px;
+  background: var(--accent, var(--text)); animation: zs-slide 1.2s ease-in-out infinite; }
+@keyframes zs-slide { from { left: -35%; } to { left: 100%; } }
+.zs-app-row.is-loading td { background: var(--surface-hover, rgba(127, 127, 127, .08)); }
+.zs-app-row.is-active td:first-child { box-shadow: inset 3px 0 0 var(--accent, var(--text)); }
+@media (prefers-reduced-motion: reduce) { .zs-busy__bar::after { animation: none; width: 100%; opacity: .5; } }

@@ -34,18 +34,26 @@ async def device_identity(device_id: uuid.UUID, u: User = Depends(require("devic
                           db: AsyncSession = Depends(get_session)):
     if not can(u, "devices.people"):
         raise HTTPException(404)
-    from api.core.encryption import search_hash
-    from api.routes import device_query as dq
     from api.routes.devices import _visible_device
     d = await _visible_device(device_id, u, db)   # 404 for absent and not yours alike
     rec = d.idp_device or {}
-    people: list[dict] = []
+    people = [_person(p, why) for p, why in await device_people(d, db)]
+    return {"device": {k: rec.get(k) for k in _KEEP} if rec else None,
+            "owner_from_idp": bool(rec.get("owner_from_idp")), "people": people}
+
+
+async def device_people(d, db: AsyncSession) -> list[tuple[User, str]]:
+    """Who uses this computer: its assigned user, the user its EDR detected, and identity-provider sign-ins."""
+    from api.core.encryption import search_hash
+    from api.routes import device_query as dq
+    rec = d.idp_device or {}
+    out: list[tuple[User, str]] = []
     seen: set[str] = set()
 
     def add(person, why):
         if person is not None and str(person.id) not in seen:
             seen.add(str(person.id))
-            people.append(_person(person, why))
+            out.append((person, why))
 
     a = dq.assignment(d)
     add(a.user if a is not None else None, "assigned")
@@ -54,5 +62,16 @@ async def device_identity(device_id: uuid.UUID, u: User = Depends(require("devic
     if hashes:
         for p in (await db.execute(select(User).where(User.upn_hash.in_(hashes), User.is_local.is_(False)))).scalars():
             add(p, "signed in (identity provider)")
-    return {"device": {k: rec.get(k) for k in _KEEP} if rec else None,
-            "owner_from_idp": bool(rec.get("owner_from_idp")), "people": people}
+    return out
+
+
+@router.get("/{device_id}/ai-agents")
+async def device_ai_agents(device_id: uuid.UUID, u: User = Depends(require("devices.view")),
+                           db: AsyncSession = Depends(get_session)):
+    """AI agents owned by this computer's people; needs people and AI inventory rights, else 404."""
+    if not (can(u, "devices.people") and can(u, "identity.view")):
+        raise HTTPException(404)
+    from api.core.ai_inventory import device_agents
+    from api.routes.devices import _visible_device
+    d = await _visible_device(device_id, u, db)
+    return {"agents": await device_agents(db, await device_people(d, db))}

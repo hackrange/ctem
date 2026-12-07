@@ -19,8 +19,12 @@
 
   const cols = {
     agents: [['Agent', a => `<b>${esc(a.name)}</b>${a.platform ? `<div class="text-sm text-muted">${esc(a.platform)}</div>` : ''}`],
-      ['Owner', a => a.owner_identity_id ? `<a class="dt-link" href="/identity/person?id=${encodeURIComponent(a.owner_identity_id)}">${esc(a.owner)}</a>`
-        : (a.owner ? esc(a.owner) : '<span class="chip chip--high" style="font-size:.7rem">No owner</span>')],
+      ['Owner', a => {
+        if (!a.owner) return '<span class="chip chip--high" style="font-size:.7rem">No owner</span>';
+        const name = a.owner_identity_id ? `<a class="dt-link" href="/identity/person?id=${encodeURIComponent(a.owner_identity_id)}">${esc(a.owner)}</a>` : esc(a.owner);
+        const sub = [a.owner_email, a.owner_disabled ? 'disabled' : ''].filter(Boolean).join(' · ');
+        return sub ? `${name}<div class="text-sm text-muted">${esc(sub)}</div>` : name;
+      }],
       ['Reach', a => [a.sharing ? esc(a.sharing) : '', a.internet ? 'internet' : ''].filter(Boolean).join(', ') || '--'],
       ['Review', a => chip(a.state)],
       ['Concerns', a => a.concerns.length ? a.concerns.map(c => `<span class="chip chip--high" style="font-size:.7rem;margin:0 4px 2px 0">${esc(c)}</span>`).join('') : '<span class="text-muted">--</span>'],
@@ -34,7 +38,7 @@
       ['Assets', a => n(a.assets)], ['Review', a => chip(a.state)], ['Last reported', a => day(a.last_seen)]],
     running: [['Process', a => `<b class="text-mono">${esc(a.name)}</b>`], ['Endpoints', a => n(a.hosts)],
       ['Running on', a => (a.devices || []).slice(0, 8).map(d => `<a class="dt-link" href="/devices/${encodeURIComponent(d.id)}">${esc(d.hostname)}</a>`).join(', ')
-        + (a.hosts > 8 ? ` <span class="text-muted">and ${esc(n(a.hosts - 8))} more</span>` : '')],
+        + (a.hosts > 8 ? ` <button type="button" class="dt-link" data-run-more="${esc(a.name)}" style="background:none;border:0;padding:0;cursor:pointer">and ${esc(n(a.hosts - 8))} more</button>` : '')],
       ['As of', a => day(a.last_seen)]],
   };
 
@@ -56,7 +60,7 @@
     $('ai-about').textContent = ABOUT[tab];
     const st = $('ai-state').value, q = $('ai-q').value.trim().toLowerCase();
     const rows = (data.sections[tab] || []).filter(r => (!st || (st === 'concerns' ? (r.concerns || []).length : r.state === st))
-      && (!q || [r.name, r.owner, r.vendor, r.platform].filter(Boolean).join(' ').toLowerCase().includes(q)));
+      && (!q || [r.name, r.owner, r.owner_email, r.vendor, r.platform].filter(Boolean).join(' ').toLowerCase().includes(q)));
     const c = cols[tab];
     $('ai-table').innerHTML = rows.length
       ? `<table class="data-table"><thead><tr>${c.map(([h]) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${
@@ -67,7 +71,32 @@
           : 'Nothing matches.'}</p>`;
   }
 
+  // "and N more" on the Running tab: every endpoint running that process (the ones you may see), 200 at a time
+  async function more(btn, offset) {
+    const cell = btn.closest('td'), name = btn.dataset.runMore;
+    btn.disabled = true;
+    btn.textContent = 'Loading...';
+    let d = null;
+    try {
+      const r = await fetch(`/api/v1/ai/running/devices?name=${encodeURIComponent(name)}&offset=${offset}&limit=200`, { headers: { Accept: 'application/json' } });
+      d = r.ok ? await r.json() : null;
+    } catch (e) { d = null; }
+    if (!d) { btn.disabled = false; btn.textContent = 'Could not load. Try again'; return; }
+    let list = cell.querySelector('.ai-run-list');
+    if (!list) {
+      cell.innerHTML = `<div class="ai-run-list" style="max-height:260px;overflow:auto;line-height:1.7"></div>`;
+      list = cell.querySelector('.ai-run-list');
+    }
+    list.insertAdjacentHTML('beforeend', d.devices.map(x => `<a class="dt-link" href="/devices/${encodeURIComponent(x.id)}">${esc(x.hostname || x.id)}</a>`).join(', ') + (offset + d.devices.length < d.total ? ', ' : ''));
+    const shown = offset + d.devices.length;
+    cell.querySelector('.ai-run-foot')?.remove();
+    cell.insertAdjacentHTML('beforeend', `<div class="ai-run-foot text-muted" style="margin-top:4px">${esc(n(shown))} of ${esc(n(d.total))}${shown < d.total
+      ? ` <button type="button" class="dt-link" data-run-more="${esc(name)}" data-offset="${shown}" style="background:none;border:0;padding:0;cursor:pointer">Show more</button>` : ''}</div>`);
+  }
+
   document.addEventListener('click', e => {
+    const m = e.target.closest('[data-run-more]');
+    if (m) { more(m, Number(m.dataset.offset || 0)); return; }
     const b = e.target.closest('.ai-tab, [data-go]');
     if (!b || !data) return;
     tab = b.dataset.tab || b.dataset.go;

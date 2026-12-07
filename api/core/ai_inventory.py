@@ -86,14 +86,47 @@ async def agents(db: AsyncSession) -> list[dict]:
     owners = {(r.data_access_scopes or {}).get("owner_email_hash") for r in rows if isinstance(r.data_access_scopes, dict)} - {None}
     ids = dict((await db.execute(select(IdentityRiskScore.user_email_hash, IdentityRiskScore.id)
                                  .where(IdentityRiskScore.user_email_hash.in_(owners or {""})))).all())
+    from api.routes.identity_people import people_for, person_view
+    who = await people_for(db, owners)   # the directory person behind each owner's email hash, as on the identity pages
     out = []
     for r in rows:
         d = r.data_access_scopes if isinstance(r.data_access_scopes, dict) else {}
         h = d.get("owner_email_hash")
-        out.append({"id": str(r.id), "name": r.app_name, "platform": d.get("platform"), "owner": d.get("owner_display"),
+        p = person_view(who.get(h)) if h else None
+        out.append({"id": str(r.id), "name": r.app_name, "platform": d.get("platform"),
+                    "owner": (p or {}).get("name") or d.get("owner_display"), "owner_email": (p or {}).get("email"),
+                    "owner_masked": d.get("owner_display"), "owner_disabled": bool(p and p.get("disabled")),
                     "owner_identity_id": str(ids[h]) if h in ids else None, "sharing": sharing_label(d.get("sharing")),
                     "internet": bool(d.get("is_connected_to_internet")), "state": state(r), "concerns": concerns(r),
                     "last_seen": _when(r.last_seen), "first_seen": _when(getattr(r, "created_at", None))})
+    return out
+
+
+async def device_agents(db: AsyncSession, people: list) -> list[dict]:
+    """AI agents owned by any of these (User, why) people, matched on email or UPN hash."""
+    from api.models.identity import SaasAppRecord
+    from api.routes.identity_people import person_view
+    by_hash = {}
+    for p, why in people:
+        for h in (p.email_hash, p.upn_hash):
+            if h and h not in by_hash:
+                by_hash[h] = (p, why)
+    if not by_hash:
+        return []
+    rows = (await db.execute(select(SaasAppRecord).where(SaasAppRecord.source == AGENT_SOURCE)
+                             .order_by(SaasAppRecord.app_name).limit(MAX_ROWS))).scalars().all()
+    out = []
+    for r in rows:   # the owner hash is inside encrypted JSON, so it is matched here, not in SQL
+        d = r.data_access_scopes if isinstance(r.data_access_scopes, dict) else {}
+        hit = by_hash.get(d.get("owner_email_hash"))
+        if hit is None:
+            continue
+        p, why = hit
+        v = person_view(p) or {}
+        out.append({"id": str(r.id), "name": r.app_name, "platform": d.get("platform"), "owner": v.get("name"),
+                    "owner_id": v.get("id"), "owner_why": why, "sharing": sharing_label(d.get("sharing")),
+                    "internet": bool(d.get("is_connected_to_internet")), "state": state(r), "concerns": concerns(r),
+                    "last_seen": _when(r.last_seen)})
     return out
 
 
@@ -142,7 +175,8 @@ async def running(db: AsyncSession) -> tuple[list[dict], bool]:
         IntegrationConfig.vendor == Vendor.tanium, IntegrationConfig.is_enabled == True))).all())  # noqa: E712
     s = await tp.summary(db) if on else None
     rows = [{"name": p.get("name"), "hosts": int(p.get("hosts") or 0), "devices": (p.get("devices") or [])[:tp.MAX_DEVICES],
-             "state": "unreviewed", "last_seen": (s or {}).get("at")} for p in (s or {}).get("processes") or []]
+             "state": "unreviewed", "last_seen": (s or {}).get("at")} for p in (s or {}).get("processes") or []
+            if tp.AI_PROCESS.match(str(p.get("name") or ""))]   # a name since dropped from the pattern goes at once
     return rows[:MAX_ROWS], on
 
 

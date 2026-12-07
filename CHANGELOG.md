@@ -7,6 +7,20 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.61.0] - 2026-12-07
+
+### Added
+- **An asset's AI Agents tab.** When anyone who uses a computer (its assigned user, the user its EDR detected, or someone the identity provider saw sign in on it) owns an AI agent, the asset page shows an AI Agents tab listing those agents: platform, owner and how they're tied to the computer, reach, review state, concerns and last seen. It is for cyber and admin (it needs both seeing people on a device and the AI inventory); anyone else, and anyone who can't see the asset, gets a 404 and no tab.
+
+- **The Running AI Agents list shows every endpoint.** "and N more" next to a process is now a link that lists every endpoint running it (the ones you may see), 200 at a time. The Tanium sync keeps the full list for this; until its next run, the link lists the endpoints the summary already had.
+
+### Fixed
+- **Intel's Local Manageability Service showed as a running AI agent.** The bare process name `lms` was matched as LM Studio's command line tool, but `LMS.exe` is part of Intel's Management Engine drivers and runs on most Intel business PCs, so it showed up on nearly every Windows endpoint. It is no longer matched (LM Studio itself still is), and it leaves the AI page and each asset's Tanium tab right away, before the next sync.
+
+### Changed
+- **The AI page names an agent's real owner.** The AI Agents list showed only the masked address its source gave (`******th@acme.example`), which told nobody who to ask. It now matches the owner to the directory person, the same way the identity pages do, and shows their name and email (and whether the account is disabled); search finds owners by email too. Owners with no directory match keep the masked address. The raw address is still not stored with the agent.
+- **Live Zscaler reads show they're working.** Fetch live, Refresh, Load agent details and clicking an app under Troubleshoot with ZDX now show a progress bar with a spinner and the seconds so far, instead of a line of grey text. The clicked app is marked while its timings load and its results scroll into view; a later click replaces an earlier one, and Fetch live can't be pressed twice while a read runs.
+
 ## [1.60.2] - 2026-12-07
 
 ### Fixed
