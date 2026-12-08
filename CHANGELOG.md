@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.65.0] - 2026-12-08
+
+### Added
+- **Create and edit assets in Asset Management.** Every row has **Edit**, which changes who has the asset, its status and shipment, and its serial number, model, location, cost center, stockroom and warranty date in one dialog; a blank field clears it. **New asset** adds a record by device name: one CTEM already knows by that name gets the record, otherwise a device is created with the source *Manual entry*, which the first tool to report that name joins. A serial number already on another asset is refused. The device page links to the same editor, which also gives a device with no record yet its first one. Inventory and admin only, and every change is audited.
+
 ## [1.64.0] - 2026-12-08
 
 ### Added

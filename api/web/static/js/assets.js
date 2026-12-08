@@ -13,7 +13,7 @@ window.AM = (() => {
                  in_stock: 'low', repair: 'medium', returned: 'low', retired: 'low' };
   const CARRIER_CHIP = { delivered: 'low', exception: 'critical', returned: 'high', out_for_delivery: 'info', in_transit: 'info' };
   const PAGE = 100;
-  let state = { view: 'all', q: '', offset: 0 }, summary = null, timer;
+  let state = { view: 'all', q: '', offset: 0 }, summary = null, timer, rowsById = {};
 
   const date = s => (s ? new Date(s).toLocaleDateString() : '');
   const num = n => Number(n || 0).toLocaleString();
@@ -68,8 +68,9 @@ window.AM = (() => {
   }
 
   function actions(r) {
-    if (r.status !== 'shipped') return '';
-    return `<button type="button" class="btn btn--ghost btn--sm" data-act="received" data-id="${esc(r.device_id)}">Received</button>`
+    const edit = `<button type="button" class="btn btn--ghost btn--sm" data-act="edit" data-id="${esc(r.device_id)}">Edit</button> `;
+    if (r.status !== 'shipped') return edit;
+    return edit + `<button type="button" class="btn btn--ghost btn--sm" data-act="received" data-id="${esc(r.device_id)}">Received</button>`
       + (r.tracking_number && summary && summary.carriers.includes(r.carrier)
         ? ` <button type="button" class="btn btn--ghost btn--sm" data-act="track" data-id="${esc(r.device_id)}">Track</button>` : '');
   }
@@ -80,6 +81,7 @@ window.AM = (() => {
     const res = await fetch(`/api/v1/assets/records?${p}`, { headers: J });
     if (!res.ok) { $('am-table').innerHTML = '<p class="text-sm" style="padding:14px">Couldn\'t load records.</p>'; return; }
     const d = await res.json();
+    rowsById = Object.fromEntries(d.records.map(r => [r.device_id, r]));
     $('am-total').textContent = `${num(d.total)} records`;
     $('am-prev').disabled = state.offset === 0;
     $('am-next').disabled = state.offset + PAGE >= d.total;
@@ -125,10 +127,15 @@ window.AM = (() => {
     });
     $('am-table').addEventListener('click', e => {
       const b = e.target.closest('button[data-act]');
-      if (b) act(b.dataset.act, b.dataset.id);
+      if (!b) return;
+      if (b.dataset.act === 'edit') AssetEdit.edit(rowsById[b.dataset.id]);
+      else act(b.dataset.act, b.dataset.id);
     });
     $('am-export').addEventListener('click', () => { location.href = `/api/v1/assets/export.csv?view=${encodeURIComponent(state.view)}`; });
     refresh();
+    const ed = new URLSearchParams(location.search).get('edit');   // from a device page
+    if (ed) fetch(`/api/v1/assets/${encodeURIComponent(ed)}`, { headers: J })
+      .then(r => (r.ok ? r.json() : null)).then(r => { if (r) AssetEdit.edit(r); });
   });
   return { refresh, $ };
 })();

@@ -145,7 +145,8 @@
     const opt = (v, l, cur) => `<option value="${esc(v)}"${v === (cur || '') ? ' selected' : ''}>${esc(l)}</option>`;
     const carriers = Object.entries(CARRIERS).map(([k, [l]]) => opt(k, l, st.carrier)).join('');
     const statuses = Object.entries(LABELS).map(([k, [l]]) => opt(k, l, st.status)).join('');
-    return `${view}${editLink('ed-status')}${assetLines(st)}
+    const more = `<div style="font-size:.72rem"><a class="dt-link" href="/assets?edit=${encodeURIComponent(d.id)}">Edit warranty, serial, location and other details</a></div>`;
+    return `${view}${editLink('ed-status')}${assetLines(st)}${more}
       ${editor('ed-status', `
         <select id="st-status" class="filter-select" aria-label="Status">
           ${opt('', 'In use', st.status)}${statuses}

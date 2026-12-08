@@ -102,6 +102,7 @@ def create_app() -> FastAPI:
     from api.routes.assets import router as assets_router
     from api.routes.assets_admin import router as assets_admin_router
     from api.routes.assets_import import router as assets_import_router
+    from api.routes.assets_edit import router as assets_edit_router
     from api.routes.devices import router as devices_router
     from api.routes.device_trend import router as device_trend_router
     from api.routes.integrations import router as integrations_router
@@ -196,6 +197,7 @@ def create_app() -> FastAPI:
     app.include_router(assets_import_router)   # /import/... before assets' /{device_id}/...
     app.include_router(assets_admin_router)
     app.include_router(assets_router)
+    app.include_router(assets_edit_router)   # after it: /{device_id} must not shadow /summary
     app.include_router(device_assign_router)  # before devices so /assignable-users never hits /{device_id}
     app.include_router(devices_router)
     app.include_router(device_trend_router)
