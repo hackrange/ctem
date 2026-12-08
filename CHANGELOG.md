@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.71.0] - 2026-12-08
+
+### Changed
+- **Fixes gets the per-tab filters and a Cloud tab.** Code adds Category (SAST, open-source package, secret, infrastructure as code), Organization, Application and Repository; the new Cloud tab lists the cloud configuration fixes and filters by resource type. Each pick narrows the fixes and their asset and finding counts, stays in the page link, and is checked against what the viewer may see (an unknown or hidden name is refused the same way, and the page drops a stale one from an old link). A fix's "View the assets" button opens the cloud resource list for cloud fixes.
+
 ## [1.70.0] - 2026-12-08
 
 ### Changed

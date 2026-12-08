@@ -22,11 +22,11 @@ window.VdPicks = (() => {
   }
 
   const labels = {};   // key -> {value: label}, for the subtitle
-  function options(key, items, cur) {   // items: [[value, label]]
+  function options(key, items, cur, id = SEL[key], first = ALL[key]) {   // items: [[value, label]]
     labels[key] = Object.fromEntries(items);
-    const sel = $(SEL[key]);
+    const sel = $(id);
     sel.replaceChildren();
-    [['', ALL[key]], ...items].forEach(([v, t]) => {
+    [['', first], ...items].forEach(([v, t]) => {
       const o = document.createElement('option');
       o.value = v;
       o.textContent = t;
@@ -35,9 +35,28 @@ window.VdPicks = (() => {
     sel.value = items.some(([v]) => v === cur) ? cur : '';
   }
 
-  // f: the answer's filters; picks: the dashboard's picks object
+  // Organization, application and repository, for a page that lets this module run them (bind's lists option);
+  // the dashboard and SLA report run their own. Organization and application narrow the repository list.
+  let lists = false, repos = [];
+  function repoOptions(picks) {
+    const list = repos.filter(r => (!picks.org || r.org === picks.org) && (!picks.app || (r.apps || []).includes(picks.app)));
+    if (picks.repo && !list.some(r => r.name === picks.repo)) picks.repo = '';   // not under the organization or application picked
+    options('repo', list.map(r => [r.name, r.name]), picks.repo, 'vd-repo',
+            list.length === repos.length ? 'All repositories' : `All ${list.length} matching repositories`);
+  }
+  function fillLists(c, picks) {
+    repos = c.repos || [];
+    options('org', (c.orgs || []).map(v => [v, v]), picks.org, 'vd-org', 'All organizations');
+    options('app', (c.apps || []).map(v => [v, v]), picks.app, 'vd-app', 'All applications');
+    $('vd-org').closest('label').hidden = !(c.orgs || []).length;
+    $('vd-app').closest('label').hidden = !(c.apps || []).length;   // no application tags mapped on any repository
+    repoOptions(picks);
+  }
+
+  // f: the answer's filters; picks: the page's picks object
   function fill(f, picks) {
     if (!f) return;
+    if (f.code && lists) fillLists(f.code, picks);
     if (f.code) options('category', (f.code.categories || []).map(c => [c.value, c.label]), picks.category);
     if (f.web) options('site', (f.web.sites || []).map(s => [s, s]), picks.site);
     if (f.cloud) options('resource_type', (f.cloud.resource_types || []).map(r => [r.value, r.label]), picks.resource_type);
@@ -53,8 +72,21 @@ window.VdPicks = (() => {
     ['vd-org', 'vd-app', 'vd-repo', ...Object.values(SEL)].forEach(id => { if ($(id)) $(id).value = ''; });
   }
 
-  function bind(picks, reload) {
+  function bind(picks, reload, opts = {}) {
     Object.entries(SEL).forEach(([k, id]) => $(id).addEventListener('change', () => { picks[k] = $(id).value; reload(); }));
+    if (!opts.lists) return;
+    lists = true;
+    ['org', 'app', 'repo'].forEach(k => $(`vd-${k}`).addEventListener('change', () => {
+      picks[k] = $(`vd-${k}`).value;
+      if (k !== 'repo') repoOptions(picks);
+      else if (picks.repo && !picks.org) {   // a repository picked first fills in its organization
+        const r = repos.find(x => x.name === picks.repo);
+        if (r && r.org) { picks.org = r.org; $('vd-org').value = r.org; }
+      }
+      reload();
+    }));
+    const btn = $('vd-code-clear');
+    if (btn) btn.addEventListener('click', () => { clear(picks); repoOptions(picks); reload(); });
   }
 
   // " (acme/api, application Shop, Secret)" for the subtitle; '' when nothing is picked

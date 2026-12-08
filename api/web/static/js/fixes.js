@@ -4,7 +4,8 @@
   const $ = id => document.getElementById(id);
   const n = v => (v == null ? '--' : Number(v).toLocaleString());
   const init = new URLSearchParams(location.search);
-  const KINDS = ['infra', 'code', 'all'];
+  const KINDS = ['infra', 'code', 'cloud', 'all'];
+  const picks = VdPicks.fromLink(init);   // the tab's own filters (Code: category, org, app, repo; Cloud: resource type)
   let kind = KINDS.includes(init.get('kind')) ? init.get('kind') : 'infra';
   let sev = ['kev', 'critical', 'exploitable'].includes(init.get('severity')) ? init.get('severity') : '';
   let sort = 'risk', offset = 0, picked = init.get('key') || '', pending = null;
@@ -15,6 +16,7 @@
     slaChip.querySelector('button').addEventListener('click', () => { pastSla = false; slaChip.hidden = true; offset = 0; load(); });
   }
   const LIMIT = 50;
+  const ASSET_LIST = { github_code_review: 'repositories', rapid7_cloudsec: 'cloud' };   // the device list a fix's assets open in
   const pctText = v => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : '0');
   $('fx-q').value = init.get('q') || '';
 
@@ -26,6 +28,7 @@
     if (sev) q.set('severity', sev);
     if (pastSla) q.set('past_sla', '1');
     if ($('fx-q').value.trim()) q.set('q', $('fx-q').value.trim());
+    VdPicks.query(kind, picks).forEach(([k, v]) => q.set(k, v));
     if (picked) q.set('key', picked);
     history.replaceState(null, '', `?${q}`);
   }
@@ -33,15 +36,18 @@
   async function get(url) {
     const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: pending && pending.signal });
     if (r.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return null; }
+    if (r.status === 422 && VdPicks.query(kind, picks).length) return { stale: true };   // a pick from an old link
     if (!r.ok) throw new Error(r.status);
     return r.json();
   }
 
   async function load() {
     remember();
+    VdPicks.show(kind === 'all' ? '' : kind);
     if (pending) pending.abort();
     const mine = pending = new AbortController();
     const q = new URLSearchParams({ kind, sort, limit: LIMIT, offset });
+    VdPicks.query(kind, picks).forEach(([k, v]) => q.set(k, v));
     if (sev) q.set('severity', sev);
     if (pastSla) q.set('past_sla', '1');
     if ($('fx-q').value.trim()) q.set('q', $('fx-q').value.trim());
@@ -49,6 +55,8 @@
     try {
       const d = await get(`/api/v1/fixes?${q}`);
       if (mine !== pending || !d) return;
+      if (d.stale) { VdPicks.clear(picks); pending = null; return load(); }   // no longer there, or not yours
+      VdPicks.fill(d.filters, picks);
       rows(d);
     } catch (e) {
       if (mine !== pending || e.name === 'AbortError') return;
@@ -100,7 +108,7 @@
           <div class="text-sm text-muted">${d.kind ? `${esc(d.kind)} · ` : ''}from ${esc(String(d.source).replace(/_/g, ' '))} ·
             resolves ${esc(n(d.vulns.length))} vulnerabilities${kev ? ` (${esc(n(kev))} known exploited)` : ''} on ${esc(n(d.devices))} assets</div></div>
         <div style="display:flex;gap:8px;flex-shrink:0">
-          <a class="btn btn--primary btn--sm" href="/devices?asset=${d.source === 'github_code_review' ? 'repositories' : 'hosts'}&fix=${encodeURIComponent(d.key)}">View the ${esc(n(d.devices))} assets</a>
+          <a class="btn btn--primary btn--sm" href="/devices?asset=${ASSET_LIST[d.source] || 'hosts'}&fix=${encodeURIComponent(d.key)}">View the ${esc(n(d.devices))} assets</a>
           <button type="button" class="btn btn--ghost btn--sm" id="fx-close">Close</button></div></div>
       ${d.steps ? `<div class="fx-steps">${esc(d.steps)}</div>` : ''}
       ${d.links.length ? `<div class="text-sm">${d.links.map(u => `<a class="dt-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\//, '').slice(0, 80))}</a>`).join('<br>')}</div>` : ''}
@@ -135,6 +143,7 @@
     detail(tr.dataset.key);
   });
 
+  VdPicks.bind(picks, () => { offset = 0; load(); }, { lists: true });
   press('fx-kind', 'kind', kind);
   press('fx-sev', 'sev', sev);
   load();

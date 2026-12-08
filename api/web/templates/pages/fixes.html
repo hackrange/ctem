@@ -18,6 +18,11 @@
 .fx-steps{white-space:pre-wrap;font-size:13.5px;line-height:1.5;margin:10px 0;max-height:260px;overflow:auto}
 .fx-bar{height:6px;border-radius:3px;background:var(--critical, #d9363e);opacity:.8}
 tr.is-picked td{background:var(--accent-dim)}
+.fx-picks{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin:-4px 0 14px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:10px}
+.fx-picks[hidden],.fx-picks label[hidden],.fx-picks [data-kinds][hidden]{display:none}
+.fx-picks .vd-picks{display:contents}
+.fx-picks label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted);min-width:0}
+.fx-picks select{min-width:200px;max-width:min(420px,100%)}
 </style>
 {% endblock %}
 
@@ -31,6 +36,7 @@ tr.is-picked td{background:var(--accent-dim)}
     <div class="fx-seg" id="fx-kind" role="group" aria-label="Which fixes">
       <button type="button" data-kind="infra" aria-pressed="true">Infrastructure</button>
       <button type="button" data-kind="code" aria-pressed="false">Code</button>
+      <button type="button" data-kind="cloud" aria-pressed="false" title="Cloud configuration fixes from the CSPM tool">Cloud</button>
       <button type="button" data-kind="all" aria-pressed="false">All</button>
     </div>
     <div class="fx-seg" id="fx-sev" role="group" aria-label="Show">
@@ -43,6 +49,20 @@ tr.is-picked td{background:var(--accent-dim)}
     <input id="fx-q" type="search" class="search-bar" placeholder="Search fixes" aria-label="Search fixes" maxlength="120" style="max-width:220px">
     <a class="btn btn--ghost btn--sm" href="/vulns/dashboard">Vulnerability Dashboard</a>
   </div>
+</div>
+
+<!-- The tab's own filters: Code by category, organization, application and repository; Cloud by resource type
+     (static/js/vuln_dashboard_picks.js, shared with the Vulnerability Dashboard and SLA Report) -->
+<div class="fx-picks" id="vd-code-row" role="group" aria-label="Filters for this tab" hidden>
+  <label data-kinds="code">Category<select id="vd-category" class="filter-select"><option value="">All categories</option></select></label>
+  <span class="vd-picks" data-kinds="code">
+  <label>Organization<select id="vd-org" class="filter-select"><option value="">All organizations</option></select></label>
+  <label>Application<select id="vd-app" class="filter-select"><option value="">All applications</option></select></label>
+  <label>Code repository<select id="vd-repo" class="filter-select" style="min-width:280px"><option value="">All repositories</option></select></label>
+  </span>
+  <label data-kinds="web">Site<select id="vd-site" class="filter-select"><option value="">All sites</option></select></label>
+  <label data-kinds="cloud">Resource type<select id="vd-rtype" class="filter-select"><option value="">All resource types</option></select></label>
+  <button type="button" class="btn btn--ghost btn--sm" id="vd-code-clear">Clear</button>
 </div>
 
 <section id="fx-detail" class="fx-detail" hidden aria-live="polite"></section>
@@ -70,5 +90,6 @@ tr.is-picked td{background:var(--accent-dim)}
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{{ static('js/vuln_dashboard_picks.js') }}"></script>
 <script src="{{ static('js/fixes.js') }}"></script>
 {% endblock %}

@@ -105,3 +105,36 @@ def device_cond(kind: str, picks: dict):
     if kind == "cloud" and picks.get("resource_type"):
         return rtype_cond(picks["resource_type"])
     return None
+
+
+class UnknownPick(ValueError):
+    """A pick that isn't on this viewer's own list: missing and out of scope look the same."""
+
+
+async def checked(db, scope, kind: str, org=None, app=None, repo=None, category=None, site=None, resource_type=None):
+    """The tab's picks, checked against what this viewer may see, as (picks for vuln_dashboard._where or None, the
+    tab's choices). Picks for another tab are ignored. Raises UnknownPick for a name not on the viewer's list."""
+    picks: dict = {}
+    if kind == "code":
+        from api.core import vuln_dashboard as vd
+        opts = await vd.code_filters(db, scope)
+        tags = next((a["tags"] for a in opts["apps"] if a["value"] == app), None) if app else None
+        if (org and org not in opts["orgs"]) or (repo and repo not in {r["name"] for r in opts["repos"]}) or (app and tags is None):
+            raise UnknownPick("unknown organization, application or repository")
+        picks = {k: v for k, v in (("org", org), ("repo", repo), ("app_tags", tags), ("category", category)) if v}
+        choices = {"code": {"orgs": opts["orgs"], "apps": [a["value"] for a in opts["apps"]],
+                            "repos": [{"name": r["name"], "org": r["org"], "apps": r["apps"]} for r in opts["repos"]],
+                            "categories": [{"value": k, "label": v} for k, v in CATEGORIES.items()]}}
+    elif kind == "web":
+        names = await sites(db, scope)
+        if site and site not in names:
+            raise UnknownPick("unknown site")
+        picks, choices = ({"site": site} if site else {}), {"web": {"sites": names}}
+    elif kind == "cloud":
+        types = await resource_types(db, scope)
+        if resource_type and resource_type not in {r["value"] for r in types}:
+            raise UnknownPick("unknown resource type")
+        picks, choices = ({"resource_type": resource_type} if resource_type else {}), {"cloud": {"resource_types": types}}
+    else:
+        choices = {}
+    return picks or None, choices

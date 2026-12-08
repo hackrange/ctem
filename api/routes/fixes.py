@@ -6,12 +6,13 @@ from __future__ import annotations
 import json
 import logging
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.device_scope import device_scope
 from api.core import vuln_dashboard as vd
+from api.core import vuln_type_conds as vt
 from api.core.db import get_session
 from api.models.user import User
 from api.models.vuln import Finding, Fix, Vulnerability
@@ -24,12 +25,16 @@ _SORTS = {"risk", "findings", "devices", "vulns", "kev", "pct"}
 CACHE_SECONDS = 900
 
 
-async def _ranked(db, kind: str, source: str | None, scope, viewer: str, past_sla: bool = False) -> list[dict]:
-    """Every fix with its open counts, for one tab, source and viewer (cached 15 minutes; the list is small)."""
+async def _ranked(db, kind: str, source: str | None, scope, viewer: str, past_sla: bool = False, picks: dict | None = None) -> list[dict]:
+    """Every fix with its open counts, for one tab, source, tab picks and viewer (cached 15 minutes; the list is small)."""
+    import hashlib
+
     import redis.asyncio as aioredis
 
     from api.core.config import get_settings
-    ck = f"fixes:v1:{kind}:{source or '-'}:{'sla' if past_sla else '-'}:{viewer if scope is not None else 'all'}"   # viewer carries their access (see list_fixes)
+    # names can be long and hold ":"; a digest keeps the key short and unambiguous
+    pk = hashlib.sha256(json.dumps(picks, sort_keys=True).encode()).hexdigest()[:24] if picks else "-"
+    ck = f"fixes:v2:{kind}:{source or '-'}:{'sla' if past_sla else '-'}:{pk}:{viewer if scope is not None else 'all'}"   # viewer carries their access (see list_fixes)
     r = aioredis.from_url(get_settings().redis_url)
     try:
         try:
@@ -41,7 +46,7 @@ async def _ranked(db, kind: str, source: str | None, scope, viewer: str, past_sl
                     return body["rows"]
         except Exception:  # noqa: BLE001 -- no Redis means no cache, not no list
             log.warning("fixes cache unavailable")
-        w = vd._where(source, None, kind) + vd.scoped(scope)
+        w = vd._where(source, None, kind, picks) + vd.scoped(scope)
         if past_sla:   # only findings open longer than their severity's SLA: the fixes that clear the breaches
             from api.dashboards.m_posture import _past_sla
             w.append(_past_sla())
@@ -83,13 +88,24 @@ async def list_fixes(u: User = Depends(_viewer), db: AsyncSession = Depends(get_
                      severity: str | None = Query(None, pattern="^(critical|high|kev|exploitable)$"),
                      past_sla: bool = Query(False, description="Only findings past their SLA"),
                      sort: str = Query("risk", max_length=16),
+                     org: str | None = Query(None, max_length=200), app: str | None = Query(None, max_length=128),
+                     repo: str | None = Query(None, max_length=253),
+                     category: str | None = Query(None, pattern="^(sast|package|secret|iac)$"),
+                     resource_type: str | None = Query(None, pattern=vt.RTYPE.pattern),
                      limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100000)):
     if source and source not in vd.SOURCES:
         return {"ok": False, "error": "Unknown source"}
     scope = await device_scope(u, db)
     from api.auth.device_scope import access_key
     viewer = f"{u.id}.{await access_key(u, db)}" if scope is not None else str(u.id)   # lost access is never served from cache
-    rows = await _ranked(db, kind, source, scope, viewer, past_sla)
+    # The tab's own picks (Code: category, organization, application, repository; Cloud: resource type), checked
+    # against what this person may see: a missing name and a hidden one get the same 422
+    try:
+        picks, choices = await vt.checked(db, scope, kind, org=org, app=app, repo=repo, category=category,
+                                          resource_type=resource_type)
+    except vt.UnknownPick as e:
+        raise HTTPException(422, detail=str(e)) from None
+    rows = await _ranked(db, kind, source, scope, viewer, past_sla, picks)
     fixable = sum(r["findings"] for r in rows)   # open findings with a known fix, before search and filters
     rows = [{**r, "pct": round(r["findings"] * 100.0 / fixable, 2) if fixable else 0.0} for r in rows]
     if q:
@@ -100,7 +116,7 @@ async def list_fixes(u: User = Depends(_viewer), db: AsyncSession = Depends(get_
     rows = sorted(rows, key=lambda r: r[sort if sort in _SORTS else "risk"], reverse=True)
     covered = sum(r["findings"] for r in rows)
     return {"total": len(rows), "findings_covered": covered, "fixable_findings": fixable, "fixes": rows[offset:offset + limit],
-            "scoped": scope is not None}
+            "scoped": scope is not None, "filters": choices}
 
 
 @router.get("/detail")
