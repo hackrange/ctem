@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core import sla_report as sr
 from api.core import vuln_dashboard as vd
+from api.core import vuln_type_conds as vt
 from api.core.db import get_session
 from api.models.device import DeviceType
 from api.models.user import User
@@ -47,7 +48,10 @@ class _Filters:
                  source: list[str] | None = Query(None), device_type: list[str] | None = Query(None),
                  org: str | None = Query(None, max_length=200), app: str | None = Query(None, max_length=128),
                  repo: str | None = Query(None, max_length=253),
-                 exec_owner: list[str] | None = Query(None), tech_owner: list[str] | None = Query(None)):
+                 exec_owner: list[str] | None = Query(None), tech_owner: list[str] | None = Query(None),
+                 category: str | None = Query(None, pattern="^(sast|package|secret|iac)$"),
+                 site: str | None = Query(None, max_length=253),
+                 resource_type: str | None = Query(None, pattern=vt.RTYPE.pattern)):
         source, device_type = _picks(source, 64), _picks(device_type, 32)
         if any(x not in vd.SOURCES for x in source):
             raise HTTPException(422, detail="unknown source")
@@ -61,12 +65,17 @@ class _Filters:
         self.sources = sorted(source)
         self.device_types = sorted(device_type) if kind in ("infra", "all") else []
         self.org, self.app, self.repo = org or None, app or None, repo or None
+        # each tab's own pick (Code: category; Web apps: site; Cloud: resource type); one left from another tab is ignored
+        self.category, self.site, self.resource_type = category or None, site or None, resource_type or None
         self.owners = {k: sorted(_picks(v), key=str.lower) for k, v in (("exec_owner", exec_owner), ("tech_owner", tech_owner))}
 
     def described(self) -> dict:
         """The filters as words, for an export's cover: each multi-pick joined with commas."""
         return {"source": ", ".join(x.replace("_", " ") for x in self.sources), "device_type": ", ".join(self.device_types),
                 "org": self.org or "", "app": self.app or "", "repo": self.repo or "",
+                "category": vt.CATEGORIES.get(self.category or "", "") if self.kind == "code" else "",
+                "site": (self.site or "") if self.kind == "web" else "",
+                "resource_type": vt.rtype_label(self.resource_type) if self.kind == "cloud" and self.resource_type else "",
                 "exec_owner": ", ".join(self.owners["exec_owner"]), "tech_owner": ", ".join(self.owners["tech_owner"])}
 
     async def resolve(self, u: User, db: AsyncSession) -> tuple[list, tuple]:
@@ -91,6 +100,22 @@ class _Filters:
                     or (self.app and tags is None):
                 raise HTTPException(422, detail="unknown organization, application or repository")
             code = {k: v for k, v in (("org", self.org), ("repo", self.repo), ("app_tags", tags)) if v} or None
+        # The tab's own choices, limited to what this person may see; a pick not on them is the same 422 as a missing one
+        self.pick_opts = {}
+        if self.kind == "code":
+            self.pick_opts = {"code": {"categories": [{"value": k, "label": v} for k, v in vt.CATEGORIES.items()]}}
+            if self.category:
+                code = {**(code or {}), "category": self.category}
+        elif self.kind == "web":
+            self.pick_opts = {"web": {"sites": await vt.sites(db, scope)}}
+            if self.site and self.site not in self.pick_opts["web"]["sites"]:
+                raise HTTPException(422, detail="unknown site")
+            code = {"site": self.site} if self.site else None
+        elif self.kind == "cloud":
+            self.pick_opts = {"cloud": {"resource_types": await vt.resource_types(db, scope)}}
+            if self.resource_type and self.resource_type not in {r["value"] for r in self.pick_opts["cloud"]["resource_types"]}:
+                raise HTTPException(422, detail="unknown resource type")
+            code = {"resource_type": self.resource_type} if self.resource_type else None
         self.sla = await sla.load(db)
         filters = vd._where(self.sources or None, None, self.kind, code) + vd.scoped(scope)
         roles = await tag_roles.ensure(db)
@@ -120,6 +145,8 @@ class _Filters:
             filters.append(Finding.device_id.in_(select(DeviceTag.device_id).join(Tag, Tag.id == DeviceTag.tag_id)
                                                  .where(Tag.name.in_(names[:500]))))
         key = (self.start, self.end, self.basis, self.kind, tuple(self.sources), tuple(self.device_types), self.org, self.app, self.repo,
+               self.category if self.kind == "code" else None, self.site if self.kind == "web" else None,
+               self.resource_type if self.kind == "cloud" else None,
                tuple(self.owners["exec_owner"]), tuple(self.owners["tech_owner"]), self.has_vdi, tag_roles.fingerprint(roles),
                tuple(sorted(self.sla.items())), access)
         return filters, key
@@ -134,7 +161,7 @@ async def report(f: _Filters = Depends(), u: User = Depends(_viewer), db: AsyncS
     srcs = [s for s in vd.SOURCES if s in used]
     return {**out, "from": f.start.isoformat(), "to": f.end.isoformat(), "basis": f.basis, "kind": f.kind,
             "filters": {"sources": srcs, "by_type": sources_by_domain(srcs), "device_types": list(DeviceType.__members__),
-                        "virtual_desktops": f.has_vdi, "owners": f.owner_opts},
+                        "virtual_desktops": f.has_vdi, "owners": f.owner_opts, **f.pick_opts},
             "can": {"ppt": can(u, "reports.ppt"), "templates": can(u, "reports.templates")}}
 
 
@@ -182,7 +209,7 @@ async def warm(db: AsyncSession) -> int:
     for kind in ("infra", "all"):
         for start, end in presets(datetime.now(timezone.utc).date()):
             f = _Filters(start=start, end=end, basis="due", kind=kind, source=[], device_type=[], org=None, app=None,
-                         repo=None, exec_owner=[], tech_owner=[])
+                         repo=None, exec_owner=[], tech_owner=[], category=None, site=None, resource_type=None)
             filters, key = await f.resolve_for(db, None, "")
             await sr.summary(db, f.lo, f.hi, f.basis, f.sla, filters, key=key, fresh=True)
             await page(db, f, filters, key, None, None, "over", 50, 0, fresh=True)

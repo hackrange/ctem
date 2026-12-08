@@ -38,7 +38,8 @@
 .sr-exports{display:inline-flex;gap:8px;flex-wrap:nowrap}
 .sr-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin:-4px 0 16px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:10px}
 .sr-bar[hidden]{display:none}
-.sr-bar label[hidden]{display:none}
+.sr-bar label[hidden],.sr-bar [data-kinds][hidden]{display:none}
+.sr-bar .vd-picks{display:contents}
 .sr-bar label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted);min-width:0}
 .sr-bar input[type=date]{padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--fg)}
 .sr-bar select{min-width:160px}
@@ -115,10 +116,17 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
   </div>
 </div>
 
-<div class="sr-bar" id="vd-code-row" role="group" aria-label="Code filters" hidden>
+<!-- The tab's own filters: Code by category, organization, application and repository; Web apps by site; Cloud by
+     resource type (static/js/vuln_dashboard_picks.js, shared with the Vulnerability Dashboard) -->
+<div class="sr-bar" id="vd-code-row" role="group" aria-label="Filters for this tab" hidden>
+  <label data-kinds="code">Category<select id="vd-category" class="filter-select"><option value="">All categories</option></select></label>
+  <span class="vd-picks" data-kinds="code">
   <label>Organization<select id="vd-org" class="filter-select"><option value="">All organizations</option></select></label>
   <label>Application<select id="vd-app" class="filter-select"><option value="">All applications</option></select></label>
   <label>Code repository<select id="vd-repo" class="filter-select" style="min-width:280px"><option value="">All repositories</option></select></label>
+  </span>
+  <label data-kinds="web">Site<select id="vd-site" class="filter-select" style="min-width:280px"><option value="">All sites</option></select></label>
+  <label data-kinds="cloud">Resource type<select id="vd-rtype" class="filter-select"><option value="">All resource types</option></select></label>
   <button type="button" class="btn btn--ghost btn--sm" id="vd-code-clear">Clear</button>
 </div>
 
@@ -156,5 +164,6 @@ button.vd-kpi{font:inherit;text-align:left;cursor:pointer}
 <script src="{{ static('js/pdf_download.js') }}"></script>
 <script src="{{ static('js/multi_pick.js') }}"></script>
 <script src="{{ static('js/sla_ppt.js') }}"></script>
+<script src="{{ static('js/vuln_dashboard_picks.js') }}"></script>
 <script src="{{ static('js/sla_report.js') }}"></script>
 {% endblock %}

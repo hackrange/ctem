@@ -369,7 +369,7 @@ async def preview(body: PreviewIn, u: User = Depends(_admin), db: AsyncSession =
         raise HTTPException(422, detail="Pick both dates.") from None
     try:
         f = _Filters(start=start, end=end, basis="due", kind=body.kind, source=[], device_type=[], org=None, app=None, repo=None,
-                     exec_owner=[], tech_owner=[])
+                     exec_owner=[], tech_owner=[], category=None, site=None, resource_type=None)
     except HTTPException:
         raise
     filters, key = await f.resolve(u, db)

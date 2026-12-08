@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.69.0  
+> Version: 1.70.0  
 > License: MIT
 
 ## Install
@@ -96,7 +96,7 @@ impact       = CVSS and asset criticality                                       
 | CISA KEV override | The default risk model rates a KEV flaw at the top of likelihood; with the classic model turned on, KEV findings floor at 75/100 |
 | KEV + EPSS enrichment | Daily CISA KEV flags and FIRST EPSS scores, refreshed again after every sync (`THREAT_FEEDS_ENABLED=false` to turn off) |
 | Drill-down lists | Device and vulnerability lists with server-side paging, sorting, search, and detail pages (devices -> findings, vulnerabilities -> affected devices) |
-| Per-type vulnerability filters | The vulnerability list and dashboard filter by type (the list's columns follow it too): Code by category (SAST, package, secret, IaC), organization, application and repository; Web apps by site; Cloud by resource type; Infrastructure by KEV, pentest, CVSS and location |
+| Per-type vulnerability filters | The vulnerability list, dashboard and SLA report filter by type (the list's columns follow it too): Code by category (SAST, package, secret, IaC), organization, application and repository; Web apps by site; Cloud by resource type; Infrastructure by KEV, pentest, CVSS and location |
 | CSV export | Every list exports all matching rows with its current filters and sort; formula-injection safe |
 | Findings report and Broad Exception | Each vulnerability downloads as a findings report PDF (plain-language executive summary with an everyday example, potential risks, environment-by-age heat chart, fixes simplest first, compensating controls, every affected resource) and a fillable Broad Exception PDF the owner can answer, save and send back (what types of data the resources hold, from public to PII, SPII, PHI, PCI and secrets; questions that challenge the setup; what an exception needs; sign-off). AI writes the narrative when it is turned on, from kinds and counts only, never names, accounts or addresses; built-in text otherwise. Same permissions and asset scope as the page |
 | Broad Exception requests | The detailed, attested exception request. Admin and cyber send it as a link to an online form the owner answers without an account; everyone else who may ask for exceptions uses "Create an exception" on a vulnerability (or several ticked in the list) and fills in the same form inside CTEM. Answers save as they are typed, every question and a proposal (fix, time-limited exception, or keep with added controls) are required, and submitting needs an attestation (name, title, email confirmed with an emailed code for links or by sign-in inside CTEM, typed signature). The response is locked and sealed (HMAC) and printable as a PDF. A proposed exception or added controls becomes a pending exception for admin or cyber on exactly the assets the request covers. Links last up to 30 days, can be withdrawn or sent again (emailed or copied, audited, at most 10 emails a link), and their key is kept encrypted and looked up by its hash |

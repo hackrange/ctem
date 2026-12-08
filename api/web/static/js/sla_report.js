@@ -10,7 +10,7 @@
   const init = new URLSearchParams(location.search);
   const remembered = (() => { try { return localStorage.getItem('ctem.vulnType'); } catch (e) { return null; } })();
   let kind = KINDS.includes(init.get('kind')) ? init.get('kind') : KINDS.includes(remembered) ? remembered : 'infra';
-  const code = { org: init.get('org') || '', app: init.get('app') || '', repo: init.get('repo') || '' };
+  const code = VdPicks.fromLink(init);   // the tab's picks (Code: org, app, repo, category; Web: site; Cloud: resource type)
   let codeOpts = null, allSources = [], byType = {}, hostTypes = [], filled = false, data = null, page = 0, pending = null, listReq = null;
   const PAGE = 50;
   const LOW_BREACH = '#64748b';   // low breaches in slate on the met-and-breached chart: green there means met
@@ -79,7 +79,7 @@
     if (kind === 'infra' || kind === 'all') addAll('device_type', pick.type.values());
     addAll('exec_owner', pick.exec.values());
     addAll('tech_owner', pick.tech.values());
-    if (kind === 'code') Object.entries(code).forEach(([k, v]) => v && p.set(k, v));
+    VdPicks.query(kind, code).forEach(([k, v]) => p.set(k, v));
     return p;
   }
   window.slaParams = params;   // the PowerPoint dialog (sla_ppt.js) builds its deck from this same selection
@@ -130,8 +130,8 @@
         if (/owner/.test(msg) && (pick.exec.values().length || pick.tech.values().length)) {   // an owner from an old link
           pick.exec.setValues([]); pick.tech.setValues([]); pending = null; return load();
         }
-        if (kind === 'code' && (code.org || code.app || code.repo) && /organization/.test(msg)) {
-          code.org = code.app = code.repo = ''; pending = null; return load();
+        if (VdPicks.query(kind, code).length && /organization|site|resource type/.test(msg)) {   // a pick from an old link
+          VdPicks.clear(code); repoOptions(); pending = null; return load();
         }
         throw new Error(msg || 'Those filters are not valid.');
       }
@@ -140,6 +140,7 @@
       if (mine !== pending) return;
       data = got;
       fillFilters(got.filters);
+      VdPicks.fill(got.filters, code);
       if (window.SlaPpt) window.SlaPpt.allow(got.can || {});
       status('');
       $('sr-grid').hidden = false;
@@ -310,7 +311,7 @@
     if (Object.values(pick).some(mp => mp.values().length)) setTimeout(load);
   }
   async function codeFilters() {
-    $('vd-code-row').hidden = kind !== 'code';
+    VdPicks.show(kind);
     if (kind !== 'code' || codeOpts) return;
     try {
       const f = await (await fetch('/api/v1/vuln-dashboard/code-filters', { headers: { Accept: 'application/json' } })).json();
@@ -337,7 +338,8 @@
     if (k !== 'repo') repoOptions();
     load();
   }));
-  $('vd-code-clear').addEventListener('click', () => { code.org = code.app = code.repo = ''; repoOptions(); load(); });
+  $('vd-code-clear').addEventListener('click', () => { VdPicks.clear(code); repoOptions(); load(); });
+  VdPicks.bind(code, load);
 
   const pressKind = () => document.querySelectorAll('#vd-kind [data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
   $('vd-kind').addEventListener('click', e => {

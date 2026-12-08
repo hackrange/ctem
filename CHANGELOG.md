@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.70.0] - 2026-12-08
+
+### Changed
+- **The SLA Report gets the per-tab filters too.** Code adds Category (SAST, open-source package, secret, infrastructure as code) next to Organization, Application and Repository; Web apps gets Site; Cloud gets Resource type. A pick narrows the report, the breach list, the CSV and PDF exports and the PowerPoint deck, is named on the PDF and deck covers, and is checked against what the viewer may see (an unknown or hidden name is refused the same way). A pick left from another tab is ignored.
+
 ## [1.69.0] - 2026-12-08
 
 ### Changed

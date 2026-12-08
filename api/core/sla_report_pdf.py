@@ -90,7 +90,7 @@ def build(rep: dict, rows: list[dict], more: bool, meta: dict) -> bytes:
     facts = [KIND.get(rep["kind"], ""), f"Date by: {BASIS_LABEL[basis]}"] + [r.plain(v) for v in (
         f.get("source", "").replace("_", " "),
         ", ".join(TYPE_LABEL.get(t, t.replace("_", " ")) for t in f.get("device_type", "").split(", ") if t),
-        f.get("org"), f.get("app"), f.get("repo"),
+        f.get("org"), f.get("app"), f.get("repo"), f.get("category"), f.get("site"), f.get("resource_type"),
         f"Executive owner{'s' if ', ' in f.get('exec_owner', '') else ''}: {f['exec_owner']}" if f.get("exec_owner") else "",
         f"Technical owner{'s' if ', ' in f.get('tech_owner', '') else ''}: {f['tech_owner']}" if f.get("tech_owner") else "") if v]
     story = [Spacer(1, 0.7 * 72), r.p("SLA REPORT", "small"), r.p(f"SLA report: {rep['from']} to {rep['to']}", "title", 200),

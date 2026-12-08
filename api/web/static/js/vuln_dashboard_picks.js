@@ -1,4 +1,4 @@
-// The Vulnerability Dashboard's per-tab picks beyond Code's organization, application and repository (those stay in
+// The Vulnerability Dashboard and SLA Report per-tab picks beyond Code's organization, application and repository (those stay in
 // vuln_dashboard.js): Code's category, Web apps' site and Cloud's resource type. They share the dashboard's `code`
 // picks object, so they travel in the link and reach the server the same way. Choices come from the server's answer
 // (only what this viewer may see) and are set as text.
