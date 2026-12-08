@@ -210,7 +210,7 @@ async def device_owners(db: AsyncSession, people: People) -> None:
 
 
 async def _apply(conn, db: AsyncSession, recs: list[dict], people: People) -> int:
-    from api.core.device_match import add_source, find_devices
+    from api.core.device_match import add_source, find_devices, note_serial
     from api.core.device_claim import claim_device
     from api.models.device import Device, DeviceType
     found = await find_devices(db, [r["name"] for r in recs])
@@ -232,6 +232,7 @@ async def _apply(conn, db: AsyncSession, recs: list[dict], people: People) -> in
                 people.skipped.add(r["name"])
                 continue
         add_source(dev, "okta")
+        note_serial(dev, r.get("serial"))
         owner = (people.by_okta.get(r["owner_okta"] or "") or {}).get("uid")
         prev = dev.idp_device or {}
         # The EDR's sign-in history names the user when it has one; Okta fills in when it doesn't, and keeps

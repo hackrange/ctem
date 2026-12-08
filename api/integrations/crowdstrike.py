@@ -215,7 +215,7 @@ class CrowdStrikeConnector(BaseConnector):
         """One batch of hosts, written in a single flush and committed. A flush writes its rows in id order, the
         order every sync locks devices in, and the commit keeps a long run from holding thousands of device rows
         while another sync wants them (api/core/db_retry.py)."""
-        from api.core.device_match import add_source, find_device, type_from_os
+        from api.core.device_match import add_source, find_device, note_serial, type_from_os
         from api.core.encryption import search_hash
         from sqlalchemy import inspect as sa_inspect
 
@@ -232,6 +232,7 @@ class CrowdStrikeConnector(BaseConnector):
                 if dev is None:
                     dev = await claim_device(db, hostname, device_type=DeviceType.workstation, source="crowdstrike")
                 add_source(dev, "crowdstrike")
+                note_serial(dev, d.get("serial_number"))
                 aid = d.get("device_id") if isinstance(d.get("device_id"), str) and _AID.match(d["device_id"]) else None
                 hidden = is_hidden(d)
                 now = datetime.now(timezone.utc)

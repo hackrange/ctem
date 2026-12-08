@@ -89,7 +89,25 @@ async def create_asset(body: NewAsset, current_user: User = Depends(inventory), 
     audit(db, current_user, "asset.create", str(dev.id),
           f"{'new device' if created else 'record for existing device'} {body.hostname}")
     await db.commit()
-    return {"device_id": str(dev.id), "hostname": dev.hostname, "new_device": created}
+    from api.routes.device_query import display_name
+    return {"device_id": str(dev.id), "hostname": display_name(dev), "new_device": created}
+
+
+CHOICE_FIELDS = ("cost_center", "location", "stockroom", "asset_model")
+MAX_CHOICES = 500
+
+
+@router.get("/choices")
+async def choices(current_user: User = Depends(inventory), db: AsyncSession = Depends(get_session)) -> dict:
+    """The values already in use, most used first, for the editor's pick-or-type fields."""
+    from sqlalchemy import func
+    out = {}
+    for f in CHOICE_FIELDS:
+        col = getattr(DeviceAssignment, f)
+        rows = await db.execute(select(col).where(col.is_not(None), col != "").group_by(col)
+                                .order_by(func.count().desc(), col).limit(MAX_CHOICES))
+        out[f] = sorted(rows.scalars(), key=str.lower)
+    return out
 
 
 @router.get("/{device_id}")

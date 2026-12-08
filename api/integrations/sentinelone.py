@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.core.ssrf import safe_client
 from api.integrations.base import BaseConnector, register
 from api.models.integration import Vendor
-from api.core.device_match import add_source, find_device
+from api.core.device_match import add_source, find_device, note_serial
 from api.core.device_claim import claim_device
 
 log = logging.getLogger("open-ctem.sentinelone")
@@ -113,6 +113,7 @@ class SentinelOneConnector(BaseConnector):
                 dev = await claim_device(db, hostname, device_type=DeviceType.workstation, source="sentinelone")
                 await db.flush()
             add_source(dev, "sentinelone")
+            note_serial(dev, a.get("serialNumber"))
 
             if dev.edr_vendor in (None, "", "none", "sentinelone") or not dev.edr_device_id:
                 # another EDR's identity on this host (its vendor and host id) is never overwritten

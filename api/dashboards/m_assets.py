@@ -7,8 +7,9 @@ from __future__ import annotations
 from datetime import timedelta
 from urllib.parse import urlencode
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
+from api.core.asset_status import not_deployed
 from api.dashboards import fleet
 from api.dashboards.catalog import Metric, Param, metric
 from api.models.device import Device, DeviceTag, DeviceType, RiskGrade, HIDDEN_BY_DEFAULT
@@ -58,9 +59,9 @@ def where(ctx, p) -> list:
     if m == "edr":   # only devices that can run EDR, as the EDR coverage check counts them
         w.append(fleet.missing_edr())
     elif m == "scanner":
-        w.append(~fleet.has_scanner())
+        w.append(and_(~fleet.has_scanner(), ~not_deployed()))
     elif m == "either":
-        w.append(or_(fleet.missing_edr(), ~fleet.has_scanner()))
+        w.append(or_(fleet.missing_edr(), and_(~fleet.has_scanner(), ~not_deployed())))
     if p.get("seen") == "active_30d":
         w.append(fleet.active(30))
     return w

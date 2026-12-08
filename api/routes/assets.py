@@ -18,6 +18,7 @@ from api.core import asset_status
 from api.core.db import get_session
 from api.models.device import Device, DeviceAssignment
 from api.models.settings import AuditLog
+from api.routes.device_query import display_name
 from api.models.user import User
 
 log = logging.getLogger("open-ctem.assets")
@@ -69,7 +70,7 @@ def record(a: DeviceAssignment, now: datetime) -> dict:
     online = max((t for t in (d.last_seen, d.edr_last_seen) if t), default=None) if d is not None else None
     shipped_days = (now - _aware(a.status_at)).days if a.status == "shipped" and a.status_at else None
     return {
-        "device_id": str(a.device_id), "hostname": d.hostname if d is not None else None,
+        "device_id": str(a.device_id), "hostname": display_name(d) if d is not None else None,   # short name only
         "user": ({"id": str(u.id), "username": u.username, "name": u.display_name or u.username} if u is not None else None),
         "status": a.status, "status_label": asset_status.label(a.status),
         "status_at": a.status_at.isoformat() if a.status_at else None, "status_by": a.status_by,
@@ -203,7 +204,7 @@ async def export_csv(current_user: User = Depends(inventory), db: AsyncSession =
         for a in (await db.execute(stmt)).scalars():
             u, d = a.user, a.device
             online = max((t for t in (d.last_seen, d.edr_last_seen) if t), default=None)
-            out.append([d.hostname, a.serial_number, a.asset_model, (u.display_name or u.username) if u else None,
+            out.append([display_name(d), a.serial_number, a.asset_model, (u.display_name or u.username) if u else None,
                         u.username if u else None, getattr(u, "upn", None) if u else None,
                         asset_status.label(a.status), a.carrier, a.tracking_number, a.status_note, a.cost_center,
                         a.stockroom, a.location, a.warranty_expires, a.status_at, a.status_by, a.carrier_status,

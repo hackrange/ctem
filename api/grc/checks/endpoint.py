@@ -42,7 +42,7 @@ async def _edr(db: AsyncSession, t: dict, detail: bool) -> Outcome:
     covered = await _count(db, active, Device.edr_active.is_(True))
     gaps = dict((await db.execute(select(group, func.count()).where(active, Device.edr_active.isnot(True))
                                   .group_by(group))).all())
-    missing, cant, unknown = (gaps.get(k, 0) for k in device_kind.EDR_GROUPS)
+    missing, cant, unknown, waiting = (gaps.get(k, 0) for k in ("missing", "cant_run", "unidentified", "not_deployed"))
     total = covered + missing
     if not total:
         return Outcome("error", "no active devices that can run EDR, so coverage can't be measured")
@@ -50,9 +50,10 @@ async def _edr(db: AsyncSession, t: dict, detail: bool) -> Outcome:
     groups = [{"key": k, "label": v, "count": gaps.get(k, 0)} for k, v in device_kind.EDR_GROUPS.items()]
     out = Outcome(grade_high(p, t["pass_at"], t["warn_at"]),
                   f"{p}% of active devices that can run EDR have it ({covered:,} of {total:,}); "
-                  f"{cant:,} can't run EDR and {unknown:,} are unidentified",
-                  {"active_devices": total + cant + unknown, "in_scope": total, "with_edr": covered, "without_edr": missing,
-                   "cant_run_edr": cant, "unidentified": unknown, "coverage_pct": p, "groups": groups})
+                  f"{cant:,} can't run EDR and {unknown:,} are unidentified"
+                  + (f"; {waiting:,} aren't deployed yet" if waiting else ""),
+                  {"active_devices": total + cant + unknown + waiting, "in_scope": total, "with_edr": covered, "without_edr": missing,
+                   "cant_run_edr": cant, "unidentified": unknown, "not_deployed": waiting, "coverage_pct": p, "groups": groups})
     if detail:
         out.columns = ["hostname", "edr_status", "device_type", "os", "evidence", "last_seen", "sources"]
         found = await db.execute(select(Device, group).where(active, Device.edr_active.isnot(True))

@@ -8,6 +8,22 @@ window.AssetEdit = (() => {
   const opt = (v, l, cur) => `<option value="${esc(v)}"${v === (cur || '') ? ' selected' : ''}>${esc(l)}</option>`;
   const input = (id, label, val, extra = '') => `<label class="text-sm" style="display:block;margin:6px 0">${esc(label)}
     <input class="form-input" id="${id}" value="${esc(val || '')}" ${extra}></label>`;
+  // Pick one already in use or type a new one: the browser filters the list as you type
+  let picks = null;
+  async function loadPicks() {
+    if (picks) return picks;
+    const res = await fetch('/api/v1/assets/choices', { headers: { Accept: 'application/json' } });
+    picks = res.ok ? await res.json() : {};
+    return picks;
+  }
+  const typeahead = (id, field, label, val, max) => input(id, label, val, `maxlength="${max}" list="${id}-list" autocomplete="off"`)
+    + `<datalist id="${id}-list" data-field="${field}"></datalist>`;
+  async function fillPicks() {
+    const p = await loadPicks();
+    document.querySelectorAll('#am-modal datalist[data-field]').forEach(dl => {
+      dl.innerHTML = (p[dl.dataset.field] || []).map(v => `<option value="${esc(v)}"></option>`).join('');
+    });
+  }
 
   function open(title, body, foot) {
     $('am-modal-title').textContent = title;
@@ -20,10 +36,10 @@ window.AssetEdit = (() => {
   function detailFields(r) {
     return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 12px">
       ${input('ae-serial', 'Serial number', r.serial_number, 'maxlength="64"')}
-      ${input('ae-model', 'Model', r.asset_model, 'maxlength="128"')}
-      ${input('ae-location', 'Location', r.location, 'maxlength="128"')}
-      ${input('ae-cost', 'Cost center', r.cost_center, 'maxlength="128"')}
-      ${input('ae-stock', 'Stockroom', r.stockroom, 'maxlength="128"')}
+      ${typeahead('ae-model', 'asset_model', 'Model', r.asset_model, 128)}
+      ${typeahead('ae-location', 'location', 'Location', r.location, 128)}
+      ${typeahead('ae-cost', 'cost_center', 'Cost center', r.cost_center, 128)}
+      ${typeahead('ae-stock', 'stockroom', 'Stockroom', r.stockroom, 128)}
       ${input('ae-warranty', 'Warranty expires', r.warranty_expires, 'type="date"')}
     </div>`;
   }
@@ -80,6 +96,7 @@ window.AssetEdit = (() => {
       <p class="text-sm text-muted"><a href="/devices/${encodeURIComponent(r.device_id)}">Open the device page</a></p>`,
       '<button class="btn btn--ghost btn--sm" data-am-close>Cancel</button> <button class="btn btn--primary btn--sm" id="ae-save">Save</button>');
     syncShip();
+    fillPicks();
     $('ae-status').addEventListener('change', syncShip);
     const dev = { id: r.device_id, hostname: r.hostname };
     const after = () => { close(); AM.refresh(); };
@@ -90,6 +107,7 @@ window.AssetEdit = (() => {
       try {
         await send('PUT', `/api/v1/assets/${encodeURIComponent(r.device_id)}`, details());
         await saveStatus(r.device_id, r);
+        picks = null;   // a new value joins the list next time
         toast('Saved', 'success');
         after();
       } catch (e) { toast(e.message, 'error'); $('ae-save').disabled = false; }
@@ -108,6 +126,7 @@ window.AssetEdit = (() => {
       ${statusFields({})}${detailFields({})}`,
       '<button class="btn btn--ghost btn--sm" data-am-close>Cancel</button> <button class="btn btn--primary btn--sm" id="ae-create">Create and assign...</button>');
     syncShip();
+    fillPicks();
     $('ae-status').addEventListener('change', syncShip);
     $('ae-create').addEventListener('click', async () => {
       const hostname = $('ae-host').value.trim();

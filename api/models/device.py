@@ -51,6 +51,7 @@ class Device(Base, UUIDPrimaryKey, TimestampMixin):
     ip: Mapped[str | None] = mapped_column(EncryptedString)
     ip_hash: Mapped[str | None] = mapped_column(String(64), index=True)  # HMAC for search
     mac_address: Mapped[str | None] = mapped_column(String(17))
+    serial_number: Mapped[str | None] = mapped_column(String(64), index=True)   # as a tool reported it (note_serial)
     os: Mapped[str | None] = mapped_column(String(128))
     os_version: Mapped[str | None] = mapped_column(String(128))
     device_type: Mapped[DeviceType] = mapped_column(Enum(DeviceType), default=DeviceType.unknown, nullable=False)

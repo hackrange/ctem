@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.66.0] - 2026-12-08
+
+### Added
+- **Hand-entered devices join the reported one by serial number.** Connectors that report a hardware serial (endpoint management, EDR, identity provider) now keep it on the device, ignoring firmware placeholders like *To Be Filled By O.E.M.* Every 15 minutes, while no sync is running, a device added in Asset Management that no tool has reported is merged into the one device a tool reports with the same serial, assignment and details included, and audited. A device that already has its own record, or a serial more than one device reports, is left for people. Imports also match a device by a tool-reported serial.
+- **Not deployed yet.** An asset that is shipped, in stock, pending or in repair, and that nothing has heard from since that status was set, is left out of EDR and scanner coverage, the GRC device checks and the asset dashboards; the EDR check lists it under *Not deployed yet*. It counts again as soon as any tool hears from it.
+- **Pick-or-type fields** for model, location, cost center and stockroom in the asset editor: the values already in use, filtered as you type, or a new one.
+
+### Changed
+- **Clearing asset records is admin only.** Inventory no longer holds *assets.truncate* and can't be given it through a custom role; inventory can still undo its own imports.
+- **Asset Management shows short names** (`LT-4471`, not the full domain name) in the list, the editor and the export. Imports match either form.
+
 ## [1.65.0] - 2026-12-08
 
 ### Added

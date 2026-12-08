@@ -34,7 +34,7 @@ SECTIONS: dict[str, list[Perm]] = {
         Perm("devices.assign", "Assign devices and set shipped, lost, stolen or returned; Asset Management import and export",
              ("inventory",)),
         Perm("assets.truncate", "Clear every Asset Management record (assignments and inventory status, never devices); undo within 14 days",
-             ("inventory",)),
+             (), admin_only=True),
         Perm("devices.scope", "Set a device's data scope", ("cyber",)),
         Perm("devices.people", "See people on a device: owner details, manager, EDR and sign-ins", ("cyber",)),
         Perm("software.manage", "Approve or flag software and set software exceptions", ("cyber",)),

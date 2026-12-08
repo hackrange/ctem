@@ -173,17 +173,21 @@ def classify(*, current: DeviceType, os_name: str | None, sources: set[str], edr
                 "no agent, OS or port evidence", None)
 
 
-EDR_GROUPS = {"missing": "Missing EDR", "cant_run": "Can't run EDR", "unidentified": "Unidentified"}
+EDR_GROUPS = {"missing": "Missing EDR", "cant_run": "Can't run EDR", "unidentified": "Unidentified",
+              "not_deployed": "Not deployed yet"}
 _EDR_HOSTS = (*HOST, DeviceType.cloud_instance)
 
 
 def edr_group():
-    """SQL label for a host without EDR: missing (it can run one), cant_run, or unidentified (low confidence)."""
+    """SQL label for a host without EDR: missing (it can run one), cant_run, unidentified (low confidence), or
+    not_deployed (Asset Management says it's shipped, in stock, pending or in repair and nothing has heard from it)."""
     from sqlalchemy import and_, case, or_
 
+    from api.core.asset_status import not_deployed
     from api.models.device import Device
     new = Device.type_confidence.is_(None)   # not classified yet: go by its type
-    return case((or_(Device.agent_capable.is_(True), and_(new, Device.device_type.in_(_EDR_HOSTS))), "missing"),
+    return case((not_deployed(), "not_deployed"),
+                (or_(Device.agent_capable.is_(True), and_(new, Device.device_type.in_(_EDR_HOSTS))), "missing"),
                 (or_(Device.agent_capable.is_(False),
                      and_(new, Device.device_type.notin_((*_EDR_HOSTS, DeviceType.unknown)))), "cant_run"),
                 else_="unidentified")

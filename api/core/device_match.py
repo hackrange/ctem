@@ -267,3 +267,27 @@ def server_evidence(os_name: str | None, platform: str | None, chassis: str | No
         return False
     return bool(virtual) and "linux" in (platform or "").lower() and not _DESKTOP_LINUX.search(os_name or "")
 
+
+
+# What firmware says when nobody set a serial: never a match for anything
+_JUNK_SERIALS = frozenset({"NONE", "NULL", "N/A", "NA", "DEFAULT STRING", "TO BE FILLED BY O.E.M.", "SYSTEM SERIAL NUMBER",
+                           "CHASSIS SERIAL NUMBER", "NOT SPECIFIED", "NOT APPLICABLE", "INVALID", "UNKNOWN", "0123456789",
+                           "123456789", "1234567890", "SERIAL", "O.E.M.", "OEM", "DEFAULT"})
+_SERIAL_OK = re.compile(r"^[A-Z0-9][A-Z0-9._/ -]{3,63}$")
+
+
+def clean_serial(value) -> str | None:
+    """A hardware serial worth matching on, upper-cased; None for blanks, placeholders and 0000-style fillers."""
+    if not isinstance(value, str):
+        return None
+    v = value.strip().upper()
+    if v in _JUNK_SERIALS or not _SERIAL_OK.fullmatch(v) or len(set(v.replace(" ", "").replace("-", ""))) < 2:
+        return None
+    return v
+
+
+def note_serial(dev, value) -> None:
+    """Keep the serial a tool reports for this device (Asset Management adopts a hand-entered record by it)."""
+    v = clean_serial(value)
+    if v and dev.serial_number != v:
+        dev.serial_number = v

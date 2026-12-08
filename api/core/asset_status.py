@@ -61,3 +61,20 @@ def record_view(a) -> dict | None:
             "delivered_at": iso(a.delivered_at), "received_at": iso(a.received_at),
             "serial_number": a.serial_number, "asset_model": a.asset_model, "cost_center": a.cost_center,
             "stockroom": a.stockroom, "location": a.location, "warranty_expires": iso(a.warranty_expires)}
+
+
+# Not in anyone's hands yet: until a tool hears from it, coverage and control checks leave it out
+NOT_DEPLOYED = ("shipped", "in_stock", "pending", "repair")
+
+
+def not_deployed():
+    """SQL on Device: its asset record says shipped, in stock, pending or in repair, and no tool (EDR, scanner,
+    directory sign-in, network probe) has heard from it since that status was set."""
+    from sqlalchemy import and_, exists, or_, select
+
+    from api.models.device import Device, DeviceAssignment as A
+
+    def since(col):
+        return and_(col.is_not(None), or_(A.status_at.is_(None), col >= A.status_at))
+    heard = or_(since(Device.last_seen), since(Device.edr_last_seen), since(Device.ad_last_logon), since(Device.alive_at))
+    return exists(select(A.id).where(A.device_id == Device.id, A.status.in_(NOT_DEPLOYED), ~heard))

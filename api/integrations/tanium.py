@@ -144,7 +144,7 @@ class TaniumConnector(BaseConnector):
 
     async def _endpoint_page(self, db: AsyncSession, page: list[dict], enc: bool) -> tuple[int, list[str]]:
         from api.core.device_match import (_dns_name, add_source, find_devices, host_os, kind_from_inventory,
-                                           server_evidence, type_from_os)
+                                           note_serial, server_evidence, type_from_os)
         from api.core.encryption import search_hash
         from api.models.device import DeviceType
         count = 0
@@ -171,6 +171,7 @@ class TaniumConnector(BaseConnector):
             except ValueError:
                 seen = None
             add_source(dev, SOURCE, seen=seen or True)   # Tanium's own last contact, not now
+            note_serial(dev, p.get("serialNumber"))
             dev.os = host_os(dev.os, _clean((p.get("os") or {}).get("name")))
             dev.device_type = type_from_os(dev.os, dev.device_type)
             if dev.device_type in (DeviceType.workstation, DeviceType.unknown, None) and server_evidence(*facts(p)):

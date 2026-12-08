@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, false, func, not_, or_, select, true
+from sqlalchemy import and_, false, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.models.rules import CuratedRule  # registers the table wherever checks are loaded
@@ -14,9 +14,11 @@ _SCOPE: ContextVar = ContextVar("curated_device_scope", default=None)
 
 
 def device_scope():
-    """The active rules' device condition for the check being run, or everything."""
+    """The active rules' device condition for the check being run, never a device Asset Management says isn't
+    deployed yet (api/core/asset_status.py)."""
+    from api.core.asset_status import not_deployed
     clause = _SCOPE.get()
-    return true() if clause is None else clause
+    return ~not_deployed() if clause is None else and_(clause, ~not_deployed())
 
 
 def _like(text: str) -> str:

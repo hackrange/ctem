@@ -127,7 +127,8 @@ def parse_row(row: list[str], cols: dict[str, list[int]]) -> tuple[dict, list[st
 
 
 async def _devices(db: AsyncSession, hosts: set[str], serials: set[str]) -> tuple[dict, dict, set]:
-    """host key -> device id (unique ones), stored serial -> device id, and host keys more than one device has."""
+    """host key -> device id (unique ones), serial -> device id (the asset record's, else the one a tool reported),
+    and host keys more than one device has."""
     from api.core.device_match import host_key
     from api.models.device import Device, DeviceAssignment
     keys = {host_key(h) for h in hosts if h} - {None}
@@ -147,6 +148,15 @@ async def _devices(db: AsyncSession, hosts: set[str], serials: set[str]) -> tupl
         for did, sn in (await db.execute(select(DeviceAssignment.device_id, DeviceAssignment.serial_number)
                                          .where(DeviceAssignment.serial_number.in_(sl[i:i + 5000])))).all():
             by_serial[sn] = str(did)
+    # then the serial a tool reports for a device, when exactly one device has it
+    told: dict[str, set] = {}
+    for i in range(0, len(sl), 5000):
+        for did, sn in (await db.execute(select(Device.id, Device.serial_number)
+                                         .where(Device.serial_number.in_(sl[i:i + 5000])))).all():
+            told.setdefault(sn, set()).add(str(did))
+    for sn, ids in told.items():
+        if sn not in by_serial and len(ids) == 1:
+            by_serial[sn] = next(iter(ids))
     return by_host, by_serial, dup
 
 
