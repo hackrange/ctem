@@ -6,7 +6,7 @@
   const JP = { Accept: 'application/json', 'Content-Type': 'application/json' };
   const PART = 768 * 1024;
   const FIELDS = { user_id: 'Assigned to', status: 'Status', carrier: 'Carrier', tracking_number: 'Tracking',
-    status_note: 'Note', serial_number: 'Serial', asset_model: 'Model', cost_center: 'Cost center', stockroom: 'Stockroom',
+    status_note: 'Note', serial_number: 'Serial', asset_model: 'Model', cost_center: 'Cost center', stockroom: 'Stockroom', location: 'Location',
     warranty_expires: 'Warranty' };
   const WHO = { upn: 'by UPN', username: 'by username', name: 'by name', 'name+sign-in': 'by name, settled by last sign-in',
     'name+active': 'by name, the only active one', ambiguous: 'several people share the name', not_found: 'no match', blank: 'no assignee in file' };

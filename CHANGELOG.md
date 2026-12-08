@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.64.0] - 2026-12-08
+
+### Added
+- **Location on asset records.** Each record keeps the site as the inventory names it, imported from a *Location*, *Site* or *Physical Network Location* column (other common spellings too), shown in Asset Management and on the device page and found by search. Asset Management also shows where CTEM itself places the device (city and state, office or directory site) under it, and the export has both a *Location* column, which imports read back, and a *Detected location* column, which they ignore.
+
 ## [1.63.0] - 2026-12-08
 
 ### Added

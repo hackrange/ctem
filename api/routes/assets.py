@@ -85,8 +85,17 @@ def record(a: DeviceAssignment, now: datetime) -> dict:
         "last_online": online.isoformat() if online else None,
         "serial_number": a.serial_number, "asset_model": a.asset_model, "cost_center": a.cost_center,
         "stockroom": a.stockroom, "warranty_expires": a.warranty_expires.isoformat() if a.warranty_expires else None,
+        "location": a.location, "detected_location": detected_location(d),
         "assigned_by": a.assigned_by, "imported_at": a.imported_at.isoformat() if a.imported_at else None,
     }
+
+
+def detected_location(d) -> str | None:
+    """Where CTEM itself places the device (api/core/location.py): city and state, else office or directory site."""
+    if d is None:
+        return None
+    place = ", ".join(x for x in (d.loc_city, d.loc_state) if x)
+    return place or d.loc_office or d.loc_site or None
 
 
 def _aware(t: datetime) -> datetime:
@@ -98,6 +107,7 @@ def _search(q: str):
     return or_(func.lower(Device.hostname).like(like, escape="\\"),
                func.lower(DeviceAssignment.serial_number).like(like, escape="\\"),
                func.lower(DeviceAssignment.tracking_number).like(like, escape="\\"),
+               func.lower(DeviceAssignment.location).like(like, escape="\\"),
                DeviceAssignment.user_id.in_(select(User.id).where(func.lower(User.username).like(like, escape="\\"))))
 
 
@@ -172,14 +182,14 @@ async def track_now(device_id: uuid.UUID, current_user: User = Depends(inventory
 
 
 EXPORT_HEADER = ["Name", "Serial number", "Model", "Assigned to", "Username", "UPN", "Inventory status", "Carrier",
-                 "Tracking number", "Inventory note", "Cost center", "Stockroom", "Warranty expiration",
-                 "Status since", "Status by", "Carrier status", "Delivered", "Last online"]
+                 "Tracking number", "Inventory note", "Cost center", "Stockroom", "Location", "Warranty expiration",
+                 "Status since", "Status by", "Carrier status", "Delivered", "Last online", "Detected location"]
 
 
 @router.get("/export.csv")
 async def export_csv(current_user: User = Depends(inventory), db: AsyncSession = Depends(get_session),
                      view: View = "all"):
-    """Every record in the view, in the columns the import reads back (the last five are for people, not imports)."""
+    """Every record in the view, in the columns the import reads back (the last six are for people, not imports)."""
     from api.core.csv_export import csv_paged_response
     cond = view_cond(view)
 
@@ -196,7 +206,8 @@ async def export_csv(current_user: User = Depends(inventory), db: AsyncSession =
             out.append([d.hostname, a.serial_number, a.asset_model, (u.display_name or u.username) if u else None,
                         u.username if u else None, getattr(u, "upn", None) if u else None,
                         asset_status.label(a.status), a.carrier, a.tracking_number, a.status_note, a.cost_center,
-                        a.stockroom, a.warranty_expires, a.status_at, a.status_by, a.carrier_status, a.delivered_at, online])
+                        a.stockroom, a.location, a.warranty_expires, a.status_at, a.status_by, a.carrier_status,
+                        a.delivered_at, online, detected_location(d)])
         return out
 
     audit(db, current_user, "asset.export", "all", f"view {view}")

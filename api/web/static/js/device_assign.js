@@ -130,7 +130,7 @@
   function assetLines(st) {
     const day = s => (s ? new Date(s).toLocaleDateString() : '');
     const bits = [st.asset_model, st.serial_number && `S/N ${st.serial_number}`, st.warranty_expires && `warranty ${day(st.warranty_expires)}`,
-      st.cost_center, st.stockroom && `stockroom ${st.stockroom}`].filter(Boolean);
+      st.location && `location ${st.location}`, st.cost_center, st.stockroom && `stockroom ${st.stockroom}`].filter(Boolean);
     const ship = st.status === 'shipped' && st.carrier_code
       ? `Carrier: ${st.carrier_code.replace(/_/g, ' ')}${st.carrier_status ? ` (${st.carrier_status})` : ''}${st.delivered_at ? `, ${day(st.delivered_at)}` : st.carrier_eta ? `, ETA ${day(st.carrier_eta)}` : ''}` : '';
     const got = !st.status && st.received_at ? `Last shipment received ${day(st.received_at)}` : '';

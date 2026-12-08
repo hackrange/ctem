@@ -27,11 +27,13 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     "carrier": ("carrier", "shippingcarrier", "shipper"),
     "tracking_number": ("trackingnumber", "tracking", "trackingno", "trackingid"),
     "cost_center": ("costcenter", "costcentre", "department"),
+    "location": ("location", "physicalnetworklocation", "physicallocation", "networklocation", "site", "sitename",
+                 "assetlocation", "branch"),
     "stockroom": ("stockroom", "warehouse", "depot"),
     "warranty_expires": ("warrantyexpiration", "warrantyexpires", "warrantyend", "warranty", "warrantyenddate"),
     "status_note": ("inventorynote", "notes", "note", "comments"),
 }
-TEXT_FIELDS = ("asset_model", "cost_center", "stockroom")
+TEXT_FIELDS = ("asset_model", "cost_center", "stockroom", "location")
 # the only record fields an import may write, whatever a plan says
 WRITABLE = frozenset({*TEXT_FIELDS, "serial_number", "warranty_expires", "status", "carrier", "tracking_number",
                       "status_note", "user_id"})

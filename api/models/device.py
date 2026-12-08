@@ -180,6 +180,7 @@ class DeviceAssignment(Base, UUIDPrimaryKey, TimestampMixin):
     serial_number: Mapped[str | None] = mapped_column(String(64), index=True)
     asset_model: Mapped[str | None] = mapped_column(String(128))
     cost_center: Mapped[str | None] = mapped_column(String(128))
+    location: Mapped[str | None] = mapped_column(String(128), index=True)   # site as the inventory names it
     stockroom: Mapped[str | None] = mapped_column(String(128))
     warranty_expires: Mapped[date | None] = mapped_column(Date)
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # last shipment confirmed received

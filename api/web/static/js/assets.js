@@ -60,6 +60,13 @@ window.AM = (() => {
     return chip + late + online + since;
   }
 
+  // The inventory's own location first; where CTEM places the device under it when that adds something
+  function locCell(r) {
+    const det = r.detected_location && r.detected_location !== r.location
+      ? `<div class="text-muted" style="font-size:.72rem" title="Where CTEM places it (directory site, office, network)">${esc(r.detected_location)}</div>` : '';
+    return esc(r.location || '') + det;
+  }
+
   function actions(r) {
     if (r.status !== 'shipped') return '';
     return `<button type="button" class="btn btn--ghost btn--sm" data-act="received" data-id="${esc(r.device_id)}">Received</button>`
@@ -78,11 +85,12 @@ window.AM = (() => {
     $('am-next').disabled = state.offset + PAGE >= d.total;
     $('am-table').innerHTML = !d.records.length
       ? '<p class="text-sm text-muted" style="padding:14px">Nothing here. Import a file, or assign devices and set their status from each device\'s page.</p>'
-      : `<table class="data-table"><thead><tr><th>Device</th><th>Assigned to</th><th>Status</th><th>Shipment</th><th>Serial</th><th>Model</th><th>Warranty</th><th></th></tr></thead><tbody>
+      : `<table class="data-table"><thead><tr><th>Device</th><th>Assigned to</th><th>Status</th><th>Shipment</th><th>Location</th><th>Serial</th><th>Model</th><th>Warranty</th><th></th></tr></thead><tbody>
         ${d.records.map(r => `<tr>
           <td class="text-sm"><a class="dt-link" href="/devices/${encodeURIComponent(r.device_id)}">${esc((r.hostname || '').toUpperCase())}</a></td>
           <td class="text-sm">${r.user ? `${esc(r.user.name)} <span class="text-muted">${esc(r.user.username)}</span>` : '<span class="text-muted">-</span>'}</td>
           <td class="text-sm">${statusCell(r)}</td><td class="text-sm">${carrierCell(r)}</td>
+          <td class="text-sm">${locCell(r)}</td>
           <td class="text-sm text-mono">${esc(r.serial_number || '')}</td><td class="text-sm">${esc(r.asset_model || '')}</td>
           <td class="text-sm">${esc(date(r.warranty_expires))}</td><td class="text-sm" style="white-space:nowrap">${actions(r)}</td></tr>`).join('')}
         </tbody></table>`;
