@@ -23,9 +23,9 @@ def finding_history():
 async def _run():
     from api.core import finding_history as fh
     from api.core import retention
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.core.vuln_dashboard import forget_cached
-    async for db in get_session():
+    async with session_scope() as db:
         changed = await fh.snapshot_devices(db)
         await db.commit()
         removed = await fh.purge_remediated(db, (await retention.load(db))["remediated_days"])

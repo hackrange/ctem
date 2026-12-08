@@ -22,16 +22,16 @@ celery_app.conf.beat_schedule["asset-adopt"] = {"task": "api.core.tasks_assets.a
 
 async def _track() -> int:
     from api.core.asset_tracking import refresh_due
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         return await refresh_due(db)
     return 0
 
 
 async def _prune() -> int:
     from api.core.asset_snapshot import prune
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         n = await prune(db)
         await db.commit()
         return n
@@ -52,12 +52,12 @@ def prune_snapshots() -> None:
 
 async def _adopt() -> dict:
     from api.core.asset_adopt import adopt
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.core.tasks_merge import _locks
     busy = await _locks()
     if busy is None or busy:   # a sync may be holding the device a merge would change
         return {"skipped": "syncs running"}
-    async for db in get_session():
+    async with session_scope() as db:
         return await adopt(db)
     return {}
 

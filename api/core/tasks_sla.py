@@ -18,9 +18,8 @@ def warm_sla_report():
 
 
 async def _warm():
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.routes.sla_report import warm
-    async for db in get_session():
+    async with session_scope() as db:
         n = await warm(db)
         log.info("SLA report: %d common views built ahead", n)
-        break

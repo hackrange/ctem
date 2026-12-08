@@ -140,20 +140,19 @@ async def _reindex(conn, out: dict) -> None:
 
 
 async def _save(out: dict) -> None:
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.models.settings import AppSetting
-    async for db in get_session():
+    async with session_scope() as db:
         row = (await db.execute(select(AppSetting).where(AppSetting.key == RESULT_KEY))).scalar_one_or_none()
         row = row or AppSetting(key=RESULT_KEY, is_sensitive=False)
         row.value = json.dumps(out)
         db.add(row)
         await db.commit()
-        break
 
 
 async def status() -> dict:
     """For the page: the biggest tables with their dead rows and last vacuum and analyze, and the last run."""
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.models.settings import AppSetting
     eng = await _engine()
     if eng is None or eng.dialect.name != "postgresql":
@@ -162,8 +161,7 @@ async def status() -> dict:
         tables = await table_stats(conn)
         size = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar()
     last = None
-    async for db in get_session():
+    async with session_scope() as db:
         row = (await db.execute(select(AppSetting).where(AppSetting.key == RESULT_KEY))).scalar_one_or_none()
         last = json.loads(row.value) if row and row.value else None
-        break
     return {"available": True, "database_mb": round((size or 0) / 1048576, 1), "tables": tables, "last_run": last}

@@ -16,14 +16,23 @@ _engine = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
+# The web app's sessions: a transaction left open this long is ended by Postgres, so a forgotten one can't hold
+# locks (and every query queued behind them) for minutes. Workers don't get it: a sync may page an API mid-transaction.
+IDLE_IN_TRANSACTION_MS = 300_000
+
+
 def _make_engine():
     settings = get_settings()
+    extra = {}
+    if settings.database_url.startswith("postgresql+asyncpg"):
+        extra["connect_args"] = {"server_settings": {"idle_in_transaction_session_timeout": str(IDLE_IN_TRANSACTION_MS)}}
     return create_async_engine(
         settings.database_url,
         pool_pre_ping=True,
         pool_size=20,
         max_overflow=40,
         echo=settings.debug,
+        **extra,
     )
 
 
@@ -340,6 +349,15 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
         raise RuntimeError("Database not initialized -- call init_db() first")
     async with _session_factory() as session:
         yield session
+
+
+def session_scope() -> AsyncSession:
+    """A session for code outside a request: `async with session_scope() as db:`. It closes (and ends its
+    transaction) the moment the block ends. Leaving `async for db in get_session()` with break or return instead
+    keeps the generator, and the session's open transaction and its locks, alive until it's garbage-collected."""
+    if _session_factory is None:
+        raise RuntimeError("Database not initialized -- call init_db() first")
+    return _session_factory()
 
 
 async def close_db() -> None:

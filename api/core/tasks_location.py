@@ -20,8 +20,8 @@ def infer_locations():
 
 async def _infer():
     from api.core import location
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         await location.recompute(db)
 
 
@@ -33,6 +33,6 @@ def prune_stale_hosts():
 
 async def _prune():
     from api.core import stale_hosts
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         await stale_hosts.prune(db)

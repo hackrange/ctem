@@ -170,10 +170,9 @@ def tick():
 
 
 async def _tick():
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         await dispatch_due(db)
-        break
     try:
         catch_up()
     except Exception:  # noqa: BLE001 -- no Redis: retries above still ran

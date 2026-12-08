@@ -167,12 +167,12 @@ async def start(cfg_id: str, actor: str, sleep=None, wait_seconds: int = INFLIGH
     import redis.asyncio as aioredis
 
     from api.core.config import get_settings
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.models.integration import IntegrationConfig
     r = aioredis.from_url(get_settings().redis_url, decode_responses=True)
     held: list[str] = []
     try:
-        async for db in get_session():
+        async with session_scope() as db:
             cfg = await db.get(IntegrationConfig, cfg_id)
             if cfg is None or not truncatable(cfg.vendor.value):
                 return {"error": "not found"}

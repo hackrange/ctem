@@ -16,11 +16,10 @@ def alert_feed():
 
 async def _alert_feed():
     from api.core import alert_delivery, alert_feed as feed
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         await feed.raise_new(db)
         await alert_delivery.deliver(db)
         await feed.prune(db)
         from api.core.hunt_ingest import prune
         await prune(db)   # hunting data past its retention
-        break

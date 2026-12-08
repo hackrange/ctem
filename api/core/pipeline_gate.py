@@ -115,7 +115,7 @@ async def recalculate_changed(since: str):
     """The rescore a post-sync run does: devices whose score inputs changed since the sync began."""
     from datetime import datetime
 
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.scoring.engine import recalculate_changed
-    async for db in get_session():
+    async with session_scope() as db:
         await recalculate_changed(db, datetime.fromisoformat(since))

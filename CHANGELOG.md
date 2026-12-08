@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.68.1] - 2026-12-08
+
+### Fixed
+- **No more database transactions left open in the background.** A background build of the vulnerability dashboard left the loop that handed it a database session early, which kept that session, its open transaction and its locks alive until Python got round to collecting it, often minutes later. Such a transaction is what made a schema change, and every query behind it, wait. Every job and background build now opens its session in a block that closes it, and its transaction, the moment the work ends; a test keeps the old pattern out.
+- **A safety limit for the web app:** Postgres now ends any of the web app's transactions left idle for more than 5 minutes, so one forgotten by mistake can't hold locks for longer than that. Background workers are not limited, since a sync may read from a vendor's API mid-transaction.
+
 ## [1.68.0] - 2026-12-08
 
 ### Added

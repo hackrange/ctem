@@ -44,8 +44,8 @@ async def _locks() -> list[str] | None:
 async def run_once(sleep=asyncio.sleep, wait_seconds: int = WAIT_SECONDS, db=None) -> dict:
     if db is not None:
         return await _run(db, sleep, wait_seconds)
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         return await _run(db, sleep, wait_seconds)
     return {"skipped": "no database"}
 

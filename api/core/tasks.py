@@ -78,9 +78,9 @@ def check_pending_syncs():
 
 
 async def _check_pending_syncs():
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.integrations.base import run_due_syncs
-    async for db in get_session():
+    async with session_scope() as db:
         await run_due_syncs(db)
 
 
@@ -97,9 +97,9 @@ def warm_vuln_dashboard():
 
 
 async def _warm_vuln_dashboard():
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.core.vuln_dashboard import warm
-    async for db in get_session():
+    async with session_scope() as db:
         await warm(db, _refresh_vuln_view)   # the fleet's views, then each recent scoped viewer's own
 
 
@@ -114,10 +114,10 @@ async def _refresh_vuln_view(source, device_type, kind, viewer, code=None):
     from sqlalchemy.orm import selectinload
 
     from api.auth.device_scope import access_key, device_scope
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.core.vuln_dashboard import cached
     from api.models.user import User
-    async for db in get_session():
+    async with session_scope() as db:
         scope, access = None, ""
         if viewer:
             u = (await db.execute(select(User).options(selectinload(User.roles)).where(User.id == viewer))).scalar_one_or_none()
@@ -125,13 +125,12 @@ async def _refresh_vuln_view(source, device_type, kind, viewer, code=None):
                 return
             scope, access = await device_scope(u, db), await access_key(u, db)   # the cache key follows their access
         await cached(db, "90d", source, device_type, fresh=True, scope=scope, viewer=viewer, kind=kind, code=code, access=access)
-        break
 
 
 async def _recalculate_all():
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.scoring.engine import recalculate_all
-    async for db in get_session():
+    async with session_scope() as db:
         await recalculate_all(db)
 
 
@@ -143,11 +142,11 @@ def sync_integration(integration_id: str):
 async def _sync_integration(integration_id: str):
     from datetime import datetime, timezone
 
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.core.tasks_reap import RUNNER
     from api.integrations.base import sync_by_id
     started = datetime.now(timezone.utc)
-    async for db in get_session():
+    async with session_scope() as db:
         ok = await sync_by_id(db, integration_id, RUNNER)
     if ok:
         # Score what this sync changed now, not on the next daily pass
@@ -161,11 +160,11 @@ def enrich_threat_intel():
 
 async def _enrich():
     from api.core.config import get_settings
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.enrichment.kev_epss import enrich
     if not get_settings().threat_feeds_enabled:
         return None
-    async for db in get_session():
+    async with session_scope() as db:
         return await enrich(db)
 
 
@@ -202,10 +201,10 @@ def rescore_devices(device_ids: list[str]):
 
 
 async def _rescore_devices(device_ids):
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.core.vuln_dashboard import forget_cached
     from api.core.vuln_exceptions import rescore
-    async for db in get_session():
+    async with session_scope() as db:
         await rescore(db, list(device_ids)[:5000])
     await forget_cached()
 
@@ -217,9 +216,9 @@ def push_exceptions_to_tools(exception_ids: list[str] | None = None):
 
 
 async def _push_exceptions(exception_ids):
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.integrations.gcr_writeback import push
-    async for db in get_session():
+    async with session_scope() as db:
         try:
             await push(db, exception_ids)
         except Exception:  # noqa: BLE001 -- retried after the next sync
@@ -246,7 +245,7 @@ async def _ai_analyze(alert_ids: list[str], device_id: str | None) -> dict:
     if cached:
         return json.loads(cached)
 
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.models.settings import AppSetting
     from sqlalchemy import select
 
@@ -254,7 +253,7 @@ async def _ai_analyze(alert_ids: list[str], device_id: str | None) -> dict:
     from api.hunt.ai import get_ai
     alert_data = []
     ai = None
-    async for db in get_session():
+    async with session_scope() as db:
         ai = await get_ai(db)   # whichever AI integration is enabled: Anthropic, Bedrock, OpenAI, custom
         if ai is None:
             return {"error": "AI integration not configured"}
@@ -291,9 +290,9 @@ def hunt_investigate(self, question: str, time_range: str) -> dict:
 
 
 async def _hunt(question: str, time_range: str, progress) -> dict:
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.hunt.engine import investigate
-    async for db in get_session():
+    async with session_scope() as db:
         return await investigate(db, question, time_range, progress)
 
 
@@ -303,9 +302,9 @@ def hunt_watch() -> dict:
 
 
 async def _watch() -> dict:
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.hunt.watch import run_watch
-    async for db in get_session():
+    async with session_scope() as db:
         watch = await run_watch(db)
         return {"issues": len(watch["result"]["issues"])}
 
@@ -319,7 +318,7 @@ async def _due_grc_checks() -> dict:
     import redis.asyncio as aioredis
 
     from api.core.config import get_settings
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.grc.evidence import due_checks, record
     r = aioredis.from_url(get_settings().redis_url)
     mine = False
@@ -328,7 +327,7 @@ async def _due_grc_checks() -> dict:
         if not mine:
             return {}
         out = {}
-        async for db in get_session():
+        async with session_scope() as db:
             from api.grc.checks import evaluate
             from api.rules.custom import all_checks
             checks = await all_checks(db)
@@ -350,7 +349,6 @@ async def _due_grc_checks() -> dict:
             await db.execute(delete(GrcCheckResult).where(
                 GrcCheckResult.measured_at < datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)))
             await db.commit()
-            break
         if out:
             log.info("control checks run: %s", out)
         return out
@@ -366,9 +364,9 @@ def run_grc_checks() -> dict:
 
 
 async def _grc_checks() -> dict:
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.grc.evidence import run_all
-    async for db in get_session():
+    async with session_scope() as db:
         return await run_all(db)
 
 
@@ -378,14 +376,14 @@ def hunt_profile(kind: str, value: str, time_range: str, around: dict | None = N
 
 
 async def _profile(kind: str, value: str, time_range: str, around: dict | None) -> dict:
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.hunt import profile
     from api.hunt.ai import get_ai
     from api.hunt.engine import _enabled
     from api.hunt.schema import load_schema
     from api.hunt.spl_guard import TIME_RANGES
     from api.integrations.base import get_connector
-    async for db in get_session():
+    async with session_scope() as db:
         cfg = (await _enabled(db, ["splunk"], live=True) or [None])[0]
         splunk = get_connector("splunk", cfg.config) if cfg else None
         prof = await profile.build(db, kind, value, TIME_RANGES.get(time_range, "-7d"), around,
@@ -399,12 +397,12 @@ def hunt_run_search(spl: str, time_range: str) -> dict:
 
 
 async def _run_one(spl: str, time_range: str) -> dict:
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.hunt.engine import _enabled, _run
     from api.hunt.results import for_ui
     from api.hunt.spl_guard import TIME_RANGES, vet_spl
     from api.integrations.base import get_connector
-    async for db in get_session():
+    async with session_scope() as db:
         cfg = (await _enabled(db, ["splunk"], live=True) or [None])[0]
         if cfg is None:
             return {"mode": "search", "lookups": [], "notes": ["Splunk is not connected."]}
@@ -445,12 +443,12 @@ def push_siem_context(integration_id: str, payload: dict):
 
 
 async def _push_siem(integration_id: str, payload: dict):
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.models.integration import IntegrationConfig
     from sqlalchemy import select
     import uuid as _uuid
 
-    async for db in get_session():
+    async with session_scope() as db:
         result = await db.execute(
             select(IntegrationConfig).where(IntegrationConfig.id == str(integration_id))
         )
@@ -471,9 +469,9 @@ def record_utilization():
 
 
 async def _record_utilization():
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.core.utilization import record
-    async for db in get_session():
+    async with session_scope() as db:
         await record(db)
 
 
@@ -483,10 +481,10 @@ def record_snapshots():
 
 
 async def _record_snapshots():
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.dashboards import snapshots
     from api.dashboards.m_directory import record_snapshots as rec
-    async for db in get_session():
+    async with session_scope() as db:
         from api.core import device_mac, device_ou, finding_domain
         await device_ou.backfill(db)   # OU keys for devices synced before they existed
         await device_mac.backfill(db)  # MACs stored in a feed's own spelling before 1.33.5

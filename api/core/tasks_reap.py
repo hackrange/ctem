@@ -100,8 +100,8 @@ def reap_interrupted_syncs():
 
 
 async def _reap(live: set[str] | None):
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         n = await reap(db, live)
     locks = 0
     if live is not None:

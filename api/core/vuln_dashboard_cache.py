@@ -152,16 +152,15 @@ async def _build_and_store(key: str, lock: str, args: tuple) -> None:
     import redis.asyncio as aioredis
 
     from api.core.config import get_settings
-    from api.core.db import get_session
+    from api.core.db import session_scope
     global _slots
     import asyncio
     _slots = _slots or asyncio.Semaphore(_AT_ONCE)
     r = aioredis.from_url(get_settings().redis_url)
     try:
         async with _slots:
-            async for db in get_session():
+            async with session_scope() as db:
                 await _store(r, key, await vd.build(db, *args))
-                break
     except Exception:  # noqa: BLE001 -- logged; the next visit tries again
         log.exception("vuln dashboard view not built")
     finally:

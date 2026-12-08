@@ -284,8 +284,8 @@ async def run(db, apply: bool = True, only: list[str] | None = None) -> dict:
 
 async def run_all() -> None:
     """The post-sync pipeline's step (api/core/tasks.py): a failure leaves types as they were and scoring still runs."""
-    from api.core.db import get_session
-    async for db in get_session():
+    from api.core.db import session_scope
+    async with session_scope() as db:
         try:
             await run(db)
         except Exception:  # noqa: BLE001

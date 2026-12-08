@@ -19,8 +19,8 @@ def record_ip_history():
 
 
 async def _record():
-    from api.core.db import get_session
+    from api.core.db import session_scope
     from api.core.ip_history import record
-    async for db in get_session():
+    async with session_scope() as db:
         n = await record(db)
         log.info("IP history: %d spans opened or extended", n)
