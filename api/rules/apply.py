@@ -90,6 +90,18 @@ def filters_clause(f: Filters, any_of: bool = False):
     if f.edr_contained is not None:  # unknown counts as not contained
         parts.append(Device.edr_contained.is_(True) if f.edr_contained
                      else or_(Device.edr_contained.is_(False), Device.edr_contained.is_(None)))
+    if f.reported_by:  # validated codes; the tool's own last report (api/core/source_seen.py)
+        from api.models.agent_seen import DeviceSourceSeen as S
+        cut = datetime.now(timezone.utc) - timedelta(days=f.reported_within_days)
+        parts.append(Device.id.in_(select(S.device_id).where(S.source.in_(f.reported_by), S.seen_at >= cut)))
+    if f.patch_age_days:  # no patch history is unknown, not stale
+        cut = (datetime.now(timezone.utc) - timedelta(days=f.patch_age_days)).date()
+        parts.append(Device.patch_last_installed < cut)
+    if f.patchable_findings_min:
+        from api.grc.checks.patching import patchable
+        from api.models.vuln import Finding
+        many = select(Finding.device_id).where(patchable()).group_by(Finding.device_id).having(func.count() >= f.patchable_findings_min)
+        parts.append(Device.id.in_(many))
     if not parts:
         return None
     return or_(*parts) if any_of else and_(*parts)

@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.61.0  
+> Version: 1.62.0  
 > License: MIT
 
 ## Install
@@ -295,7 +295,7 @@ Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and 
 
 **Editing risks from CTEM.** Admins and the `grc` role can edit a risk's status, review date and treatment plan on the GRC page (**(edit)** on each row). The change goes straight to FairTPRM through `PUT /api/v2/grc/risks/{id}/review`, which records who made it in CTEM plus the before and after values in FairTPRM's audit log; CTEM audits it too. Likelihood, impact, treatment, category, owner and controls stay editable only in FairTPRM. This needs a FairTPRM token with **read_write** scope and FairTPRM with the review endpoint; if either is missing the page says so and nothing changes.
 
-**CTEM updates FairTPRM.** CTEM answers 27 control checks that FairTPRM continuous monitors call on their schedule; each run becomes FairTPRM evidence and updates control effectiveness in every framework the control maps to.
+**CTEM updates FairTPRM.** CTEM answers 27 control checks (29 with a patch agent such as Tanium) that FairTPRM continuous monitors call on their schedule; each run becomes FairTPRM evidence and updates control effectiveness in every framework the control maps to.
 
 | Check | Measures |
 |---|---|
@@ -325,6 +325,8 @@ Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and 
 | `ctem_orphan_ad_computers` | Directory computer objects with no logon in N days that no scanner or EDR has ever reported |
 | `ctem_edr_silent_on_network` | Workstations and servers the scanner saw recently whose EDR agent hasn't checked in for N days |
 | `ctem_scan_gap` | Workstations and servers alive in EDR or the directory that the scanner hasn't seen in N days, or ever |
+| `ctem_patch_agent_stale` | Workstations whose patch agent checked in within 5 days but installed no patch in 30, while they carry open vulnerabilities a patch, rollup or upgrade fixes (or the agent itself found); no patch history is counted apart, never as stale. Offered only with a patch agent (Tanium) integrated |
+| `ctem_patch_agent_coverage` | Workstations online in 5 days (any tool) with no patch agent, or one that stopped checking in. Offered only with a patch agent (Tanium) integrated |
 
 - `GET /api/v1/grc/checks` lists them with default thresholds and suggested control mappings; `GET /api/v1/grc/checks/{type}` runs one (thresholds can be overridden within their bounds).
 - A check whose source data is missing or older than its window returns `error`, never `pass`.
@@ -348,7 +350,7 @@ Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and 
 - **Thresholds**: a rule can move a check's thresholds, only inside the bounds the check already allows. They become the org's defaults; a FairTPRM monitor's explicit parameter still wins. Two enabled rules can't set the same threshold differently.
 - **Plain English**: with an AI integration enabled, type the rule ("for EDR coverage only count workstations and servers") and AI drafts the JSON. The draft is validated like anything typed and is never saved until you save it.
 - **Preview** shows the check's result now and with the rule, how many devices stay in scope, and examples of what it leaves out.
-- **New checks** (`open-ctem/custom-check@1`, "+ New check"): a rule can also create a control check, named `ctem_custom_<id>`, that the GRC page, its remediation list and FairTPRM monitors use like a built-in one. `population` is the devices it looks at and `match` the condition, using the same filters plus `ad_joined`, `ad_stale_days` (no AD logon for N days, or never), `sources_only` (reported by those sources and no other), `seen_within_days` / `not_seen_days` (a scan, EDR heartbeat or AD logon within, or not within, N days) and `inventory_status` (`in_use`, `shipped`, `lost`, `stolen`, `returned`). `measure: "count"` counts matching devices (fewer is better, `pass_max` / `warn_max`) and lists them; `measure: "percent"` is the share that match (more is better, `pass_at` / `warn_at`) and lists the rest. Optional `controls` become its suggested mappings. Disabling or deleting it removes the check; its history stays.
+- **New checks** (`open-ctem/custom-check@1`, "+ New check"): a rule can also create a control check, named `ctem_custom_<id>`, that the GRC page, its remediation list and FairTPRM monitors use like a built-in one. `population` is the devices it looks at and `match` the condition, using the same filters plus `ad_joined`, `ad_stale_days` (no AD logon for N days, or never), `sources_only` (reported by those sources and no other), `seen_within_days` / `not_seen_days` (a scan, EDR heartbeat or AD logon within, or not within, N days), `reported_by` with `reported_within_days` (that tool's own agent checked in within N days), `patch_age_days` (the patch agent's newest installed patch is at least N days old; no history doesn't match), `patchable_findings_min` (at least N open findings a patch, rollup or upgrade fixes) and `inventory_status` (`in_use`, `shipped`, `lost`, `stolen`, `returned`). `measure: "count"` counts matching devices (fewer is better, `pass_max` / `warn_max`) and lists them; `measure: "percent"` is the share that match (more is better, `pass_at` / `warn_at`) and lists the rest. Optional `controls` become its suggested mappings. Disabling or deleting it removes the check; its history stays.
 
 ```json
 {"schema": "open-ctem/custom-check@1", "name": "Servers with a vulnerability scan", "id": "scanned_servers",

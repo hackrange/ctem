@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, event
+from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api.core.device_match import NOT_HOSTS, add_source, host_key, normalize_mac
@@ -115,6 +115,7 @@ class Device(Base, UUIDPrimaryKey, TimestampMixin):
     idp_login_keys: Mapped[str | None] = mapped_column(Text)   # ",hash,hash,": who the identity provider saw sign in, for search
     idp_device: Mapped[dict | None] = mapped_column(EncryptedJSON)   # the identity provider's device record (Okta): users, posture
     tanium: Mapped[dict | None] = mapped_column(EncryptedJSON)   # Tanium's view: users, encryption, patches (api/integrations/tanium.py)
+    patch_last_installed: Mapped[date | None] = mapped_column(Date)   # newest patch the patch agent saw installed, for filters
 
     # Network exposure
     is_internet_exposed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

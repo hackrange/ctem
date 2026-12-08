@@ -91,10 +91,12 @@ def parse_document(document: dict):
 
 def _sources(doc: CheckDoc) -> tuple[str, ...]:
     """Integrations whose freshness the result depends on."""
-    from api.grc.checks import DIRECTORY, EDR, SCANNERS
+    from api.grc.checks import DIRECTORY, EDR, PATCH_AGENTS, SCANNERS
     found: set[str] = set()
     for f in (doc.population, doc.match):
-        found |= set(f.sources or []) | set(f.sources_only or [])
+        found |= set(f.sources or []) | set(f.sources_only or []) | set(f.reported_by or [])
+        if f.patch_age_days:
+            found |= set(PATCH_AGENTS)
         if f.ad_joined is not None or f.ad_stale_days:
             found.add("ldap")
     return tuple(sorted(found)) or tuple(dict.fromkeys(EDR + SCANNERS + DIRECTORY))
@@ -171,14 +173,17 @@ async def custom_checks(db: AsyncSession) -> dict:
 
 async def all_checks(db: AsyncSession) -> dict:
     """Built-in checks plus this organization's custom ones."""
-    from api.grc.checks import REGISTRY
-    return {**REGISTRY, **await custom_checks(db)}
+    from api.grc.checks import REGISTRY, enabled_vendors, offered
+    on = await enabled_vendors(db)
+    return {**{k: c for k, c in REGISTRY.items() if offered(c, on)}, **await custom_checks(db)}
 
 
 async def get_check(db: AsyncSession, check_type: str):
     from api.grc.checks import REGISTRY
     if check_type in REGISTRY:
-        return REGISTRY[check_type]
+        from api.grc.checks import enabled_vendors, offered
+        check = REGISTRY[check_type]
+        return check if offered(check, await enabled_vendors(db)) else None
     if not check_type.startswith(PREFIX):
         return None
     return (await custom_checks(db)).get(check_type)

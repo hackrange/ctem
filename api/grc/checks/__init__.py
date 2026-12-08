@@ -24,6 +24,7 @@ IDENTITY = ("grip",)
 SHADOW = ("grip", "fairtprm:shadow_saas")   # Grip here, or FairTPRM's Grip/HERO-fed inventory
 PENTEST = ("horizon3",)
 HARDENING = ("crowdstrike",)
+PATCH_AGENTS = ("tanium",)   # endpoint agents that patch and report patch history (Device.tanium)
 
 
 @dataclass
@@ -57,6 +58,7 @@ class Check:
     device_scoped: bool = False       # curated rules may narrow which devices it counts
     account_scoped: bool = False      # curated rules may give some accounts (by name) their own thresholds
     account_patterns: tuple[str, ...] | None = None   # it looks for accounts by name; a curated rule may change which
+    requires: tuple[str, ...] = ()    # listed and run only while one of these integrations is enabled
 
     def parse(self, params: dict) -> dict:
         """Only declared thresholds, only integers, only inside their bounds."""
@@ -84,7 +86,8 @@ class Check:
                 "suggested_controls": list(self.controls),
                 "thresholds": {k: {"default": t.default, "min": t.lo, "max": t.hi, "help": t.help}
                                for k, t in self.thresholds.items()}, "device_scoped": self.device_scoped,
-                "account_scoped": self.account_scoped, "account_patterns": list(self.account_patterns or [])}
+                "account_scoped": self.account_scoped, "account_patterns": list(self.account_patterns or []),
+                "requires": list(self.requires)}
 
 
 REGISTRY: dict[str, Check] = {}
@@ -119,13 +122,22 @@ def grade_low(value: float, pass_max: float, warn_max: float) -> str:
     return "pass" if value <= pass_max else "warning" if value <= warn_max else "fail"
 
 
+async def enabled_vendors(db: AsyncSession) -> set[str]:
+    return {c.vendor.value for c in (await db.execute(select(IntegrationConfig).where(
+        IntegrationConfig.is_enabled == True))).scalars()}  # noqa: E712
+
+
+def offered(check: Check, enabled: set[str]) -> bool:
+    """A check tied to a tool exists only where that tool is integrated."""
+    return not check.requires or bool(enabled & set(check.requires))
+
+
 async def freshness(db: AsyncSession, vendors: tuple[str, ...], max_age_hours: int) -> tuple[bool, dict, str]:
     """Latest successful sync per configured source. Fresh when at least one is inside the window."""
     if not vendors:
         return True, {}, ""
     # "fairtprm:shadow_saas" is part of the FairTPRM integration, fresh only when that data actually arrived
-    enabled = {c.vendor.value for c in (await db.execute(select(IntegrationConfig).where(
-        IntegrationConfig.is_enabled == True))).scalars()}  # noqa: E712
+    enabled = await enabled_vendors(db)
     configured = {v for v in vendors if v.split(":", 1)[0] in enabled}
     if not configured:
         return False, {}, f"no data source configured (needs one of: {', '.join(vendors)})"
@@ -183,7 +195,7 @@ async def evaluate(db: AsyncSession, check: Check, params: dict, detail: bool = 
 
 def _load() -> None:
     # Import for registration side effects; the modules register into REGISTRY
-    from api.grc.checks import ai, admin_logons, coverage, deprovisioning, endpoint, hygiene, identity, ops, software, vuln_age, vulns  # noqa: F401
+    from api.grc.checks import ai, admin_logons, coverage, deprovisioning, endpoint, hygiene, identity, ops, patching, software, vuln_age, vulns  # noqa: F401
 
 
 _load()

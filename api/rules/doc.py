@@ -53,8 +53,15 @@ class Filters(BaseModel):
                                          description="a scan, EDR heartbeat or AD logon within this many days (online recently)")
     inventory_status: list[Literal[INVENTORY]] | None = Field(
         None, max_length=5, description="inventory status; in_use means no shipped/lost/stolen/returned status")
+    reported_by: list[str] | None = Field(None, max_length=20, description="with reported_within_days: one of these "
+                                          "tools itself reported the device that recently (its agent is checking in)")
+    reported_within_days: int | None = Field(None, ge=1, le=3650, description="see reported_by")
+    patch_age_days: int | None = Field(None, ge=1, le=3650, description="the patch agent's newest installed patch is at least "
+                                       "this many days old (a device with no patch history doesn't match)")
+    patchable_findings_min: int | None = Field(None, ge=1, le=1_000_000, description="at least this many open findings "
+                                               "that a patch, rollup or upgrade fixes")
 
-    @field_validator("sources", "sources_only", mode="before")
+    @field_validator("sources", "sources_only", "reported_by", mode="before")
     @classmethod
     def _known_sources(cls, v):
         if v is None:
@@ -69,6 +76,12 @@ class Filters(BaseModel):
         if bad:
             raise ValueError(f"unknown source {bad[0]!r}; use one of {sorted(SOURCE_CODES)}")
         return v
+
+    @model_validator(mode="after")
+    def _paired(self):
+        if (self.reported_by is None) != (self.reported_within_days is None):
+            raise ValueError("reported_by and reported_within_days go together")
+        return self
 
     def empty(self) -> bool:
         return all(getattr(self, f) is None for f in type(self).model_fields)

@@ -182,6 +182,8 @@ class TaniumConnector(BaseConnector):
             if seen and (dev.last_seen is None or seen > (dev.last_seen if dev.last_seen.tzinfo else dev.last_seen.replace(tzinfo=timezone.utc))):
                 dev.last_seen = seen
             dev.tanium = view(p, enc)
+            last = dev.tanium["patch"]["last_installed"]
+            dev.patch_last_installed = datetime.strptime(last, "%Y-%m-%d").date() if last else None
             count += 1
             devs.append(dev)
         await db.flush()

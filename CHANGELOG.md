@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.62.0] - 2026-12-08
+
+### Added
+- **Patch agent control checks.** Two checks appear when a patch agent (Tanium) is integrated, and are hidden, not run and answer 404 when it isn't. *Stale patching with patchable vulnerabilities* (`ctem_patch_agent_stale`) lists workstations whose agent checked in within 5 days but installed no patch in 30, while they carry open vulnerabilities a patch, rollup or upgrade fixes (workarounds and configuration changes don't count). Each row shows the last patch and its age, the patchable and KEV finding counts and the fix that would clear the most; machines with no patch history are counted apart, never as stale. *Patch agent coverage on workstations* (`ctem_patch_agent_coverage`) lists workstations online in 5 days with no agent, or with one that stopped checking in. Days and limits are thresholds, and curated rules can scope both.
+- **Custom checks can say the same.** New filters for curated rules and custom checks: `reported_by` with `reported_within_days` (a tool's own agent checked in recently), `patch_age_days` and `patchable_findings_min`. The AI drafter on Admin > Curated Rules knows them, with these two checks as examples, so "workstations online in 5 days with no patch in 30 days" drafts a working check. The newest patch date is kept on the asset for this, filled from the next Tanium sync.
+
 ## [1.61.0] - 2026-12-07
 
 ### Added
