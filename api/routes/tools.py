@@ -1,8 +1,9 @@
 """Tools: small helpers for admins and cyber (tools.use, the Tools page's policy), 404 for everyone else, the same as
-the page. They change nothing; the only names they show are the Vulnerabilities page's own scoped choices, and only
-to someone who may also read vulnerabilities."""
+the page. They change nothing. Names and the matching vulnerabilities come only from assets this person may see,
+and only to someone who may also read vulnerabilities."""
 from __future__ import annotations
 
+import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -146,3 +147,73 @@ async def priority_report(
     name = f"priority-assessment-{slug}.pdf" if slug else "priority-assessment.pdf"
     return Response(pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+# The matching list reads the whole estate's open findings: a few at a time per process, others told to retry
+_MATCHES = asyncio.Semaphore(4)
+CSV_ROWS = 5000
+
+
+class _MatchPicks:
+    """The calculator's required inputs and the type's picks, each checked before any query runs."""
+
+    def __init__(self, exploitation: Literal["Active", "Proof of concept", "None"],
+                 exposure: Literal["External", "Internal"], criticality: Literal["High", "Medium", "Low"],
+                 vtype: Literal["infra", "code", "web", "cloud"] = Query("infra", alias="type"),
+                 asset_type: str | None = _text(40), category: str | None = _text(20), org: str | None = _text(200),
+                 app: str | None = _text(128), repo: str | None = _text(253), site: str | None = _text(253),
+                 resource_type: str | None = _text(128)):
+        self.exploitation, self.exposure, self.criticality, self.vtype = exploitation, exposure, criticality, vtype
+        self.asset_type = asset_type
+        self.raw = {"category": category, "org": org, "app": app, "repo": repo, "site": site, "resource_type": resource_type}
+
+    async def run(self, u: User, db: AsyncSession, limit: int) -> dict:
+        from api.auth.device_scope import device_scope
+        from api.auth.role_grants import can
+        from api.core import priority_matches as pmx
+        from api.core import vuln_type_conds as vt
+        if not can(u, "vulns.view"):   # Tools without vulnerability access: the calculator, never the data
+            raise HTTPException(404)
+        given = {k for k, v in {**self.raw, "asset_type": self.asset_type}.items() if v}
+        allowed = {"infra": {"asset_type"}, "code": {"category", "org", "app", "repo"}, "web": {"site"}, "cloud": {"resource_type"}}
+        if given - allowed[self.vtype]:
+            raise HTTPException(422, detail="a pick that doesn't belong to this type")
+        if self.asset_type and self.asset_type not in {a["value"] for a in (await priority_scope(u=u, db=db, vtype="infra"))["asset_types"]}:
+            raise HTTPException(422, detail="unknown pick")
+        if self.raw["category"] and self.raw["category"] not in vt.CATEGORIES:
+            raise HTTPException(422, detail="unknown pick")
+        scope = await device_scope(u, db)
+        try:
+            picks, _ = await vt.checked(db, scope, self.vtype, **self.raw)
+        except vt.UnknownPick:
+            raise HTTPException(422, detail="unknown pick") from None
+        # kept a few minutes: whoever sees everything shares one copy, anyone scoped gets their own
+        from api.core.sla_report import cache_get, cache_put
+        key = (self.vtype, self.exploitation, self.exposure, self.criticality, self.asset_type, limit,
+               tuple(sorted((k, str(v)) for k, v in (picks or {}).items())), "all" if scope is None else f"user:{u.id}")
+        if (hit := await cache_get("priority-matches", key)) is not None:
+            return hit
+        if _MATCHES.locked():
+            raise HTTPException(429, detail="Other searches are running. Try again in a moment.", headers={"Retry-After": "5"})
+        async with _MATCHES:
+            got = await pmx.matches(db, scope, self.vtype, self.exploitation, self.exposure, self.criticality,
+                                    picks, self.asset_type, limit=limit)
+        await cache_put("priority-matches", key, got)
+        return got
+
+
+@router.get("/priority-matrix/matches")
+async def priority_matches(p: _MatchPicks = Depends(), u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session)):
+    """Open vulnerabilities that match the picks on one asset, most affected assets first (Automatable and Technical
+    impact aren't stored, so they don't narrow the list)."""
+    from api.core.priority_matches import MAX_ROWS
+    return await p.run(u, db, MAX_ROWS)
+
+
+@router.get("/priority-matrix/matches.csv")
+async def priority_matches_csv(p: _MatchPicks = Depends(), u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session)):
+    from api.core.csv_export import csv_response
+    got = await p.run(u, db, CSV_ROWS)
+    rows = [[v["title"], v["cve"], v["severity"], v["cvss"], v["kev"], v["pentest"], v["exploit"], v["assets"]] for v in got["vulns"]]
+    return csv_response("priority-matches", ["Vulnerability", "CVE", "Severity", "CVSS", "KEV", "Pentest exploited",
+                                             "Exploit available", "Matching assets"], rows)

@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.74.0] - 2026-12-08
+
+### Added
+- **The Priority Calculator lists the vulnerabilities that match.** Under the result, *Matching vulnerabilities* lists the open vulnerabilities where one asset meets every pick: the exploitation (Active means KEV-listed, named by threat intelligence or proven by your pentest; Proof of concept means a public exploit exists), the asset's internet exposure, its business criticality from the scanner (Very High and High count as High, Very Low and Low as Low), and the type's own picks. Most affected assets come first, each linking to its vulnerability, with an Export CSV of up to 5,000. An asset with no business criticality is never guessed: the list says how many were left out as not assessable. Automatable and Technical impact aren't stored, so they don't narrow the list. It shows only assets the person may see, and only to people who may read vulnerabilities; answers are kept for 20 minutes.
+
+### Fixed
+- **The Priority Calculator's ID box no longer shrinks to a sliver.** The CVE or ticket ID now has its own labeled row above the Copy summary, PDF report and Print buttons, so the buttons can't squeeze it on a narrower window.
+
 ## [1.73.0] - 2026-12-08
 
 ### Added

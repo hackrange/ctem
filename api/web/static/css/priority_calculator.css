@@ -71,9 +71,15 @@
 .pc-chip { color: var(--lv-ink); background: color-mix(in srgb, var(--lv) 15%, transparent); }
 .pc-done { margin: 12px 0 0; }
 
-.pc-actions { display: flex; gap: 8px; align-items: center; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
-.pc-actions .form-input { flex: 1; min-width: 0; }
+/* The ID gets its own full-width row so buttons never squeeze it into a sliver */
+.pc-actions { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.pc-actions__buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 .pc-actions .btn { white-space: nowrap; }
+
+/* Matching vulnerabilities: the full width under the inputs and result */
+#pc-matches { grid-column: 1 / -1; }
+#pc-matches .data-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.pc-sig { margin-right: 4px; }
 
 /* About */
 .pc-prose ol { margin: 0; padding-left: 20px; }
@@ -111,7 +117,7 @@
 /* Print the result card alone */
 .pc-print-only { display: none; }
 @media print {
-  .topbar, .sidebar, .page-header, .page-tabs, .pc-type-row, #pc-about, #pc-risk, #pc-calc > .panel:first-child, .pc-actions, .pc-ladder-note { display: none !important; }
+  .topbar, .sidebar, .page-header, .page-tabs, .pc-type-row, #pc-about, #pc-risk, #pc-matches, #pc-calc > .panel:first-child, .pc-actions, .pc-ladder-note { display: none !important; }
   .main { margin: 0 !important; padding: 0 !important; }
   .pc-grid { display: block; }
   .pc-print-only { display: block; font-weight: 700; margin: 0 0 12px; }

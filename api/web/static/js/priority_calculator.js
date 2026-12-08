@@ -161,6 +161,7 @@
     Object.entries(groupEls).forEach(([k, g]) => g.wrap.classList.toggle('is-next', k === next));
     PriorityRiskMatrix.mark(state, null);
     saveLink();
+    PriorityMatches.update(state, n === 3, PriorityScope.query);
     const mine = ++seq;
     if (n < 3) { showEmpty(n); return; }
     const q = new URLSearchParams();
@@ -311,6 +312,7 @@
     // the scope only labels the result: redraw that label and the link, no new answer needed
     PriorityScope.init(link, () => {
       saveLink();
+      PriorityMatches.update(state, REQUIRED.every((k) => state[k]), PriorityScope.query);
       if (current) $('pc-about-what').textContent = PriorityScope.describe();
     });
     update();

@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.73.0  
+> Version: 1.74.0  
 > License: MIT
 
 ## Install
@@ -281,7 +281,7 @@ Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and 
 
 ## Priority Calculator
 
-**Tools > Priority Calculator** (`/tools/priority-calculator`, admins and the Cyber role) rates one vulnerability on one asset as **Act** (remediate within 3 days), **Out-of-Cycle** (14 days), **Scheduled** (30 days) or **Track** (review every 90 days). Exploitation (active, proof of concept or none), asset exposure (external or internal) and asset criticality (high, medium or low) give the starting priority from the Priority Matrix. Automatable Yes with Total technical impact raises it one level, and Automatable No with Partial impact lowers it one level, within limits: Act needs active exploitation on an external asset, a proof of concept tops out at Out-of-Cycle and no known exploit at Scheduled, a starting Act is never lowered, and active exploitation never drops below Scheduled. Each result shows its steps. A switch says what is being assessed, with the Vulnerabilities page's picks for that type (Infrastructure asset type; Code category, organization, application and repository; Web apps site; Cloud resource type). The **Risk matrix** tab shows every combination as a heat map. **Copy summary** gives a plain-text record, the link keeps the picks, and **PDF report** gives a branded PDF with an executive summary. The rules live in `api/scoring/priority_matrix.py`; the targets and the criticality wording there are defaults to check against your own policy.
+**Tools > Priority Calculator** (`/tools/priority-calculator`, admins and the Cyber role) rates one vulnerability on one asset as **Act** (remediate within 3 days), **Out-of-Cycle** (14 days), **Scheduled** (30 days) or **Track** (review every 90 days). Exploitation (active, proof of concept or none), asset exposure (external or internal) and asset criticality (high, medium or low) give the starting priority from the Priority Matrix. Automatable Yes with Total technical impact raises it one level, and Automatable No with Partial impact lowers it one level, within limits: Act needs active exploitation on an external asset, a proof of concept tops out at Out-of-Cycle and no known exploit at Scheduled, a starting Act is never lowered, and active exploitation never drops below Scheduled. Each result shows its steps. A switch says what is being assessed, with the Vulnerabilities page's picks for that type (Infrastructure asset type; Code category, organization, application and repository; Web apps site; Cloud resource type). The **Risk matrix** tab shows every combination as a heat map. **Matching vulnerabilities** under the result lists the open vulnerabilities where one asset meets every pick (Active: KEV, threat intelligence or your pentest's proof; exposure: the asset's internet exposure; criticality: the scanner's business criticality), most affected assets first, with a CSV export; an asset with no criticality is counted as not assessable, never guessed. **Copy summary** gives a plain-text record, the link keeps the picks, and **PDF report** gives a branded PDF with an executive summary. The rules live in `api/scoring/priority_matrix.py`; the targets and the criticality wording there are defaults to check against your own policy.
 
 ## Vulnerability exceptions and proof
 
