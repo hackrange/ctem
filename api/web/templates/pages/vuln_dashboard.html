@@ -25,6 +25,8 @@
 .vd-pct span{display:inline-block;height:6px;border-radius:3px;background:var(--accent);min-width:2px}
 .vd-code-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin:-4px 0 16px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:10px}
 .vd-code-row[hidden]{display:none}
+.vd-code-row label[hidden],.vd-code-row [data-kinds][hidden]{display:none}
+.vd-code-row .vd-picks{display:contents}
 .vd-code-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted);min-width:0}
 .vd-code-row select{min-width:200px;max-width:min(420px,100%)}
 .vd-code-row label.vd-code-repo select{min-width:280px}
@@ -64,11 +66,17 @@
   </div>
 </div>
 
-<!-- Code only: which organization, application and repository (a second row: the first one is full) -->
-<div class="vd-code-row" id="vd-code-row" role="group" aria-label="Code filters" hidden>
+<!-- The tab's own filters (a second row: the first one is full). Code: category, organization, application and
+     repository; Web apps: site; Cloud: resource type (static/js/vuln_dashboard_picks.js) -->
+<div class="vd-code-row" id="vd-code-row" role="group" aria-label="Filters for this tab" hidden>
+  <label data-kinds="code">Category<select id="vd-category" class="filter-select"><option value="">All categories</option></select></label>
+  <span class="vd-picks" data-kinds="code">
   <label>Organization<select id="vd-org" class="filter-select"><option value="">All organizations</option></select></label>
   <label>Application<select id="vd-app" class="filter-select"><option value="">All applications</option></select></label>
   <label class="vd-code-repo">Code repository<select id="vd-repo" class="filter-select"><option value="">All repositories</option></select></label>
+  </span>
+  <label data-kinds="web" class="vd-code-repo">Site<select id="vd-site" class="filter-select"><option value="">All sites</option></select></label>
+  <label data-kinds="cloud">Resource type<select id="vd-rtype" class="filter-select"><option value="">All resource types</option></select></label>
   <button type="button" class="btn btn--ghost btn--sm" id="vd-code-clear">Clear</button>
 </div>
 
@@ -104,5 +112,6 @@
 
 {% block extra_scripts %}
 <script src="{{ static('vendor/echarts-6.1.0/echarts.min.js') }}"></script>
+<script src="{{ static('js/vuln_dashboard_picks.js') }}"></script>
 <script src="{{ static('js/vuln_dashboard.js') }}"></script>
 {% endblock %}

@@ -18,8 +18,7 @@
   let canDecide = false;
   fetch('/api/v1/exceptions/summary', { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null))
     .then(s => { canDecide = !!(s && s.can_decide); if (canDecide && data) render(); }).catch(() => {});
-  // Code only: organization, application and repository, kept in the link like the other filters
-  const code = { org: init.get('org') || '', app: init.get('app') || '', repo: init.get('repo') || '' };
+  const code = VdPicks.fromLink(init);   // the tab's picks (Code: org, app, repo, category; Web: site; Cloud: resource type)
   let codeOpts = null;   // { orgs, apps, repos: [{ name, org, apps }] }, from the server for this viewer
   const NOUN = { infra: ['Devices', 'Device', 'devices'], code: ['Repositories', 'Repository', 'repositories'],
                  web: ['Sites', 'Site', 'sites'], cloud: ['Resources', 'Resource', 'cloud resources'] };
@@ -58,7 +57,7 @@
         <span class="vd-kpi__label">${esc(label)}${bubble ? ` <span class="count-bubble" aria-label="${esc(bubble)} waiting for approval">${esc(bubble > 99 ? '99+' : bubble)}</span>` : ''}</span><span class="vd-kpi__value">${esc(n(value))}</span></a>`;
     // The first five count in the chosen unit: findings, unique vulnerabilities, or fixes
     const u = unit !== 'findings' && data.units && data.units[unit] ? data.units[unit] : k;
-    const vl = extra => `/vulns?type=${kind}${extra ? `&${extra}` : ''}`;
+    const vl = extra => `/vulns?${new URLSearchParams([['type', kind], ...VdPicks.query(kind, code)])}${extra ? `&${extra}` : ''}`;
     const dl = (() => {
       const p = new URLSearchParams({ asset: { infra: 'hosts', code: 'repositories', web: 'sites', cloud: 'cloud' }[kind] });
       if (kind === 'code') { if (code.org) p.set('repo_org', code.org); if (code.repo) p.set('repo', code.repo); }
@@ -239,8 +238,7 @@
     const at = new Date(data.generated_at);
     const what = { infra: 'Infrastructure: hosts, network and cloud instances', code: 'Code: repositories (SAST, packages, secrets, IaC)',
                    web: 'Web apps: DAST and web application scanning', cloud: 'Cloud: CSPM checks on accounts, buckets, roles and networks' }[kind];
-    const narrowed = kind === 'code' && (code.repo || code.org || code.app)
-      ? ` (${[code.repo || code.org, code.app && `application ${code.app}`].filter(Boolean).join(', ')})` : '';
+    const narrowed = VdPicks.describe(kind, code);
     $('vd-sub').textContent = `${what}${narrowed}, ${data.scoped ? `for the ${NOUN[kind][2]} you can see` : `across every ${NOUN[kind][1].toLowerCase()}`}. Updated ${at.toLocaleTimeString()}.`;
     $('vd-trend-note').textContent = data.tracking_since
       ? `CTEM has tracked fixes since ${new Date(data.tracking_since).toLocaleDateString()}; earlier points read low` : '';
@@ -310,7 +308,7 @@
   async function load() {
     try { localStorage.setItem('ctem.vulnType', kind); } catch (e) { /* not remembered, still works */ }
     $('vd-source').disabled = kind === 'all';
-    $('vd-code-row').hidden = kind !== 'code';
+    VdPicks.show(kind);
     if (kind === 'all') { status(''); return loadAll(); }
     $('vd-all').hidden = true;
     $('vd-kpis').hidden = false;
@@ -318,7 +316,7 @@
     const q = new URLSearchParams({ range: $('vd-range').value, kind });
     if ($('vd-source').value) q.set('source', $('vd-source').value);
     if (kind === 'infra' && $('vd-type').value) q.set('device_type', $('vd-type').value);
-    if (kind === 'code') ['org', 'app', 'repo'].forEach(k => { if (code[k]) q.set(k, code[k]); });
+    VdPicks.query(kind, code).forEach(([k, v]) => q.set(k, v));
     if (unit !== 'findings') q.set('count', unit);
     history.replaceState(null, '', `?${q}`);
     // Only the latest click counts: an earlier, slower answer is dropped instead of replacing the newer one
@@ -336,9 +334,9 @@
         status('Still working: this view is being built from the latest data for the first time.', true);
         res = await new Promise(ok => setTimeout(ok, 3000)).then(get);
       }
-      if (res.status === 422 && kind === 'code' && (code.org || code.app || code.repo)) {
-        // an organization, application or repository from an old link that no longer exists (or isn't yours)
-        code.org = code.app = code.repo = '';
+      if (res.status === 422 && VdPicks.query(kind, code).length) {
+        // a pick from an old link that no longer exists (or isn't yours)
+        VdPicks.clear(code);
         pending = null;
         return load();
       }
@@ -348,6 +346,7 @@
       data = got;
       fillFilters(data.filters);
       if (got.filters && got.filters.code) fillCode(got.filters.code);
+      VdPicks.fill(got.filters, code);
       document.querySelector('.vd-grid').hidden = false;
       status('');
       render();
@@ -460,9 +459,9 @@
     load();
   };
   ['org', 'app', 'repo'].forEach(k => $(`vd-${k}`).addEventListener('change', codePick(k)));
+  VdPicks.bind(code, load);
   $('vd-code-clear').addEventListener('click', () => {
-    code.org = code.app = code.repo = '';
-    ['vd-org', 'vd-app', 'vd-repo'].forEach(id => { $(id).value = ''; });
+    VdPicks.clear(code);
     repoOptions();
     load();
   });

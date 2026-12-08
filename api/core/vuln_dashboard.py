@@ -51,7 +51,8 @@ async def configured_sources(db) -> list[str]:
 def _where(source: str | list | None, device_type: str | None, kind: str = "all", code: dict | None = None) -> list:
     """Allow-listed filters only, so nothing a client sends reaches SQL as text.
     Contained and Not In Scope devices never count (their findings can't be reached right now).
-    kind: infra, code or web findings only, or "all" for every one. code: Code tab picks, pre-checked."""
+    kind: infra, code or web findings only, or "all" for every one. code: the tab's own picks, pre-checked (Code:
+    org, app_tags, repo, category; Web apps: site; Cloud: resource_type)."""
     from api.core.device_scope_exempt import in_scope_findings
     out = [in_scope_findings()]
     if kind in ("infra", "code", "web", "cloud"):
@@ -63,6 +64,11 @@ def _where(source: str | list | None, device_type: str | None, kind: str = "all"
         out.append(Finding.source.in_(srcs))
     if device_type in DeviceType.__members__:
         out.append(Finding.device_id.in_(select(Device.id).where(Device.device_type == DeviceType[device_type])))
+    from api.core import vuln_type_conds as vt
+    if code and kind == "code" and code.get("category"):
+        out.append(Finding.vuln_id.in_(select(Vulnerability.id).where(vt.category_cond(code["category"]))))
+    if code and (dev := vt.device_cond(kind, code)) is not None:   # Web apps: a site; Cloud: a resource type
+        out.append(Finding.device_id.in_(select(Device.id).where(dev)))
     if code and kind == "code":
         repos = select(Device.id).where(Device.device_type == DeviceType.code_repository)
         if code.get("repo"):
