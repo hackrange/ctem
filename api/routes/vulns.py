@@ -23,6 +23,7 @@ from api.core import finding_age as age
 from api.models.vuln import Finding, FindingStatus, Vulnerability
 from api.routes import device_query as dq
 from api.routes.vuln_card_filters import apply as apply_card, card_filters
+from api.routes import vuln_type_filters as vtf
 from api.scoring.compensating import reach_view
 
 router = APIRouter(prefix="/api/v1/vulns", tags=["vulns"])
@@ -179,6 +180,7 @@ async def list_vulns(
     offset: int = Query(0, ge=0, le=1_000_000),
     where: dict = Depends(_where),
     card: dict = Depends(card_filters),
+    kind: dict = Depends(vtf.type_filters),
     _sla: None = Depends(sla.fresh),
 ):
     scope = dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where)
@@ -186,7 +188,7 @@ async def list_vulns(
     # else would open onto empty affected lists
     affected_only = affected_only or scope is not None
     stmt, cols = _vuln_query(scope, q or cve_id, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade)
-    stmt = apply_card(stmt, scope, card)
+    stmt = await vtf.apply(db, apply_card(stmt, scope, card), scope, vtype, kind)
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
     rows = (await db.execute(_sorted_vulns(stmt, cols, sort, order).limit(limit).offset(offset))).all()
     return {"vulns": [_vuln_summary(v, n, old) for v, n, old in rows], "total": total, "limit": limit, "offset": offset}
@@ -211,13 +213,14 @@ async def export_vulns(
     order: str | None = Query(None, pattern="^(asc|desc)$"),
     where: dict = Depends(_where),
     card: dict = Depends(card_filters),
+    kind: dict = Depends(vtf.type_filters),
     _sla: None = Depends(sla.fresh),
 ):
     scope = dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where)
     affected_only = affected_only or scope is not None
     stmt, cols = _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade)
-    stmt = _sorted_vulns(apply_card(stmt, scope, card), cols, sort, order)
-    header = ["CVE", "Title", "Type", "CVSS", "EPSS", "KEV", "KEV added", "Exploit available", "Affected",
+    stmt = _sorted_vulns(await vtf.apply(db, apply_card(stmt, scope, card), scope, vtype, kind), cols, sort, order)
+    header = ["CVE", "Title", "Type", "Category", "CVSS", "EPSS", "KEV", "KEV added", "Exploit available", "Affected",
               "First found", "Age (days)", "Past SLA", "Source", "Source ID"]
 
     async def fetch(offset: int, limit: int) -> list[list]:
@@ -226,7 +229,7 @@ async def export_vulns(
         for v, n, old in rows:
             a = age.view(old, None, "open", v.cvss_base)
             out.append([v.cve_id, v.title, {"infra": "Infrastructure", "code": "Code", "web": "Web app", "cloud": "Cloud"}.get(v.domain, v.domain),
-                        v.cvss_base, v.epss_score, v.is_kev, v.kev_added_date, v.exploit_available, n,
+                        vtf.category_of(v.source, v.source_vuln_id) if v.domain == "code" else None, v.cvss_base, v.epss_score, v.is_kev, v.kev_added_date, v.exploit_available, n,
                         _iso(old), a["age_days"], a["past_sla"], v.source, v.source_vuln_id])
         db.expunge_all()
         return out
@@ -466,6 +469,7 @@ def _vuln_summary(v: Vulnerability, affected_devices: int, oldest=None) -> dict:
         "cve_id": v.cve_id,
         "title": v.title,
         "domain": v.domain,
+        "category": vtf.category_of(v.source, v.source_vuln_id) if v.domain == "code" else None,
         "description": v.description,
         "cvss_base": v.cvss_base,
         "cvss_vector": v.cvss_vector,

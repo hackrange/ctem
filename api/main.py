@@ -206,6 +206,8 @@ def create_app() -> FastAPI:
     app.include_router(ai_inventory_router)
     app.include_router(integrations_router)
     app.include_router(cmdb_router)
+    from api.routes.vuln_type_filters import router as vuln_type_filters_router
+    app.include_router(vuln_type_filters_router)   # before vulns_router: its /{vuln_id} would take /filters
     app.include_router(vulns_router)
     app.include_router(vuln_reports_router)
     app.include_router(rfi_links_router)

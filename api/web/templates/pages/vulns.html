@@ -10,6 +10,9 @@
 .vd-kind button+button{border-left:1px solid var(--border)}
 .vd-kind button[aria-pressed="true"]{background:var(--accent-dim);color:var(--fg);box-shadow:inset 0 2px 5px rgba(0,0,0,.22),inset 0 -2px 0 var(--accent)}
 .vd-kind button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.vl-type-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.vl-type-row label{display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--fg-muted)}
+.vl-type-row label[hidden]{display:none}
 </style>
 {% endblock %}
 
@@ -32,33 +35,24 @@
       <svg class="search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
       <input id="search-input" type="search" class="search-bar" placeholder="Title, CVE or scanner ID" autocomplete="off" aria-label="Search vulnerabilities">
     </div>
-    <select id="filter-kev" class="filter-select" aria-label="KEV">
+    <select id="filter-kev" class="filter-select" aria-label="KEV" data-types="infra code all" title="Known exploited (CISA KEV): for code, the open-source packages with a CVE">
       <option value="">KEV: any</option>
       <option value="true">KEV only</option>
       <option value="false">Not KEV</option>
     </select>
-    <select id="filter-exploited" class="filter-select" aria-label="Exploited by pentest">
+    <select id="filter-exploited" class="filter-select" aria-label="Exploited by pentest" data-types="infra all">
       <option value="">Exploited: any</option>
       <option value="true">Exploited by pentest</option>
       <option value="false">Not exploited</option>
     </select>
-    <select id="filter-cvss" class="filter-select" aria-label="Minimum CVSS">
+    <select id="filter-cvss" class="filter-select" aria-label="Minimum severity">
       <option value="">Any CVSS</option>
       <option value="9">9.0+ critical</option>
       <option value="7">7.0+ high</option>
       <option value="4">4.0+ medium</option>
     </select>
-    <select id="filter-source" class="filter-select" aria-label="Source">
-      <option value="">All sources</option>
-      <option value="rapid7_insightvm" data-types="infra">Rapid7 InsightVM</option>
-      <option value="crowdstrike_spotlight" data-types="infra">CrowdStrike Spotlight</option>
-      <option value="tanium" data-types="infra">Tanium</option>
-      <option value="rapid7_appsec" data-types="web">Rapid7 AppSec</option>
-      <option value="github_code_review" data-types="code web">GitHub Code Review</option>
-      <option value="rapid7_cloudsec" data-types="cloud">Rapid7 CloudSec</option>
-      <option value="horizon3" data-types="infra">NodeZero (pentest)</option>
-    </select>
-    <select id="filter-location" class="filter-select" aria-label="Location" hidden></select>
+    <select id="filter-source" class="filter-select" aria-label="Source"><option value="">All sources</option></select>
+    <span data-types="infra all"><select id="filter-location" class="filter-select" aria-label="Location" hidden></select></span>
     <label class="text-sm" style="display:flex;align-items:center;gap:6px">
       <input type="checkbox" id="filter-affected" checked> <span id="filter-affected-label">With affected devices</span>
     </label>
@@ -67,6 +61,17 @@
   </div>
 </div>
 
+<!-- The type's own filters: Code by category, organization, application and repository; Web apps by site; Cloud by resource type -->
+<div class="filter-bar vl-type-row" id="vl-type-row" role="group" aria-label="Filters for this type" hidden>
+  <span class="filter-bar__label" id="vl-type-label"></span>
+  <label data-types="code">Category<select id="vf-category" class="filter-select"><option value="">All categories</option></select></label>
+  <label data-types="code">Organization<select id="vf-org" class="filter-select"><option value="">All organizations</option></select></label>
+  <label data-types="code">Application<select id="vf-app" class="filter-select"><option value="">All applications</option></select></label>
+  <label data-types="code">Repository<select id="vf-repo" class="filter-select"><option value="">All repositories</option></select></label>
+  <label data-types="web">Site<select id="vf-site" class="filter-select"><option value="">All sites</option></select></label>
+  <label data-types="cloud">Resource type<select id="vf-rtype" class="filter-select"><option value="">All resource types</option></select></label>
+  <button type="button" class="btn btn--ghost btn--sm" id="vf-clear">Clear</button>
+</div>
 <div id="tag-focus" class="filter-bar" hidden style="margin-bottom:8px"></div>
 <div id="vl-card" class="filter-bar" hidden style="margin-bottom:8px"></div>
 <div class="panel" style="padding:0" id="vulns-table"></div>
@@ -74,6 +79,7 @@
 
 {% block extra_scripts %}
 <script src="{{ static('js/location_filter.js') }}"></script>
+<script src="{{ static('js/vuln_type_filters.js') }}"></script>
 <script src="{{ static('js/sla_settings.js') }}"></script>
 <script src="{{ static('js/data_table.js') }}"></script>
 <script src="{{ static('js/exception_modal.js') }}"></script>
@@ -94,16 +100,10 @@ let vkind = (() => {
 function pressVkind() {
   document.querySelectorAll('#vl-kind [data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === vkind)));
   document.getElementById('vl-sub').textContent = VSUB[vkind];
-  // Only the sources that produce this type: web app scanners under Web apps, code scanners under Code...
-  const sel = document.getElementById('filter-source');
-  [...sel.options].forEach(o => {
-    const show = !o.value || vkind === 'all' || (o.dataset.types || 'infra').split(' ').includes(vkind);
-    o.hidden = !show;
-    o.disabled = !show;
-  });
-  if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = '';
 }
 pressVkind();
+// Each type has its own filters, sources and columns (static/js/vuln_type_filters.js)
+let filtersReady = VulnTypeFilters.init(vkind, new URLSearchParams(location.search), () => table && table.reload());
 document.getElementById('vl-kind').addEventListener('click', e => {
   const b = e.target.closest('[data-kind]');
   if (!b || b.dataset.kind === vkind) return;
@@ -111,7 +111,12 @@ document.getElementById('vl-kind').addEventListener('click', e => {
   try { localStorage.setItem('ctem.vulnType', vkind); } catch (err) { /* still works, just not remembered */ }
   affectedDefault();
   pressVkind();
-  if (typeof table !== 'undefined' && table) table.reload();
+  // a sort or page from the last type's columns doesn't carry over
+  const u = new URLSearchParams(location.search);
+  ['sort', 'order', 'page'].forEach(k => u.delete(k));
+  history.replaceState(null, '', `${location.pathname}${u.toString() ? '?' + u : ''}`);
+  filtersReady = VulnTypeFilters.setKind(vkind);
+  if (startTable) filtersReady.then(ok => { if (ok !== false) startTable(); });
 });
 
 const FILTERS = { q: 'search-input', is_kev: 'filter-kev', exploited: 'filter-exploited', min_cvss: 'filter-cvss', source: 'filter-source' };
@@ -158,18 +163,47 @@ const muted = '<span class="text-muted">--</span>';
 
 // Admin and cyber tick vulnerabilities (picks survive paging and searches) and except them for all devices or a tag
 const picked = new Map();   // vuln id -> {vulnId, label}
-let table, syncPicks;
+let table, syncPicks, startTable;
+// Severity in words for the types whose scanners grade that way (their CVSS is set from the grade)
+const SEV = c => (c == null ? '' : c >= 9 ? 'Critical' : c >= 7 ? 'High' : c >= 4 ? 'Medium' : c > 0 ? 'Low' : 'Info');
+const SEV_CHIP = { Critical: 'critical', High: 'high', Medium: 'medium', Low: 'low', Info: 'info' };
+const sevCell = v => (v.cvss_base == null ? muted : `<span class="chip chip--${SEV_CHIP[SEV(v.cvss_base)]}">${esc(SEV(v.cvss_base).toUpperCase())}</span>`);
+const AFFECTED = { code: 'Repositories', web: 'Sites', cloud: 'Resources' };
 function pickedLabel() {
   $('ex-btn').disabled = !picked.size;
   $('ex-btn').textContent = `Create exception${picked.size ? ` (${picked.size})` : ''}`;
 }
+function columns() {
+  const age = { label: 'Age', sort: 'age', firstOrder: 'desc', render: v => R.age(v) };
+  const src = { label: 'Source', sort: 'source', render: v => `<span class="text-sm text-muted">${esc(v.source_label || v.source)}</span>` };
+  const title = { label: { cloud: 'Check', code: 'Finding', web: 'Finding' }[vkind] || 'Title', sort: 'title', render: v => R.link(href(v), v.title) };
+  const affected = { label: AFFECTED[vkind] || 'Affected', sort: 'affected', firstOrder: 'desc', render: v => R.num(v.affected_devices) };
+  const sev = { label: 'Severity', sort: 'cvss_base', firstOrder: 'desc', render: sevCell };
+  const kev = { label: 'KEV', sort: 'is_kev', firstOrder: 'desc', render: v => v.is_kev ? '<span class="chip chip--critical">KEV</span>' : '' };
+  const cve = { label: 'CVE', sort: 'cve_id', render: v => v.cve_id ? `<span class="nowrap">${R.link(href(v), v.cve_id)}</span>` : muted };
+  if (vkind === 'code') {
+    return [title, { label: 'Category', render: v => (v.category ? `<span class="chip chip--info" style="font-size:.7rem">${esc(v.category)}</span>` : muted) },
+      sev, cve, kev, affected, age, src];
+  }
+  if (vkind === 'web' || vkind === 'cloud') return [title, sev, affected, age, src];
+  return [cve, title,
+    ...(vkind === 'all' ? [{ label: 'Type', render: v => `<span class="chip chip--info" style="font-size:.7rem">${esc(VTYPE[v.domain] || v.domain || '')}</span>` }] : []),
+    { label: 'CVSS', sort: 'cvss_base', firstOrder: 'desc', render: v => v.cvss_base == null ? muted : esc(v.cvss_base) },
+    { label: 'EPSS', sort: 'epss_score', firstOrder: 'desc', render: v => v.epss_score == null ? muted : esc((v.epss_score * 100).toFixed(1) + '%') },
+    { label: 'Pentest', sort: 'pentest_exploited', firstOrder: 'desc',
+      render: v => v.pentest_exploited ? '<span class="chip chip--critical" title="An autonomous pentest exploited it here; still open">EXPLOITED</span>' : '' },
+    kev,
+    { label: 'Exploit', sort: 'exploit_available', firstOrder: 'desc', render: v => v.exploit_available ? '<span class="chip chip--high">Yes</span>' : '' },
+    affected, age, src];
+}
 function start(canExcept) {
+startTable = () => start(canExcept);
 table = DataTable.create({
   mount: $('vulns-table'),
   endpoint: '/api/v1/vulns',
   exportUrl: '/api/v1/vulns/export',
   listKey: 'vulns',
-  defaultSort: 'pentest_exploited',   // what a pentest exploited first, then by CVSS
+  defaultSort: ['infra', 'all'].includes(vkind) ? 'pentest_exploited' : 'cvss_base',   // infra: what a pentest exploited first, then by CVSS
   defaultOrder: 'desc',
   syncUrl: true,
   emptyText: 'No vulnerabilities match these filters',
@@ -177,24 +211,14 @@ table = DataTable.create({
   params: () => ({
     q: $('search-input').value.trim(), is_kev: $('filter-kev').value, exploited: $('filter-exploited').value, min_cvss: $('filter-cvss').value,
     source: $('filter-source').value, affected_only: $('filter-affected').checked ? 'true' : 'false',
-    tag: TagFocus.get(), type: vkind === 'all' ? '' : vkind, ...where, ...card,
+    tag: TagFocus.get(), type: vkind === 'all' ? '' : vkind, ...(['infra', 'all'].includes(vkind) ? where : {}), ...card,
+    ...VulnTypeFilters.params(),
   }),
   onLoad: () => syncPicks && syncPicks(),
   columns: [
     ...(canExcept ? [{ label: 'Select', head: CtemFindings.PICK_HEAD,
       render: v => `<input type="checkbox" data-pick="${esc(v.id)}" aria-label="Select ${esc(v.cve_id || v.title)}"${picked.has(v.id) ? ' checked' : ''}>` }] : []),
-    { label: 'CVE', sort: 'cve_id', render: v => v.cve_id ? `<span class="nowrap">${R.link(href(v), v.cve_id)}</span>` : muted },
-    { label: 'Title', sort: 'title', render: v => R.link(href(v), v.title) },
-    { label: 'Type', render: v => `<span class="chip chip--info" style="font-size:.7rem">${esc(VTYPE[v.domain] || v.domain || '')}</span>` },
-    { label: 'CVSS', sort: 'cvss_base', firstOrder: 'desc', render: v => v.cvss_base == null ? muted : esc(v.cvss_base) },
-    { label: 'EPSS', sort: 'epss_score', firstOrder: 'desc', render: v => v.epss_score == null ? muted : esc((v.epss_score * 100).toFixed(1) + '%') },
-    { label: 'Pentest', sort: 'pentest_exploited', firstOrder: 'desc',
-      render: v => v.pentest_exploited ? '<span class="chip chip--critical" title="An autonomous pentest exploited it here; still open">EXPLOITED</span>' : '' },
-    { label: 'KEV', sort: 'is_kev', firstOrder: 'desc', render: v => v.is_kev ? '<span class="chip chip--critical">KEV</span>' : '' },
-    { label: 'Exploit', sort: 'exploit_available', firstOrder: 'desc', render: v => v.exploit_available ? '<span class="chip chip--high">Yes</span>' : '' },
-    { label: 'Affected', sort: 'affected', firstOrder: 'desc', render: v => R.num(v.affected_devices) },
-    { label: 'Age', sort: 'age', firstOrder: 'desc', render: v => R.age(v) },
-    { label: 'Source', sort: 'source', render: v => `<span class="text-sm text-muted">${esc(v.source_label || v.source)}</span>` },
+    ...columns(),
   ],
 });
 }
@@ -228,6 +252,6 @@ window.addEventListener('tag-focus-changed', () => table && table.reload());
 document.addEventListener('ctem:sla-changed', () => table && table.reload());   // ages recolor with the new SLAs
 fetch('/api/v1/exceptions/summary', { headers: { Accept: 'application/json' } })
   .then(r => (r.ok ? r.json() : {})).catch(() => ({}))
-  .then(s => { canDecide = !!s.can_decide; const can = canDecide || 'mine' in s; $('ex-btn').hidden = !can; start(can); });
+  .then(s => { canDecide = !!s.can_decide; const can = canDecide || 'mine' in s; $('ex-btn').hidden = !can; filtersReady.then(() => start(can)); });
 </script>
 {% endblock %}

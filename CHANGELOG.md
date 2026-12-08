@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.69.0] - 2026-12-08
+
+### Changed
+- **The Vulnerabilities list's filters and columns follow the type picked.** Code gets a second row with Category (SAST, open-source package, secret, infrastructure as code), Organization, Application and Repository; Web apps gets Site; Cloud gets Resource type (bucket, pod, security group, function and so on). Pentest and location filters show only for Infrastructure, KEV for Infrastructure and Code (packages with a CVE), and the CVSS filter reads as severity (Critical, High and above, Medium and above) outside Infrastructure. The Source list holds only the scanners that report the type shown, read from the data instead of a fixed list. Columns change too: Code shows Category, Severity, CVE, KEV and Repositories; Web apps and Cloud show Severity and Sites or Resources; Infrastructure keeps CVSS, EPSS, Pentest and Exploit. A filter's choices list only the repositories, sites and resources the viewer may see, and naming one they can't see shows nothing, the same as a name that doesn't exist. The export carries the same filters and a Category column.
+
 ## [1.68.1] - 2026-12-08
 
 ### Fixed
