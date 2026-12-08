@@ -11,7 +11,9 @@ from api.models.device import Device, DeviceType
 from api.models.vuln import Finding, FindingStatus, Vulnerability
 
 _OPEN = (FindingStatus.open, FindingStatus.in_progress)
-CATEGORIES = {"sast": "SAST", "package": "Open-source package", "secret": "Secret", "iac": "Infrastructure as code"}
+# Labels for the list and dashboard ("Secret" is a category name, not a credential)
+CATEGORIES = {"sast": "SAST", "package": "Open-source package", "secret": "Secret",  # nosec B105
+              "iac": "Infrastructure as code"}
 # How code scanners name their findings: GCR "code:", "pkg:", "credential:", "misconfiguration:"; GitHub Advanced
 # Security "ghas:code:", "ghas:dep:", "ghas:secret:". Package-only scanners have no prefix.
 _PREFIXES = {"sast": ("code:", "ghas:code:"), "package": ("pkg:", "ghas:dep:"),
