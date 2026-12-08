@@ -3,6 +3,22 @@
 
 {% block title %}Exceptions/RFI -- open-ctem{% endblock %}
 
+{% block extra_head %}
+<style>
+.ex-type{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface)}
+.ex-type[hidden]{display:none}
+.ex-type button{border:0;background:transparent;color:var(--fg-muted);padding:5px 10px;font-size:12.5px;font-weight:600;cursor:pointer}
+.ex-type button+button{border-left:1px solid var(--border)}
+.ex-type button[aria-pressed="true"]{background:var(--accent-dim);color:var(--fg);box-shadow:inset 0 -2px 0 var(--accent)}
+.ex-type button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ex-picks{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border)}
+.ex-picks[hidden],.ex-picks label[hidden],.ex-picks [data-kinds][hidden]{display:none}
+.ex-picks .vd-picks{display:contents}
+.ex-picks label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-muted);min-width:0}
+.ex-picks select{min-width:200px;max-width:min(420px,100%)}
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
@@ -13,7 +29,16 @@
 
 <div class="panel" style="padding:0">
   <div class="panel__header" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <div id="ex-tabs" role="tablist" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+    <div class="ex-type" id="ex-type" role="group" aria-label="Which vulnerabilities" title="An exception takes its vulnerability's type; rule exceptions show under All">
+      <button type="button" data-type="" aria-pressed="true">All types</button>
+      <button type="button" data-type="infra" aria-pressed="false">Infrastructure</button>
+      <button type="button" data-type="code" aria-pressed="false">Code</button>
+      <button type="button" data-type="web" aria-pressed="false">Web apps</button>
+      <button type="button" data-type="cloud" aria-pressed="false">Cloud</button>
+    </div>
+    </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <button type="button" id="ex-revoke" class="btn btn--ghost btn--sm" hidden disabled>Revoke selected</button>
     <button type="button" id="ex-rule" class="btn btn--primary btn--sm" hidden title="An exception for the devices and vulnerabilities a rule describes">+ Rule exception</button>
@@ -22,6 +47,19 @@
       <input id="ex-search" type="search" class="search-bar" placeholder="CVE, title, reference or person" aria-label="Search exceptions">
     </div>
     </div>
+  </div>
+  <!-- The type's own filters: Code by category, organization, application and repository; Web apps by site; Cloud by
+       resource type (static/js/vuln_dashboard_picks.js). An exception shows where its vulnerability is found. -->
+  <div class="ex-picks" id="vd-code-row" role="group" aria-label="Filters for this type" hidden>
+    <label data-kinds="code">Category<select id="vd-category" class="filter-select"><option value="">All categories</option></select></label>
+    <span class="vd-picks" data-kinds="code">
+    <label>Organization<select id="vd-org" class="filter-select"><option value="">All organizations</option></select></label>
+    <label>Application<select id="vd-app" class="filter-select"><option value="">All applications</option></select></label>
+    <label>Code repository<select id="vd-repo" class="filter-select" style="min-width:280px"><option value="">All repositories</option></select></label>
+    </span>
+    <label data-kinds="web">Site<select id="vd-site" class="filter-select" style="min-width:280px"><option value="">All sites</option></select></label>
+    <label data-kinds="cloud">Resource type<select id="vd-rtype" class="filter-select"><option value="">All resource types</option></select></label>
+    <button type="button" class="btn btn--ghost btn--sm" id="vd-code-clear">Clear</button>
   </div>
   <div id="ex-table"></div>
 </div>
@@ -33,5 +71,6 @@
 <script src="{{ static('js/pdf_download.js') }}"></script>
 <script src="{{ static('js/rfi_links.js') }}"></script>
 <script src="{{ static('js/exception_rule.js') }}"></script>
+<script src="{{ static('js/vuln_dashboard_picks.js') }}"></script>
 <script src="{{ static('js/exceptions.js') }}"></script>
 {% endblock %}

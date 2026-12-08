@@ -26,6 +26,7 @@ from api.core.db import get_session
 from api.models.settings import AuditLog
 from api.models.user import User
 from api.models.vuln import ExceptionScope, ExceptionStatus, Finding, Vulnerability, VulnException
+from api.routes import exception_type_filters as etf
 from api.auth.role_grants import can
 
 log = logging.getLogger("open-ctem.exceptions")
@@ -364,7 +365,7 @@ def _row(e: VulnException, hosts: dict, tags: dict, full: bool = False) -> dict:
                   "devices": f"{len(devs)} devices" + (f": {', '.join(hosts[d] for d in devs[:3] if d in hosts)}" if devs else ""),
                   "all": "All devices", "tag": f"Tag: {tags[e.tag_id].upper() if e.tag_id in tags else 'removed tag'}"}[e.scope.value]
     out = {"id": str(e.id), "vuln_id": str(e.vuln_id) if e.vuln_id else None, "cve_id": v.cve_id if v else None,
-           "title": v.title if v else e.name, "name": e.name, "scope": e.scope.value, "covers": covers,
+           "title": v.title if v else e.name, "domain": v.domain if v else None, "name": e.name, "scope": e.scope.value, "covers": covers,
            "status": "expired" if e.status == ExceptionStatus.approved and not vx.is_active(e) else e.status.value,
            "expires_at": vx._aware(e.expires_at).isoformat(), "requested_by": e.requested_by,
            "requested_at": vx._aware(e.requested_at).isoformat(), "decided_by": e.decided_by,
@@ -383,7 +384,7 @@ def _row(e: VulnException, hosts: dict, tags: dict, full: bool = False) -> dict:
 @router.get("")
 async def list_exceptions(u: User = Depends(_requester), db: AsyncSession = Depends(get_session),
                           tab: str = Query("all", pattern="^(" + "|".join(TABS) + ")$"),
-                          q: str | None = Query(None, max_length=200),
+                          q: str | None = Query(None, max_length=200), kind: dict = Depends(etf.type_params),
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100_000)):
     stmt = select(VulnException).outerjoin(Vulnerability, Vulnerability.id == VulnException.vuln_id)   # rules have none
     if not _decider(u):   # their own, and those on vulnerabilities they can see
@@ -397,13 +398,14 @@ async def list_exceptions(u: User = Depends(_requester), db: AsyncSession = Depe
                               func.lower(func.coalesce(VulnException.name, "")).like(like, escape="\\"),
                               func.lower(func.coalesce(Vulnerability.cve_id, "")).like(like, escape="\\"),
                               func.lower(VulnException.requested_by).like(like, escape="\\")))
+    stmt, choices = await etf.apply(db, stmt, u, _decider(u), kind)   # the type's picks (api/routes/exception_type_filters.py)
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
     rows = (await db.execute(stmt.options(selectinload(VulnException.vuln))
                              .order_by(VulnException.requested_at.desc()).limit(limit).offset(offset))).scalars().all()
     hosts, tags = await _names(db, rows)
     hosts = await _hidden_hosts(db, u, hosts)
     return {"exceptions": [_row(e, hosts, tags) for e in rows], "total": total, "limit": limit, "offset": offset,
-            "can_decide": _decider(u)}
+            "can_decide": _decider(u), "filters": choices}
 
 
 @router.get("/summary")

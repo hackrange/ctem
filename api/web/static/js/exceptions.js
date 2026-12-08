@@ -11,6 +11,21 @@
   const chip = (s, e) => (e && e.revoke_asked_at && s === 'approved' ? '<span class="chip chip--high" style="font-size:.7rem">Asked to end early</span>'
     : `<span class="chip chip--${CHIP[s] || 'info'}" style="font-size:.7rem">${esc(LABEL[s] || s)}</span>`);
   const TABS = ['incomplete', 'pending', 'active', 'completed', 'rejected', 'ended', 'mine', 'all'];
+  // Infrastructure, Code, Web apps or Cloud (an exception takes its vulnerability's type), and that type's own filters
+  const init = new URLSearchParams(location.search);
+  const TYPES = { infra: 'Infrastructure', code: 'Code', web: 'Web app', cloud: 'Cloud' };
+  let vkind = TYPES[init.get('type')] ? init.get('type') : '';
+  const picks = VdPicks.fromLink(init);
+  function typeBar() {
+    document.querySelectorAll('#ex-type [data-type]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.type === vkind)));
+    $('ex-type').hidden = tab === 'incomplete';   // unfinished requests and links aren't exceptions yet
+    VdPicks.show(tab === 'incomplete' ? '' : vkind);
+    const u = new URLSearchParams(location.search);
+    ['type', 'org', 'app', 'repo', 'category', 'site', 'resource_type'].forEach(k => u.delete(k));
+    if (vkind) u.set('type', vkind);
+    VdPicks.query(vkind, picks).forEach(([k, v]) => u.set(k, v));
+    history.replaceState(null, '', `${location.pathname}${u.toString() ? `?${u}` : ''}`);
+  }
   let reloadLinks = null;
   const day = s => (s ? new Date(s).toLocaleDateString() : '--');
   let canDecide = false, tab = 'pending', table;
@@ -36,13 +51,15 @@
 
   function vulnCell(e) {
     if (e.scope === 'rule') return `<span class="chip chip--info" style="font-size:.7rem">Rule</span> <b>${esc(e.name || '')}</b>`;
-    const text = `${e.cve_id ? `<b>${esc(e.cve_id)}</b> ` : ''}${esc((e.title || '').slice(0, 90))}`;
+    const type = !vkind && TYPES[e.domain] && e.domain !== 'infra' ? `<span class="chip chip--info" style="font-size:.7rem">${esc(TYPES[e.domain])}</span> ` : '';
+    const text = `${type}${e.cve_id ? `<b>${esc(e.cve_id)}</b> ` : ''}${esc((e.title || '').slice(0, 90))}`;
     return e.vuln_id ? `<a class="dt-link" href="/vulns/${encodeURIComponent(e.vuln_id)}">${text}</a>` : text;
   }
 
   function start() {
     picked.clear();
     pickedLabel();
+    typeBar();
     if (tab === 'incomplete') {   // Broad Exception requests not yet submitted, and links not yet answered
       table = null;
       reloadLinks = RfiLinks.list($('ex-table'), { state: 'open', q: () => $('ex-search').value.trim(),
@@ -56,8 +73,8 @@
       endpoint: API,
       listKey: 'exceptions',
       emptyText: 'Nothing here',
-      params: () => ({ tab, q: $('ex-search').value.trim() }),
-      onLoad: syncPicks,
+      params: () => ({ tab, q: $('ex-search').value.trim(), type: vkind, ...Object.fromEntries(VdPicks.query(vkind, picks)) }),
+      onLoad: d => { syncPicks(d); VdPicks.fill(d.filters, picks); typeBar(); },
       columns: [
         ...(bulk() ? [{ label: 'Select', head: CtemFindings.PICK_HEAD,
           render: e => (revocable(e) ? `<input type="checkbox" data-pick="${esc(e.id)}" aria-label="Select"${picked.has(e.id) ? ' checked' : ''}>` : '') }] : []),
@@ -208,6 +225,14 @@
     if (r) revokeDialog([[r.dataset.revoke, r.dataset.label]]);
   });
   $('ex-revoke').addEventListener('click', () => revokeDialog([...picked.entries()]));
+  $('ex-type').addEventListener('click', e => {
+    const b = e.target.closest('button[data-type]');
+    if (!b || b.dataset.type === vkind) return;
+    vkind = b.dataset.type;
+    typeBar();
+    if (table) table.reload();
+  });
+  VdPicks.bind(picks, () => { typeBar(); if (table) table.reload(); }, { lists: true });
   let timer;
   $('ex-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => (reloadLinks ? reloadLinks() : table && table.reload()), 300); });
 
@@ -223,6 +248,11 @@
     $('ex-sub').textContent = canDecide ? 'Approve or reject requests, create or revoke exceptions, and follow Broad Exception requests and links'
       : 'Exception requests on the vulnerabilities you can see: finish yours, follow them, or ask to end one early';
     tabs(s.pending || 0);
+    if (VdPicks.query(vkind, picks).length) {   // a pick from an old link that's gone, or not this person's: drop it
+      const probe = new URLSearchParams([['limit', '1'], ['type', vkind], ...VdPicks.query(vkind, picks)]);
+      const r = await fetch(`${API}?${probe}`, { headers: { Accept: 'application/json' } }).catch(() => null);
+      if (r && r.status === 422) VdPicks.clear(picks);
+    }
     start();
     const id = new URLSearchParams(location.search).get('id');
     if (id && /^[0-9a-f-]{36}$/i.test(id)) open(id);

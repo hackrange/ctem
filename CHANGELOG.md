@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.72.0] - 2026-12-08
+
+### Changed
+- **Exceptions/RFI filters by type.** A switch next to the tabs picks Infrastructure, Code, Web apps or Cloud (an exception takes its vulnerability's type), with that type's own filters: Code by category, organization, application and repository; Web apps by site; Cloud by resource type. An exception shows under a repository, site or resource type when its vulnerability is found there. Rule exceptions show under All types only. Picks stay in the page link and are checked against what the person may see (an unknown or hidden name is refused the same way, and the page drops a stale one from an old link). Under All types, each non-infrastructure row is marked with its type.
+
 ## [1.71.0] - 2026-12-08
 
 ### Changed
