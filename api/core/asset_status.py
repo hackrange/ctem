@@ -52,7 +52,8 @@ def label(status: str | None) -> str:
 
 def record_view(a) -> dict | None:
     """A device's inventory record for its page and lists; None when there's nothing to show."""
-    if a is None or not (a.status or a.serial_number or a.asset_model or a.warranty_expires or a.received_at or a.location):
+    if a is None or not (a.status or a.serial_number or a.asset_model or a.warranty_expires or a.received_at or a.location
+                         or a.vendor):
         return None
     iso = lambda t: t.isoformat() if t else None  # noqa: E731
     return {"status": a.status, "label": label(a.status), "by": a.status_by, "at": iso(a.status_at),
@@ -60,7 +61,7 @@ def record_view(a) -> dict | None:
             "carrier_code": a.carrier_code, "carrier_status": a.carrier_status, "carrier_eta": iso(a.carrier_eta),
             "delivered_at": iso(a.delivered_at), "received_at": iso(a.received_at),
             "serial_number": a.serial_number, "asset_model": a.asset_model, "cost_center": a.cost_center,
-            "stockroom": a.stockroom, "location": a.location, "warranty_expires": iso(a.warranty_expires)}
+            "stockroom": a.stockroom, "location": a.location, "vendor": a.vendor, "warranty_expires": iso(a.warranty_expires)}
 
 
 # Not in anyone's hands yet: until a tool hears from it, coverage and control checks leave it out

@@ -13,7 +13,20 @@ window.AM = (() => {
                  in_stock: 'low', repair: 'medium', returned: 'low', retired: 'low' };
   const CARRIER_CHIP = { delivered: 'low', exception: 'critical', returned: 'high', out_for_delivery: 'info', in_transit: 'info' };
   const PAGE = 100;
-  let state = { view: 'all', q: '', offset: 0 }, summary = null, timer, rowsById = {};
+  let state = { view: 'all', q: '', offset: 0, carrier: '', vendor: '' }, summary = null, timer, rowsById = {};
+  const CARRIER_NAMES = { ups: 'UPS', fedex: 'FedEx', usps: 'USPS', dhl: 'DHL', none: 'No carrier' };
+
+  function filters(p) {
+    if (state.carrier) p.set('carrier', state.carrier);
+    if (state.vendor) p.set('vendor', state.vendor);
+    return p;
+  }
+
+  // "UPS 12 (3 late), FedEx 4" for the Shipped card
+  function byCarrier(s) {
+    const e = Object.entries(s.shipped_by_carrier || {}).sort((a, b) => b[1].shipped - a[1].shipped);
+    return e.map(([k, v]) => `${CARRIER_NAMES[k] || k} ${num(v.shipped)}${v.overdue ? ` (${num(v.overdue)} late)` : ''}`).join(', ');
+  }
 
   const date = s => (s ? new Date(s).toLocaleDateString() : '');
   const num = n => Number(n || 0).toLocaleString();
@@ -31,7 +44,7 @@ window.AM = (() => {
     const c = summary.counts || {};
     $('am-cards').innerHTML = [
       card('Records', summary.records, 'all', 'info', `${num(summary.assigned)} assigned to someone`),
-      card('Shipped', c.shipped, 'shipped', 'info', summary.carriers.length ? `Tracking: ${summary.carriers.join(', ').toUpperCase()}` : 'No carrier tracking set up'),
+      card('Shipped', c.shipped, 'shipped', 'info', byCarrier(summary) || (summary.carriers.length ? `Tracking: ${summary.carriers.join(', ').toUpperCase()}` : 'No carrier tracking set up')),
       card('Not received', summary.overdue, 'overdue', 'high', `Shipped ${summary.overdue_days}+ days ago`),
       card('Delivered', summary.delivered_not_received, 'delivered', 'medium', 'Carrier says delivered, not confirmed'),
       card('Lost or stolen', (c.lost || 0) + (c.stolen || 0), 'lost', 'critical', `${num(c.stolen)} stolen`),
@@ -76,7 +89,7 @@ window.AM = (() => {
   }
 
   async function load() {
-    const p = new URLSearchParams({ view: state.view, offset: state.offset, limit: PAGE });
+    const p = filters(new URLSearchParams({ view: state.view, offset: state.offset, limit: PAGE }));
     if (state.q) p.set('q', state.q);
     const res = await fetch(`/api/v1/assets/records?${p}`, { headers: J });
     if (!res.ok) { $('am-table').innerHTML = '<p class="text-sm" style="padding:14px">Couldn\'t load records.</p>'; return; }
@@ -87,13 +100,13 @@ window.AM = (() => {
     $('am-next').disabled = state.offset + PAGE >= d.total;
     $('am-table').innerHTML = !d.records.length
       ? '<p class="text-sm text-muted" style="padding:14px">Nothing here. Import a file, or assign devices and set their status from each device\'s page.</p>'
-      : `<table class="data-table"><thead><tr><th>Device</th><th>Assigned to</th><th>Status</th><th>Shipment</th><th>Location</th><th>Serial</th><th>Model</th><th>Warranty</th><th></th></tr></thead><tbody>
+      : `<table class="data-table"><thead><tr><th>Device</th><th>Assigned to</th><th>Status</th><th>Shipment</th><th>Location</th><th>Serial</th><th>Model / vendor</th><th>Warranty</th><th></th></tr></thead><tbody>
         ${d.records.map(r => `<tr>
           <td class="text-sm"><a class="dt-link" href="/devices/${encodeURIComponent(r.device_id)}">${esc((r.hostname || '').toUpperCase())}</a></td>
           <td class="text-sm">${r.user ? `${esc(r.user.name)} <span class="text-muted">${esc(r.user.username)}</span>` : '<span class="text-muted">-</span>'}</td>
           <td class="text-sm">${statusCell(r)}</td><td class="text-sm">${carrierCell(r)}</td>
           <td class="text-sm">${locCell(r)}</td>
-          <td class="text-sm text-mono">${esc(r.serial_number || '')}</td><td class="text-sm">${esc(r.asset_model || '')}</td>
+          <td class="text-sm text-mono">${esc(r.serial_number || '')}</td><td class="text-sm">${esc(r.asset_model || '')}${r.vendor ? `<div class="text-muted" style="font-size:.72rem">${esc(r.vendor)}</div>` : ''}</td>
           <td class="text-sm">${esc(date(r.warranty_expires))}</td><td class="text-sm" style="white-space:nowrap">${actions(r)}</td></tr>`).join('')}
         </tbody></table>`;
   }
@@ -131,7 +144,14 @@ window.AM = (() => {
       if (b.dataset.act === 'edit') AssetEdit.edit(rowsById[b.dataset.id]);
       else act(b.dataset.act, b.dataset.id);
     });
-    $('am-export').addEventListener('click', () => { location.href = `/api/v1/assets/export.csv?view=${encodeURIComponent(state.view)}`; });
+    $('am-export').addEventListener('click', () => { location.href = `/api/v1/assets/export.csv?${filters(new URLSearchParams({ view: state.view }))}`; });
+    $('am-carrier').innerHTML = `<option value="">Any carrier</option>` + Object.entries(CARRIER_NAMES).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
+    $('am-carrier').addEventListener('change', () => { state = { ...state, carrier: $('am-carrier').value, offset: 0 }; load(); });
+    $('am-vendor').addEventListener('change', () => { state = { ...state, vendor: $('am-vendor').value.trim(), offset: 0 }; load(); });
+    $('am-vendor').addEventListener('input', () => { if (!$('am-vendor').value) { state = { ...state, vendor: '', offset: 0 }; load(); } });
+    let vendors = [];
+    Typeahead.attach($('am-vendor'), () => vendors, null, { pickOnly: true });
+    fetch('/api/v1/assets/choices', { headers: J }).then(r => (r.ok ? r.json() : {})).then(c => { vendors = c.vendor || []; });
     refresh();
     const ed = new URLSearchParams(location.search).get('edit');   // from a device page
     if (ed) fetch(`/api/v1/assets/${encodeURIComponent(ed)}`, { headers: J })

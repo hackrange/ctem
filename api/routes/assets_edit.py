@@ -26,7 +26,7 @@ Host = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
                                         pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")]
 # physical things an inventory team hands out; cloud and app assets come from their own feeds
 Kind = Literal["workstation", "server", "network_device", "printer", "phone", "storage", "unknown"]
-FIELDS = ("serial_number", "asset_model", "cost_center", "stockroom", "location", "warranty_expires")
+FIELDS = ("serial_number", "asset_model", "cost_center", "stockroom", "location", "vendor", "warranty_expires")
 
 
 class Details(BaseModel):
@@ -36,12 +36,23 @@ class Details(BaseModel):
     cost_center: Text | None = None
     stockroom: Text | None = None
     location: Text | None = None
+    vendor: Text | None = None
     warranty_expires: date | None = None
 
 
 class NewAsset(Details):
     hostname: Host
     device_type: Kind = "workstation"
+
+
+async def _tidy(db: AsyncSession, body: Details) -> None:
+    """Typed values take the spelling the records already use (api/core/asset_spelling.py)."""
+    from api.core.asset_spelling import FIELDS as SPELLED, canon, spellings
+    want = [f for f in SPELLED if getattr(body, f)]
+    if want:
+        known = await spellings(db, want)
+        for f in want:
+            setattr(body, f, canon(known, f, getattr(body, f)))
 
 
 def _set(rec: DeviceAssignment, body: Details) -> list[str]:
@@ -83,6 +94,7 @@ async def create_asset(body: NewAsset, current_user: User = Depends(inventory), 
         await db.flush()
     if await _serial_taken(db, body.serial_number, dev.id):
         raise HTTPException(409, detail="Another asset already has that serial number.")
+    await _tidy(db, body)
     rec = DeviceAssignment(device_id=dev.id)
     db.add(rec)
     _set(rec, body)
@@ -93,7 +105,7 @@ async def create_asset(body: NewAsset, current_user: User = Depends(inventory), 
     return {"device_id": str(dev.id), "hostname": display_name(dev), "new_device": created}
 
 
-CHOICE_FIELDS = ("cost_center", "location", "stockroom", "asset_model")
+CHOICE_FIELDS = ("cost_center", "location", "stockroom", "asset_model", "vendor")
 MAX_CHOICES = 500
 
 
@@ -149,6 +161,7 @@ async def edit_asset(device_id: uuid.UUID, body: Details, current_user: User = D
         db.add(rec)
     if await _serial_taken(db, body.serial_number, str(device_id)):
         raise HTTPException(409, detail="Another asset already has that serial number.")
+    await _tidy(db, body)
     changed = _set(rec, body)
     if changed:
         audit(db, current_user, "asset.edit", str(device_id), "changed " + ", ".join(changed))

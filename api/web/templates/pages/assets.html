@@ -21,7 +21,9 @@
 <div class="panel" style="margin-top:16px">
   <div class="panel__header" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <select class="form-input" id="am-view" style="width:auto"></select>
-    <input class="search-bar" id="am-q" type="search" maxlength="100" placeholder="Name, serial, tracking, location or username" style="min-width:260px">
+    <select class="form-input" id="am-carrier" style="width:auto" aria-label="Carrier"></select>
+    <input class="form-input" id="am-vendor" maxlength="128" placeholder="Any vendor" aria-label="Vendor" style="width:12em">
+    <input class="search-bar" id="am-q" type="search" maxlength="100" placeholder="Name, serial, tracking, location, vendor or username" style="min-width:260px">
     <span class="text-sm text-muted" id="am-total"></span>
   </div>
   <div id="am-table" style="overflow:auto"><p class="text-muted text-sm" style="padding:14px">Loading...</p></div>
@@ -72,6 +74,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{{ static('js/typeahead.js') }}"></script>
 <script src="{{ static('js/device_assign.js') }}"></script>
 <script src="{{ static('js/assets.js') }}"></script>
 <script src="{{ static('js/assets_import.js') }}"></script>

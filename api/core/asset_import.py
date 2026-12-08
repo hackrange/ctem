@@ -30,10 +30,11 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     "location": ("location", "physicalnetworklocation", "physicallocation", "networklocation", "site", "sitename",
                  "assetlocation", "branch"),
     "stockroom": ("stockroom", "warehouse", "depot"),
+    "vendor": ("vendor", "supplier", "vendorname", "suppliername", "purchasedfrom", "reseller", "seller"),
     "warranty_expires": ("warrantyexpiration", "warrantyexpires", "warrantyend", "warranty", "warrantyenddate"),
     "status_note": ("inventorynote", "notes", "note", "comments"),
 }
-TEXT_FIELDS = ("asset_model", "cost_center", "stockroom", "location")
+TEXT_FIELDS = ("asset_model", "cost_center", "stockroom", "location", "vendor")
 # the only record fields an import may write, whatever a plan says
 WRITABLE = frozenset({*TEXT_FIELDS, "serial_number", "warranty_expires", "status", "carrier", "tracking_number",
                       "status_note", "user_id"})
@@ -170,10 +171,15 @@ async def build_plan(db: AsyncSession, header: list[str], rows: list[list[str]])
     hosts = {_get(r, cols, "hostname") for r in rows}
     serials = {_get(r, cols, "serial_number").upper() for r in rows} - {""}
     by_host, by_serial, dup = await _devices(db, hosts, serials)
+    from api.core.asset_spelling import canon, spellings
+    known = await spellings(db, [f for f in TEXT_FIELDS if f in cols])
     out, seen = [], {}
     for n, r in enumerate(rows, start=2):
         host = _get(r, cols, "hostname")
         want, issues = parse_row(r, cols)
+        for f in known:   # the spelling the records already use
+            if want.get(f):
+                want[f] = canon(known, f, want[f])
         hk = host_key(host) if host else None
         did = by_host.get(hk) if hk else None
         if not did and want.get("serial_number"):

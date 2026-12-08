@@ -16,12 +16,12 @@ window.AssetEdit = (() => {
     picks = res.ok ? await res.json() : {};
     return picks;
   }
-  const typeahead = (id, field, label, val, max) => input(id, label, val, `maxlength="${max}" list="${id}-list" autocomplete="off"`)
-    + `<datalist id="${id}-list" data-field="${field}"></datalist>`;
+  const typeahead = (id, field, label, val, max) => input(id, label, val,
+    `maxlength="${max}" data-field="${field}" placeholder="Pick one or type a new one"`);
   async function fillPicks() {
     const p = await loadPicks();
-    document.querySelectorAll('#am-modal datalist[data-field]').forEach(dl => {
-      dl.innerHTML = (p[dl.dataset.field] || []).map(v => `<option value="${esc(v)}"></option>`).join('');
+    document.querySelectorAll('#am-modal input[data-field]').forEach(el => {
+      Typeahead.attach(el, () => p[el.dataset.field] || []);
     });
   }
 
@@ -40,6 +40,7 @@ window.AssetEdit = (() => {
       ${typeahead('ae-location', 'location', 'Location', r.location, 128)}
       ${typeahead('ae-cost', 'cost_center', 'Cost center', r.cost_center, 128)}
       ${typeahead('ae-stock', 'stockroom', 'Stockroom', r.stockroom, 128)}
+      ${typeahead('ae-vendor', 'vendor', 'Vendor', r.vendor, 128)}
       ${input('ae-warranty', 'Warranty expires', r.warranty_expires, 'type="date"')}
     </div>`;
   }
@@ -63,7 +64,7 @@ window.AssetEdit = (() => {
   const details = () => ({
     serial_number: $('ae-serial').value.trim() || null, asset_model: $('ae-model').value.trim() || null,
     location: $('ae-location').value.trim() || null, cost_center: $('ae-cost').value.trim() || null,
-    stockroom: $('ae-stock').value.trim() || null, warranty_expires: $('ae-warranty').value || null,
+    stockroom: $('ae-stock').value.trim() || null, vendor: $('ae-vendor').value.trim() || null, warranty_expires: $('ae-warranty').value || null,
   });
 
   async function send(method, url, body) {
@@ -144,5 +145,5 @@ window.AssetEdit = (() => {
   }
 
   document.addEventListener('DOMContentLoaded', () => { $('am-new').addEventListener('click', create); });
-  return { edit, create };
+  return { edit, create, loadPicks };
 })();

@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.67.0] - 2026-12-08
+
+### Added
+- **Vendor on asset records**: who supplied or shipped the asset, imported from a *Vendor*, *Supplier* or *Purchased from* column, edited in Asset Management, searchable, and in the export.
+- **Carrier and vendor filters** in Asset Management, applied to the list and the export; the Shipped card counts shipments per carrier and how many of each are late.
+- **Typeahead** for model, location, cost center, stockroom and vendor: opens with the values in use, matches anywhere in the text, works from the keyboard, and marks a new value as new.
+
+### Changed
+- **One spelling per value.** A typed or imported model, location, cost center, stockroom or vendor takes the spelling the records already use (case and spacing ignored), so lists and filters don't split one site or supplier into several.
+
 ## [1.66.0] - 2026-12-08
 
 ### Added

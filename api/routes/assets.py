@@ -86,7 +86,7 @@ def record(a: DeviceAssignment, now: datetime) -> dict:
         "last_online": online.isoformat() if online else None,
         "serial_number": a.serial_number, "asset_model": a.asset_model, "cost_center": a.cost_center,
         "stockroom": a.stockroom, "warranty_expires": a.warranty_expires.isoformat() if a.warranty_expires else None,
-        "location": a.location, "detected_location": detected_location(d),
+        "location": a.location, "detected_location": detected_location(d), "vendor": a.vendor,
         "assigned_by": a.assigned_by, "imported_at": a.imported_at.isoformat() if a.imported_at else None,
     }
 
@@ -109,7 +109,24 @@ def _search(q: str):
                func.lower(DeviceAssignment.serial_number).like(like, escape="\\"),
                func.lower(DeviceAssignment.tracking_number).like(like, escape="\\"),
                func.lower(DeviceAssignment.location).like(like, escape="\\"),
+               func.lower(DeviceAssignment.vendor).like(like, escape="\\"),
                DeviceAssignment.user_id.in_(select(User.id).where(func.lower(User.username).like(like, escape="\\"))))
+
+
+CarrierPick = Literal["ups", "fedex", "usps", "dhl", "none"]
+Vendor = Query(None, max_length=128)
+
+
+def _filters(carrier: str | None, vendor: str | None) -> list:
+    """The carrier and vendor picks under the view: exact values, "none" for a record without a carrier."""
+    w = []
+    if carrier == "none":
+        w.append(DeviceAssignment.carrier.is_(None))
+    elif carrier:
+        w.append(DeviceAssignment.carrier == carrier)
+    if vendor and vendor.strip():
+        w.append(func.lower(DeviceAssignment.vendor) == vendor.strip().lower())
+    return w
 
 
 @router.get("/summary")
@@ -120,6 +137,11 @@ async def summary(current_user: User = Depends(inventory), db: AsyncSession = De
     overdue = (await db.execute(select(func.count()).where(view_cond("overdue")))).scalar() or 0
     delivered = (await db.execute(select(func.count()).where(view_cond("delivered")))).scalar() or 0
     assigned = (await db.execute(select(func.count()).where(A.user_id.isnot(None)))).scalar() or 0
+    # shipments per carrier, and how many of each are past the overdue line
+    ship = dict((await db.execute(select(func.coalesce(A.carrier, "none"), func.count()).where(A.status == "shipped")
+                                  .group_by(A.carrier))).all())
+    late = dict((await db.execute(select(func.coalesce(A.carrier, "none"), func.count()).where(view_cond("overdue"))
+                                  .group_by(A.carrier))).all())
     try:
         from api.integrations.carriers import configured
         carriers = sorted(await configured(db))
@@ -127,6 +149,7 @@ async def summary(current_user: User = Depends(inventory), db: AsyncSession = De
         carriers = []
     return {"counts": by, "records": sum(by.values()), "assigned": assigned, "overdue": overdue,
             "delivered_not_received": delivered, "overdue_days": asset_status.OVERDUE_DAYS,
+            "shipped_by_carrier": {k: {"shipped": n, "overdue": late.get(k, 0)} for k, n in ship.items()},
             "statuses": asset_status.STATUSES, "carriers": carriers, "can_truncate": can(current_user, "assets.truncate")}
 
 
@@ -135,11 +158,14 @@ async def records(
     current_user: User = Depends(inventory), db: AsyncSession = Depends(get_session),
     view: View = "all", q: str | None = Query(None, max_length=100),
     offset: int = Query(0, ge=0, le=1_000_000), limit: int = Query(100, ge=1, le=500),
+    carrier: CarrierPick | None = None, vendor: str | None = Vendor,
 ):
     stmt = select(DeviceAssignment).join(Device, Device.id == DeviceAssignment.device_id)
     cond = view_cond(view)
     if cond is not None:
         stmt = stmt.where(cond)
+    for w in _filters(carrier, vendor):
+        stmt = stmt.where(w)
     if q and q.strip():
         stmt = stmt.where(_search(q.strip()))
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
@@ -183,13 +209,13 @@ async def track_now(device_id: uuid.UUID, current_user: User = Depends(inventory
 
 
 EXPORT_HEADER = ["Name", "Serial number", "Model", "Assigned to", "Username", "UPN", "Inventory status", "Carrier",
-                 "Tracking number", "Inventory note", "Cost center", "Stockroom", "Location", "Warranty expiration",
+                 "Tracking number", "Inventory note", "Cost center", "Stockroom", "Location", "Vendor", "Warranty expiration",
                  "Status since", "Status by", "Carrier status", "Delivered", "Last online", "Detected location"]
 
 
 @router.get("/export.csv")
 async def export_csv(current_user: User = Depends(inventory), db: AsyncSession = Depends(get_session),
-                     view: View = "all"):
+                     view: View = "all", carrier: CarrierPick | None = None, vendor: str | None = Vendor):
     """Every record in the view, in the columns the import reads back (the last six are for people, not imports)."""
     from api.core.csv_export import csv_paged_response
     cond = view_cond(view)
@@ -200,6 +226,8 @@ async def export_csv(current_user: User = Depends(inventory), db: AsyncSession =
                 .order_by(func.lower(Device.hostname), DeviceAssignment.id).offset(offset).limit(limit))
         if cond is not None:
             stmt = stmt.where(cond)
+        for w in _filters(carrier, vendor):
+            stmt = stmt.where(w)
         out = []
         for a in (await db.execute(stmt)).scalars():
             u, d = a.user, a.device
@@ -207,10 +235,11 @@ async def export_csv(current_user: User = Depends(inventory), db: AsyncSession =
             out.append([display_name(d), a.serial_number, a.asset_model, (u.display_name or u.username) if u else None,
                         u.username if u else None, getattr(u, "upn", None) if u else None,
                         asset_status.label(a.status), a.carrier, a.tracking_number, a.status_note, a.cost_center,
-                        a.stockroom, a.location, a.warranty_expires, a.status_at, a.status_by, a.carrier_status,
+                        a.stockroom, a.location, a.vendor, a.warranty_expires, a.status_at, a.status_by, a.carrier_status,
                         a.delivered_at, online, detected_location(d)])
         return out
 
-    audit(db, current_user, "asset.export", "all", f"view {view}")
+    audit(db, current_user, "asset.export", "all", f"view {view}" + (f", carrier {carrier}" if carrier else "")
+          + (", by vendor" if vendor else ""))
     await db.commit()
     return await csv_paged_response("asset-management", EXPORT_HEADER, fetch)
