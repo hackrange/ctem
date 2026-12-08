@@ -80,6 +80,13 @@ def _check_vendor_config(vendor: Vendor, config: dict) -> None:
         except ValueError as exc:
             raise HTTPException(400, str(exc)[:200]) from exc
         return
+    if vendor in (Vendor.ups, Vendor.fedex, Vendor.usps, Vendor.dhl):
+        from api.integrations.carriers import check_config
+        try:
+            check_config(vendor.value, config)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)[:200]) from exc
+        return
     if vendor == Vendor.gcr_ai:   # it borrows the GitHub Code Review integration's address and token: nothing else
         from api.integrations.ai_gcr import check_config
         try:

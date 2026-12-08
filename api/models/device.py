@@ -176,6 +176,19 @@ class DeviceAssignment(Base, UUIDPrimaryKey, TimestampMixin):
     status_note: Mapped[str | None] = mapped_column(EncryptedString)
     carrier: Mapped[str | None] = mapped_column(String(8))           # ups | fedex | usps | dhl, only while shipped
     tracking_number: Mapped[str | None] = mapped_column(String(40))
+    # Asset Management (api/core/asset_status.py): what the asset is, and the carrier's word on a shipment
+    serial_number: Mapped[str | None] = mapped_column(String(64), index=True)
+    asset_model: Mapped[str | None] = mapped_column(String(128))
+    cost_center: Mapped[str | None] = mapped_column(String(128))
+    stockroom: Mapped[str | None] = mapped_column(String(128))
+    warranty_expires: Mapped[date | None] = mapped_column(Date)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # last shipment confirmed received
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the carrier says it got there
+    carrier_code: Mapped[str | None] = mapped_column(String(20))       # in_transit, delivered... (carriers.TrackResult)
+    carrier_status: Mapped[str | None] = mapped_column(String(200))
+    carrier_eta: Mapped[date | None] = mapped_column(Date)
+    carrier_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # last changed by an import
 
     device: Mapped[Device] = relationship(back_populates="assignment")
     user: Mapped[object] = relationship("User", foreign_keys=[user_id])

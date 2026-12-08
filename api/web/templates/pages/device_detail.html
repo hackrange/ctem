@@ -132,6 +132,10 @@ let current = null;
 function assignedCell(d) {
   current = d;
   const a = d.assigned_user;
+  if (!d.can_assign) {   // the routes refuse anyone else anyway; this just hides controls they can't use
+    return a ? `<span style="color:var(--severity-low)">&#10003;</span> ${esc(a.name)} <span class="text-sm text-muted">by ${esc(a.assigned_by || '?')}</span>${upnLine(a.upn, a.title)}`
+      : '<span class="text-muted">Not assigned</span>';
+  }
   if (a) {
     return `<span style="color:var(--severity-low)">&#10003;</span> ${esc(a.name)} <span class="text-sm text-muted">by ${esc(a.assigned_by || '?')}</span>${editLink('ed-user')}`
       + upnLine(a.upn, a.title)
@@ -143,21 +147,7 @@ function assignedCell(d) {
   return `<span class="text-muted">Not assigned</span>${editLink('ed-user')}`
     + editor('ed-user', `${ok}<button type="button" class="btn btn--ghost btn--sm" data-da="open">Assign to...</button>`);
 }
-// Shipped / lost / stolen / returned; carrier and tracking only matter while shipped
-function statusCell(d) {
-  const st = d.inventory_status || {};
-  const opt = (v, l, cur) => `<option value="${v}"${v === (cur || '') ? ' selected' : ''}>${l}</option>`;
-  const carriers = Object.entries(DeviceAssign.CARRIERS).map(([k, [l]]) => opt(k, l, st.carrier)).join('');
-  return `${DeviceAssign.statusChip(d.inventory_status, true) || '<span class="text-muted">In use</span>'}${editLink('ed-status')}
-    ${editor('ed-status', `
-      <select id="st-status" class="filter-select" aria-label="Status">
-        ${opt('', 'In use', st.status)}${opt('shipped', 'Shipped', st.status)}${opt('lost', 'Lost', st.status)}${opt('stolen', 'Stolen', st.status)}${opt('returned', 'Returned', st.status)}
-      </select>
-      <select id="st-carrier" class="filter-select" aria-label="Carrier">${opt('', 'Carrier...', st.carrier)}${carriers}</select>
-      <input id="st-tracking" class="search-bar" style="width:14em" maxlength="40" placeholder="Tracking number" value="${esc(st.tracking_number || '')}">
-      <input id="st-note" class="search-bar" style="width:14em" maxlength="256" placeholder="Note (optional)" value="${esc(st.note || '')}">
-      <button type="button" class="btn btn--ghost btn--sm" data-da="status">Save</button>`)}`;
-}
+const statusCell = d => DeviceAssign.statusCell(d, editLink, editor);   // device_assign.js
 // The exclusion ends at 00:00 UTC after its last day; show that last day
 const lastDay = until => new Date(Date.parse(until) - 864e5).toISOString().slice(0, 10);
 // Not In Scope: admin and cyber set it with a justification and an end date (the server checks the role too)

@@ -13,7 +13,7 @@ SCHEMA_ID = "open-ctem/curated-rule@1"
 CUSTOM_SCHEMA_ID = "open-ctem/custom-check@1"   # a rule that defines a new check (api/rules/custom.py)
 DEVICE_TYPES = ("workstation", "server", "network_device", "printer", "phone", "camera", "storage", "mainframe",
                 "cloud_instance", "unknown")
-INVENTORY = ("in_use", "shipped", "lost", "stolen", "returned")
+INVENTORY = ("in_use", "shipped", "awaiting_return", "pending", "in_stock", "repair", "returned", "retired", "lost", "stolen")
 CRITICALITY = ("Very High", "High", "Medium", "Low", "Very Low")
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f<>]+$")]

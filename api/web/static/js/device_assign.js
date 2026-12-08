@@ -86,7 +86,10 @@
     } catch (err) { toast(err.message, 'error'); }
   }
 
-  const LABELS = { shipped: ['Shipped', 'info'], lost: ['Lost', 'high'], stolen: ['Stolen', 'critical'], returned: ['Returned', 'low'] };
+  // api/core/asset_status.py, in the order the status picker lists them
+  const LABELS = { shipped: ['Shipped', 'info'], awaiting_return: ['Awaiting return', 'medium'], pending: ['Pending fulfillment', 'info'],
+    in_stock: ['In stock', 'low'], repair: ['In repair', 'medium'], returned: ['Returned', 'low'], retired: ['Retired', 'low'],
+    lost: ['Lost', 'high'], stolen: ['Stolen', 'critical'] };
   const CARRIERS = {
     ups: ['UPS', n => `https://www.ups.com/track?tracknum=${encodeURIComponent(n)}`],
     fedex: ['FedEx', n => `https://www.fedex.com/fedextrack/?trknbr=${encodeURIComponent(n)}`],
@@ -115,6 +118,7 @@
         method: 'PUT', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       if (res.status === 403) throw new Error('Only admin and inventory roles can change this');
+      if (res.status === 404) throw new Error('Device not found');
       if (res.status === 422) throw new Error(body.status === 'shipped' ? 'Shipped needs a carrier and a valid tracking number' : 'Check the status details');
       if (!res.ok) throw new Error('Could not save the status');
       toast(body.status ? `Marked ${LABELS[body.status][0].toLowerCase()}` : 'Back in normal use', 'success');
@@ -122,5 +126,35 @@
     } catch (err) { toast(err.message, 'error'); }
   }
 
-  window.DeviceAssign = { open, confirmDetected, remove, setStatus, statusChip, CARRIERS };
+  // Asset details from Asset Management: what it is, and the carrier's word while it ships
+  function assetLines(st) {
+    const day = s => (s ? new Date(s).toLocaleDateString() : '');
+    const bits = [st.asset_model, st.serial_number && `S/N ${st.serial_number}`, st.warranty_expires && `warranty ${day(st.warranty_expires)}`,
+      st.cost_center, st.stockroom && `stockroom ${st.stockroom}`].filter(Boolean);
+    const ship = st.status === 'shipped' && st.carrier_code
+      ? `Carrier: ${st.carrier_code.replace(/_/g, ' ')}${st.carrier_status ? ` (${st.carrier_status})` : ''}${st.delivered_at ? `, ${day(st.delivered_at)}` : st.carrier_eta ? `, ETA ${day(st.carrier_eta)}` : ''}` : '';
+    const got = !st.status && st.received_at ? `Last shipment received ${day(st.received_at)}` : '';
+    return [bits.join(' · '), ship, got].filter(Boolean).map(t => `<div class="text-sm text-muted">${esc(t)}</div>`).join('');
+  }
+
+  // Every inventory status; carrier and tracking only matter while shipped
+  function statusCell(d, editLink, editor) {
+    const st = d.inventory_status || {};
+    const view = `${statusChip(st.status ? st : null, true) || '<span class="text-muted">In use</span>'}`;
+    if (!d.can_assign) return view + assetLines(st);
+    const opt = (v, l, cur) => `<option value="${esc(v)}"${v === (cur || '') ? ' selected' : ''}>${esc(l)}</option>`;
+    const carriers = Object.entries(CARRIERS).map(([k, [l]]) => opt(k, l, st.carrier)).join('');
+    const statuses = Object.entries(LABELS).map(([k, [l]]) => opt(k, l, st.status)).join('');
+    return `${view}${editLink('ed-status')}${assetLines(st)}
+      ${editor('ed-status', `
+        <select id="st-status" class="filter-select" aria-label="Status">
+          ${opt('', 'In use', st.status)}${statuses}
+        </select>
+        <select id="st-carrier" class="filter-select" aria-label="Carrier">${opt('', 'Carrier...', st.carrier)}${carriers}</select>
+        <input id="st-tracking" class="search-bar" style="width:14em" maxlength="40" placeholder="Tracking number" value="${esc(st.tracking_number || '')}">
+        <input id="st-note" class="search-bar" style="width:14em" maxlength="256" placeholder="Note (optional)" value="${esc(st.note || '')}">
+        <button type="button" class="btn btn--ghost btn--sm" data-da="status">Save</button>`)}`;
+  }
+
+  window.DeviceAssign = { open, confirmDetected, remove, setStatus, statusChip, assetLines, statusCell, CARRIERS, LABELS };
 })();

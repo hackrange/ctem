@@ -1,4 +1,4 @@
-// Integrations page: the cloud exposure connectors (AWS, Azure, OCI), Zscaler (OneAPI), Okta, Grip and FairTPRM. Loaded before the page script, which
+// Integrations page: the cloud exposure connectors (AWS, Azure, OCI), Zscaler (OneAPI), Okta, Grip, FairTPRM and the shipping carriers. Loaded before the page script, which
 // spreads CLOUD_VENDOR_FIELDS into VENDOR_FIELDS. Secrets are stored encrypted and never shown again.
 const CLOUD_VENDOR_FIELDS = {
   aws: [
@@ -45,6 +45,22 @@ const CLOUD_VENDOR_FIELDS = {
     {key:'api_key_secret', label:'API key secret', type:'password', placeholder:'', required:true},
     {key:'from_number',    label:'Send from (E.164)', type:'text', placeholder:'+15550100100', required:true},
   ],
+  // shipping carriers: read-only package tracking for Asset Management
+  ups: [
+    {key:'client_id',     label:'Client ID (a UPS app with the Tracking API; read-only tracking)', type:'text', placeholder:'', required:true},
+    {key:'client_secret', label:'Client secret', type:'password', placeholder:'', required:true},
+  ],
+  fedex: [
+    {key:'client_id',     label:'API key / client ID (a FedEx project with the Track API; read-only tracking)', type:'text', placeholder:'', required:true},
+    {key:'client_secret', label:'Secret key / client secret', type:'password', placeholder:'', required:true},
+  ],
+  usps: [
+    {key:'client_id',     label:'Consumer key / client ID (a USPS app with the Tracking API; read-only tracking)', type:'text', placeholder:'', required:true},
+    {key:'client_secret', label:'Consumer secret / client secret', type:'password', placeholder:'', required:true},
+  ],
+  dhl: [
+    {key:'api_key', label:'API key (a DHL app with Shipment Tracking - Unified; read-only tracking)', type:'password', placeholder:'', required:true},
+  ],
   grip: [
     {key:'base_url', label:'Grip tenant API URL (your tenant, e.g. https://acme.dep.grip.security/public)', type:'text', placeholder:'https://acme.dep.grip.security/public', required:true},
     {key:'api_key',  label:'Grip API token (read access)', type:'password', placeholder:'', required:true},
@@ -63,3 +79,4 @@ const CLOUD_VENDOR_FIELDS = {
     {key:'create_devices', label:'Add cloud instances CTEM has never seen', type:'checkbox', required:false, default:true},
   ],
 };
+['ups', 'fedex', 'usps', 'dhl'].forEach(v => AI_VENDORS.add(v));   // a Test card: tracking is read on demand, nothing to sync

@@ -39,6 +39,15 @@ Palo Alto Cortex XDR, Fortinet (FortiGate / FortiAnalyzer), Snyk, Microsoft Defe
 Palo Alto NGFW, GitHub Advanced Security, ForgeRepo, Qualys VMDR, Akamai Guardicore, ServiceNow (ticket write-back),
 Microsoft Azure, and the OpenAI, custom and Amazon Bedrock AI endpoints.
 
+Shipping carriers (read-only package tracking for Asset Management; no live credentials yet):
+
+| Integration | Notes |
+|---|---|
+| UPS | Unverified. OAuth client credentials, then a GET of Track API details; allow-listed calls only |
+| FedEx | Unverified. OAuth client credentials, then the Track API's read by POST (its only form); allow-listed calls only |
+| USPS | Unverified. OAuth client credentials (v3), then a GET of the Tracking API v3 summary; allow-listed calls only |
+| DHL | Unverified. Shipment Tracking - Unified, a GET with an API key; allow-listed calls only |
+
 To verify one: read the vendor's API reference and official SDK, confirm authentication, endpoints, pagination, rate
 limits and response fields, fix the connector, add tests built from documented responses, and run it against a real
 tenant.

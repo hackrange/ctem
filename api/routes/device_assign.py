@@ -40,7 +40,8 @@ class AssignBody(BaseModel):
 
 class StatusBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: Literal["shipped", "lost", "stolen", "returned"] | None  # None = back in normal use
+    status: Literal["shipped", "awaiting_return", "pending", "in_stock", "repair", "returned", "retired",
+                    "lost", "stolen"] | None  # None = back in normal use (api/core/asset_status.py)
     note: Note | None = None
     carrier: Literal["ups", "fedex", "usps", "dhl"] | None = None
     tracking_number: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True,
@@ -94,8 +95,9 @@ async def assign_device(
     db: AsyncSession = Depends(get_session),
 ):
     device = await _visible_device(device_id, current_user, db)
-    target = (await db.execute(select(User).where(User.id == str(body.user_id)))).scalar_one_or_none()
-    if target is None or target.is_local:  # people from the directory, not break-glass app accounts
+    # people from the directory only: never a sign-in account (local or SSO), since an assignment grants device access
+    target = (await db.execute(select(User).where(User.id == str(body.user_id), directory_person()))).scalar_one_or_none()
+    if target is None:
         raise HTTPException(400, detail="Unknown user")
     row = await _row(device, db)
     row.user, row.note, row.assigned_by = target, body.note, current_user.username[:128]
@@ -115,7 +117,7 @@ async def unassign_device(
     if row is None or row.user_id is None:
         return
     row.user, row.note, row.assigned_by = None, None, current_user.username[:128]
-    if row.status is None:  # nothing left worth keeping
+    if row.status is None and not (row.serial_number or row.asset_model or row.warranty_expires):  # nothing left worth keeping
         await db.delete(row)
         device.assignment = None
     _audit(db, current_user, "device.unassign", str(device.id), None)
@@ -132,6 +134,11 @@ async def set_device_status(
     """Shipped, lost, stolen or returned; null puts it back in normal use."""
     device = await _visible_device(device_id, current_user, db)
     row = await _row(device, db)
+    now = datetime.now(timezone.utc)
+    if row.status == "shipped" and body.status != "shipped":
+        row.received_at = now if body.status is None else row.received_at
+    if body.status != "shipped" or (row.carrier, row.tracking_number) != (body.carrier, body.tracking_number):
+        row.carrier_code = row.carrier_status = row.carrier_eta = row.delivered_at = row.carrier_checked_at = None
     row.status, row.status_note = body.status, body.note if body.status else None
     row.carrier, row.tracking_number = body.carrier, body.tracking_number
     row.status_by, row.status_at = current_user.username[:128], datetime.now(timezone.utc)

@@ -83,7 +83,7 @@ def _like(q: str) -> str:
     return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-INVENTORY_STATUSES = ("shipped", "lost", "stolen", "returned")
+INVENTORY_STATUSES = ("shipped", "awaiting_return", "pending", "in_stock", "repair", "returned", "retired", "lost", "stolen")
 
 
 def location_filters(card: dict) -> list:
@@ -255,11 +255,8 @@ def _person(u) -> str | None:
 
 
 def inventory_status(d: Device) -> dict | None:
-    a = assignment(d)
-    if a is None or not a.status:
-        return None
-    return {"status": a.status, "by": a.status_by, "at": a.status_at.isoformat() if a.status_at else None,
-            "note": a.status_note, "carrier": a.carrier, "tracking_number": a.tracking_number}
+    from api.core.asset_status import record_view
+    return record_view(assignment(d))
 
 
 def assigned_user(d: Device) -> dict | None:

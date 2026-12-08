@@ -7,6 +7,19 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.63.0] - 2026-12-08
+
+### Added
+- **Asset Management** for inventory teams (the `inventory` role and admins): a sidebar page with cards and views for shipped assets, shipments not received within 10 days, ones the carrier says were delivered but nobody confirmed, lost or stolen, awaiting return and unassigned, a search by name, serial, tracking number or username, **Received** to close a shipment, and an *online* mark on an asset that checked in after it shipped.
+- **More inventory statuses:** awaiting return, pending fulfillment, in stock, in repair and retired, beside shipped, returned, lost and stolen, on the device page, the device list filter, dashboards and rules. Each record also keeps serial number, model, cost center, stockroom and warranty date, shown on the device page.
+- **Import and export of asset records.** Export downloads CSV with formulas neutralized, in columns the import reads back. Import takes CSV or XLSX (up to 64 MB, sent in parts), previews every change, and applies only after you confirm. People are matched by UPN or email, by sAMAccountName (`ACME\jdoe`), or by name (`Jane Doe` or `Doe, Jane`), with ties settled by the computer's last signed-in user and then by who is still active; anything else is listed for review, never guessed, and only directory people are ever assigned. Blank cells change nothing, a lost or stolen device keeps its status, and anything changed in CTEM in the last 7 days is kept. Rows needing a person download as a review CSV.
+- **Undo:** every import and every clear saves the records it changes, encrypted, for 14 days, and **Restore** puts those devices back (the restore can be undone too).
+- **Clear asset records** (new permission *assets.truncate*, held by inventory and admin) removes every assignment, inventory status and shipment, never a device. It needs a typed phrase and a fresh identity check in a browser, and is audited.
+- **Carrier tracking** (UPS, FedEx, USPS, DHL integrations, read only): shipped assets get the carrier's status, ETA and delivery date every 2 hours, or on demand. Each connector calls only its carrier's fixed address, and its token request (and FedEx's tracking lookup) are the only POSTs, on an allow-list a test pins.
+
+### Changed
+- The device page shows the assignment and inventory status edit controls only to people who can use them (inventory and admin); the API already refused everyone else.
+
 ## [1.62.0] - 2026-12-08
 
 ### Added

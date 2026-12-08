@@ -3,6 +3,7 @@ from api.integrations import (  # noqa: F401
     ai_bedrock,
     ai_connector,
     ai_gcr,
+    carriers,
     cortex_xdr,
     crowdstrike,
     email_conn,

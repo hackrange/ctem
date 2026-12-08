@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.62.0  
+> Version: 1.63.0  
 > License: MIT
 
 ## Install
@@ -147,6 +147,7 @@ Every source is matched to the same device row by host name, however it spells i
 | Grip Security | SaaS | Shadow IT, SaaS risk, identity threats. A brute-force sign-in alert shows the real person (by the Okta user it names, else the email), and with Okta connected, where it happened from Okta's System Log: the sign-in tries with IP, city and device, the apps opened right after, and whether it looks like the person mistyping, their phone with an old saved password, or a guess from another country. An alert about someone CTEM can't name is left out of hunts |
 | Okta (read only) | Identity provider | Who signs in on each Windows and macOS computer (Okta Verify), so a workstation with no EDR still gets its user; the phone each person's SMS or voice MFA factor reaches, their factors and account state; computer posture (disk encryption, TPM, managed, serial); posture findings (no or phishable-only MFA, unencrypted computers, computers with no EDR, computers only Okta knows, one name claimed by two serial numbers); System Log threats (ThreatInsight, denied pushes, lockouts, suspicious-activity reports, breached credentials, admin role grants, MFA resets); who holds which app and their last sign-in to each (app lists weekly, SSO sign-ins 90 days back). GETs on an allow-list of paths on the org's own host only. The device pull runs on its own interval (weekly by default) |
 | ServiceNow | ITSM + CMDB | Ticket creation, CMDB export |
+| UPS, FedEx, USPS, DHL | Shipment tracking | Delivery status of shipped assets in Asset Management (read only: each carrier's OAuth token request and, for FedEx, its tracking lookup are the only POSTs, on an allow-list) |
 | Snyk | AppSec | Code and container findings |
 | GitHub Advanced Security | AppSec | SAST/secret scan findings |
 | ForgeRepo | SCM | Repository security findings |
@@ -350,7 +351,7 @@ Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and 
 - **Thresholds**: a rule can move a check's thresholds, only inside the bounds the check already allows. They become the org's defaults; a FairTPRM monitor's explicit parameter still wins. Two enabled rules can't set the same threshold differently.
 - **Plain English**: with an AI integration enabled, type the rule ("for EDR coverage only count workstations and servers") and AI drafts the JSON. The draft is validated like anything typed and is never saved until you save it.
 - **Preview** shows the check's result now and with the rule, how many devices stay in scope, and examples of what it leaves out.
-- **New checks** (`open-ctem/custom-check@1`, "+ New check"): a rule can also create a control check, named `ctem_custom_<id>`, that the GRC page, its remediation list and FairTPRM monitors use like a built-in one. `population` is the devices it looks at and `match` the condition, using the same filters plus `ad_joined`, `ad_stale_days` (no AD logon for N days, or never), `sources_only` (reported by those sources and no other), `seen_within_days` / `not_seen_days` (a scan, EDR heartbeat or AD logon within, or not within, N days), `reported_by` with `reported_within_days` (that tool's own agent checked in within N days), `patch_age_days` (the patch agent's newest installed patch is at least N days old; no history doesn't match), `patchable_findings_min` (at least N open findings a patch, rollup or upgrade fixes) and `inventory_status` (`in_use`, `shipped`, `lost`, `stolen`, `returned`). `measure: "count"` counts matching devices (fewer is better, `pass_max` / `warn_max`) and lists them; `measure: "percent"` is the share that match (more is better, `pass_at` / `warn_at`) and lists the rest. Optional `controls` become its suggested mappings. Disabling or deleting it removes the check; its history stays.
+- **New checks** (`open-ctem/custom-check@1`, "+ New check"): a rule can also create a control check, named `ctem_custom_<id>`, that the GRC page, its remediation list and FairTPRM monitors use like a built-in one. `population` is the devices it looks at and `match` the condition, using the same filters plus `ad_joined`, `ad_stale_days` (no AD logon for N days, or never), `sources_only` (reported by those sources and no other), `seen_within_days` / `not_seen_days` (a scan, EDR heartbeat or AD logon within, or not within, N days), `reported_by` with `reported_within_days` (that tool's own agent checked in within N days), `patch_age_days` (the patch agent's newest installed patch is at least N days old; no history doesn't match), `patchable_findings_min` (at least N open findings a patch, rollup or upgrade fixes) and `inventory_status` (`in_use`, `shipped`, `awaiting_return`, `pending`, `in_stock`, `repair`, `returned`, `retired`, `lost`, `stolen`). `measure: "count"` counts matching devices (fewer is better, `pass_max` / `warn_max`) and lists them; `measure: "percent"` is the share that match (more is better, `pass_at` / `warn_at`) and lists the rest. Optional `controls` become its suggested mappings. Disabling or deleting it removes the check; its history stays.
 
 ```json
 {"schema": "open-ctem/custom-check@1", "name": "Servers with a vulnerability scan", "id": "scanned_servers",
@@ -522,7 +523,7 @@ scripts/make_sbom.sh
 | `service` | Machine-to-machine API access through tokens |
 | `grc_integration` | Read-only GRC checks and evidence, for FairTPRM's continuous monitors |
 | `idv_validation`, `idv_approvers`, `idv_desk` | Identity verification: send requests and read results; approve, decline and revoke; the service desk embed's token |
-| `inventory` | Every device (no findings); sets who a device is assigned to and whether it's shipped, lost, stolen or returned |
+| `inventory` | Every device (no findings); Asset Management: sets who a device is assigned to and its inventory status, imports, exports and clears asset records |
 
 **Custom roles.** Every check in CTEM asks for a permission, such as `vulns.view` (vulnerabilities and findings), `exceptions.decide` (approve exceptions) or `devices.assign` (assign devices). Admin > Roles lists them by section: Dashboards, Devices and software, CMDB, Vulnerabilities and exceptions, Alerts and threat hunt, Identity and ITDR, Cloud, GRC, Identity verification, Integrations and shippers, and Administration. A built-in role holds a fixed set, defined in code, and can be viewed but not changed. An admin creates a custom role ("GRC Reviewer", "Desktop Support Lead") by ticking permissions, or copies a built-in role and changes it; its members get exactly what is ticked, on every page and API route.
 
@@ -536,11 +537,28 @@ scripts/make_sbom.sh
 
 | REST endpoint | What it does |
 |---|---|
-| `GET /api/v1/devices?status=assigned\|shipped\|lost\|stolen\|returned` | List devices (each has `assigned_user`, `detected_user`, `last_login_user`, `inventory_status`) |
+| `GET /api/v1/devices?status=assigned\|shipped\|awaiting_return\|pending\|in_stock\|repair\|returned\|retired\|lost\|stolen` | List devices (each has `assigned_user`, `detected_user`, `last_login_user`, `inventory_status`) |
 | `PUT /api/v1/devices/{id}/assignment` `{"user_id", "note"}` | Assign (admin / inventory) |
 | `DELETE /api/v1/devices/{id}/assignment` | Unassign; any status stays |
 | `PUT /api/v1/devices/{id}/status` `{"status", "carrier", "tracking_number", "note"}` | Set status; `shipped` needs a carrier and tracking number, `null` puts it back in use |
 | `GET /api/v1/devices/assignable-users?q=` | Directory users for a picker |
+
+**Asset Management** (sidebar, for `inventory` and `admin`; it needs *Assign devices* and *See every device*) is where inventory teams work on the whole fleet at once: cards and views for shipped assets, shipments not received within 10 days, ones the carrier says were delivered but nobody confirmed, lost or stolen, awaiting return, pending fulfillment, in stock, in repair, retired and unassigned; a search by name, serial, tracking number or username; **Received** to close a shipment; and live carrier status when a carrier integration is set up (checked every 2 hours, or **Track** for now). An asset that checked in after it shipped is marked *online*. Each record also keeps serial number, model, cost center, stockroom and warranty date, shown on the device page. Inventory statuses: in use, shipped, awaiting return, pending fulfillment, in stock, in repair, returned, retired, lost and stolen. Nobody else can change them: the device page shows edit controls only to inventory and admin, and the API refuses everyone else.
+
+- **Export** downloads the records as CSV (spreadsheet formulas neutralized). Its columns read straight back in.
+- **Import** takes a CSV or XLSX (up to 64 MB; sent in parts, so a proxy's request limit doesn't matter) and shows exactly what it would change before anything is saved. It needs a device name (matched like every source, `desktop001` or `desktop001.ad.acme.example`) or a serial number CTEM already has. People are matched to directory users by UPN or email, by sAMAccountName (`ACME\jdoe` works), or by name (`Jane Doe` or `Doe, Jane`); several people with one name are told apart by the computer's last signed-in user (a *Last Logged In User* column), then by who is still active, and are otherwise listed for review, never guessed. Only directory people are assigned, never CTEM sign-in accounts. A blank cell changes nothing, the same file twice changes nothing, a device marked lost or stolen keeps that status, and anything someone changed in CTEM in the last 7 days is kept. Rows that need a person download as a review CSV. Column names other inventory tools use (*Assigned to*, *Substate*, *Serial number*, *Warranty expiration*, ...) are recognized. XLSX files are read without macros or formulas, with limits on size, rows and unpacked size; a long run of blank rows ends the sheet.
+- **Undo history:** every import, and every clear, saves the records it changes (encrypted) for 14 days; **Restore** puts those devices back, and the restore can itself be undone.
+- **Clear asset records** (permission *assets.truncate*, held by inventory and admin) removes every assignment, inventory status and shipment, never a device. It needs the phrase `CLEAR ASSET RECORDS` and a fresh identity check (password and code, or an SSO sign-in in the last 10 minutes), in a browser.
+
+| REST endpoint | What it does |
+|---|---|
+| `GET /api/v1/assets/summary`, `GET /api/v1/assets/records?view=&q=` | Counts and records (views: `shipped`, `overdue`, `delivered`, `lost`, `awaiting_return`, `unassigned`, ...) |
+| `GET /api/v1/assets/export.csv?view=` | Export |
+| `PUT /api/v1/assets/import/part?upload=&n=&of=` | Upload a file in parts of up to 768 KB; the last answers with the preview and a plan id (30 minutes, yours only) |
+| `GET /api/v1/assets/import/{plan}/rows?kind=changes\|issues\|kept`, `.../issues.csv` | Review the plan |
+| `POST /api/v1/assets/import/{plan}/apply` `{"confirm": true}` | Apply once |
+| `POST /api/v1/assets/{device_id}/received`, `.../track` | Close a shipment; ask the carrier now |
+| `GET /api/v1/assets/snapshots`, `POST /api/v1/assets/snapshots/{id}/restore`, `POST /api/v1/assets/truncate` | Undo history, restore and clear (browser step-up) |
 
 Use an API token (`Authorization: Bearer ...`). Only admins mint tokens; for a script that should run with inventory rights, an admin fills in **Runs as** with the inventory account's username, and the token carries that account's permissions. Interactive docs for every endpoint are at `/api/docs` for signed-in admins.
 

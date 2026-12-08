@@ -40,6 +40,7 @@ _PAGES: dict[str, PagePolicy] = {p.slug: p for p in [
     PagePolicy("/ai",              "identity.view", tags=["identity", "saas", "ai"]),
     PagePolicy("/hunt",            "hunt.run", tags=["threat", "hunt", "soc"]),
     PagePolicy("/hunt/telemetry",  "hunt.run", tags=["threat", "hunt", "soc"]),
+    PagePolicy("/assets",          "devices.assign"),                # Asset Management: inventory and admin
     PagePolicy("/sites",           "devices.all"),                   # where everything is: whoever sees every device
     PagePolicy("/attack-paths",    "attack_paths.view", tags=["threat", "vuln"]),
     PagePolicy("/grc",             "grc.view", tags=["grc", "risk", "compliance"]),

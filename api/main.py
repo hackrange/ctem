@@ -99,6 +99,9 @@ def create_app() -> FastAPI:
     from api.routes.user_access import router as user_access_router
     from api.routes.api_docs import router as api_docs_router
     from api.routes.device_assign import router as device_assign_router
+    from api.routes.assets import router as assets_router
+    from api.routes.assets_admin import router as assets_admin_router
+    from api.routes.assets_import import router as assets_import_router
     from api.routes.devices import router as devices_router
     from api.routes.device_trend import router as device_trend_router
     from api.routes.integrations import router as integrations_router
@@ -190,6 +193,9 @@ def create_app() -> FastAPI:
     app.include_router(user_access_router)   # before admin's /users/{id} routes
     app.include_router(admin_router)
     app.include_router(api_docs_router)
+    app.include_router(assets_import_router)   # /import/... before assets' /{device_id}/...
+    app.include_router(assets_admin_router)
+    app.include_router(assets_router)
     app.include_router(device_assign_router)  # before devices so /assignable-users never hits /{device_id}
     app.include_router(devices_router)
     app.include_router(device_trend_router)
@@ -411,6 +417,7 @@ def _register_web_routes(app: FastAPI) -> None:
     app.get("/hunt/ip-history", response_class=HTMLResponse, include_in_schema=False)(_render("pages/ip_history.html", "/hunt"))
     app.get("/hunt/telemetry", response_class=HTMLResponse, include_in_schema=False)(_render("pages/hunt_telemetry.html", "/hunt/telemetry"))
     app.get("/attack-paths", response_class=HTMLResponse, include_in_schema=False)(_render("pages/attack_paths.html", "/attack-paths"))
+    app.get("/assets", response_class=HTMLResponse, include_in_schema=False)(_render("pages/assets.html", "/assets"))
     app.get("/sites", response_class=HTMLResponse, include_in_schema=False)(_render("pages/sites.html", "/sites"))
     app.get("/grc", response_class=HTMLResponse, include_in_schema=False)(_render("pages/grc.html", "/grc"))
     app.get("/grc/checks/{check_type}", response_class=HTMLResponse, include_in_schema=False)(_render("pages/grc_check.html", "/grc"))

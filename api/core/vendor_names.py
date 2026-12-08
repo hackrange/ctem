@@ -14,13 +14,16 @@ NAMES = {
     "openai": "OpenAI", "custom_ai": "Custom AI (OpenAI-compatible)", "bedrock": "Amazon Bedrock", "gcr_ai": "GitHub Code Review AI", "zscaler": "Zscaler",
     "fairtprm": "FairTPRM", "netprobe": "Network discovery", "email": "Email", "aws": "AWS", "azure": "Azure",
     "oci": "Oracle Cloud OCI", "okta": "Okta", "persona": "Persona", "twilio": "Twilio", "manual": "Manual entry",
+    "ups": "UPS", "fedex": "FedEx", "usps": "USPS", "dhl": "DHL",
 }
 
 # Add Integration menu: longer names that say what the connector brings in
 MENU = {**NAMES, "email": "Email (SMTP or Microsoft 365)", "github_code_review": "GitHub Code Review (SAST and DAST)",
         "aws": "AWS (cloud exposure)", "azure": "Azure (cloud exposure)", "oci": "Oracle Cloud OCI (cloud exposure)",
         "okta": "Okta (identity provider, read only)", "persona": "Persona (identity verification)",
-        "twilio": "Twilio (SMS for identity verification)", "tanium": "Tanium (endpoints, patches, vulnerabilities; read only)"}
+        "twilio": "Twilio (SMS for identity verification)", "tanium": "Tanium (endpoints, patches, vulnerabilities; read only)",
+        "ups": "UPS (shipment tracking; read only)", "fedex": "FedEx (shipment tracking; read only)",
+        "usps": "USPS (shipment tracking; read only)", "dhl": "DHL (shipment tracking; read only)"}
 
 # never added by hand: the legacy "ai" slug and the shipper's own network discovery
 HIDDEN = {"ai", "netprobe"}
