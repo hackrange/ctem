@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.73.0] - 2026-12-08
+
+### Added
+- **Tools > Priority Calculator, for admins and the Cyber role.** A new Tools section in the sidebar holds a vulnerability priority calculator. Exploitation (active, proof of concept or none), asset exposure (external or internal) and asset criticality (high, medium or low) give a starting priority of Act, Out-of-Cycle, Scheduled or Track, each with a remediation target (3, 14 or 30 days, or a 90-day review). Two optional refinements, Automatable and Technical impact, can move it one level. They never move it past the limits: Act needs active exploitation on an external asset, a proof of concept rises no higher than Out-of-Cycle, no known exploit no higher than Scheduled, a starting Act is never lowered, and active exploitation never drops below Scheduled. Every result shows its four steps (starting priority, refinement, cap or floor, final priority), and a missing required input gives no result rather than a guess. A switch picks what is being assessed, with that type's own picks as on Vulnerabilities: Infrastructure by asset type (Workstations, Servers...), Code by category, organization, application and repository, Web apps by site, Cloud by resource type. Names come only from assets the person may see. A **Risk matrix** tab shows every combination as a heat map with the current one outlined. **Copy summary** gives a plain-text record for a ticket, the page link keeps every pick, and **PDF report** gives a branded PDF with an executive summary, the inputs, how the result was decided, the risk matrix and the remediation targets. The rules run on the server, which works the result out again for the PDF and checks every pick. A new permission, **Tools** (`tools.use`), opens it; admins can give it to a custom role, and no page tag opens it.
+
 ## [1.72.0] - 2026-12-08
 
 ### Changed

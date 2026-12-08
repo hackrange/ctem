@@ -1,0 +1,148 @@
+"""Tools: small helpers for admins and cyber (tools.use, the Tools page's policy), 404 for everyone else, the same as
+the page. They change nothing; the only names they show are the Vulnerabilities page's own scoped choices, and only
+to someone who may also read vulnerabilities."""
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.auth.middleware import get_current_user
+from api.core.db import get_session
+from api.models.user import User
+from api.scoring import priority_matrix as pm
+
+router = APIRouter(prefix="/api/v1/tools", tags=["tools"])
+
+
+def _tools_user(u: User = Depends(get_current_user)) -> User:
+    from api.core.page_access import can_access_page
+    if not can_access_page("/tools", u):
+        raise HTTPException(404)
+    return u
+
+
+@router.get("/priority-matrix")
+async def priority_matrix(_: User = Depends(_tools_user)):
+    """The base table, remediation targets and input wording the calculator shows."""
+    return pm.reference()
+
+
+@router.get("/priority-matrix/assess")
+async def priority_assess(
+    exploitation: Literal["Active", "Proof of concept", "None"],
+    exposure: Literal["External", "Internal"],
+    criticality: Literal["High", "Medium", "Low"],
+    automatable: Literal["Yes", "No", "Unknown"] = "Unknown",
+    impact: Literal["Total", "Partial", "Unknown"] = "Unknown",
+    _: User = Depends(_tools_user),
+):
+    """One result with its four-step trace. Every input is checked against its list, so nothing else gets here."""
+    return pm.assess(exploitation, exposure, criticality, automatable, impact).as_dict()
+
+
+# Infrastructure asset types, in the order the SLA Report lists them. Fixed labels, not tenant data.
+ASSET_TYPES = (("workstation", "Workstations"), ("server", "Servers"), ("virtual_desktop", "Virtual desktops"),
+               ("network_device", "Network devices"), ("cloud_instance", "Cloud instances"), ("printer", "Printers"),
+               ("phone", "Phones"), ("camera", "Cameras"), ("storage", "Storage"), ("mainframe", "Mainframes"),
+               ("unknown", "Other devices"))
+
+
+@router.get("/priority-matrix/scope")
+async def priority_scope(u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session),
+                         vtype: Literal["infra", "code", "web", "cloud"] = Query(..., alias="type")):
+    """What an assessment can be about, per type, as the Vulnerabilities page offers it: names come only from assets
+    this person may see. A custom role given Tools without vulnerability access gets the fixed lists (asset types,
+    code categories) and no names."""
+    from api.auth.role_grants import can
+    from api.core import vuln_type_conds as vt
+    if vtype == "infra":
+        from api.core import tag_roles
+        vdi = await tag_roles.marked_devices(db, "virtual_desktop", await tag_roles.ensure(db))
+        return {"asset_types": [{"value": k, "label": v} for k, v in ASSET_TYPES if k != "virtual_desktop" or vdi is not None]}
+    if not can(u, "vulns.view"):
+        return {"categories": [{"value": k, "label": v} for k, v in vt.CATEGORIES.items()]} if vtype == "code" else {}
+    from api.routes.vuln_type_filters import filters
+    got = await filters(current_user=u, db=db, vtype=vtype)
+    got.pop("sources", None)
+    return got
+
+
+_KIND = {"infra": "Infrastructure", "code": "Code", "web": "Web apps", "cloud": "Cloud"}
+
+
+def _text(n: int):   # one line of plain text, nothing markup-shaped
+    return Query(None, max_length=n, pattern=r"^[^\x00-\x1f\x7f<>  ]+$")
+
+
+async def _about(u: User, db: AsyncSession, vtype: str, picks: dict) -> str:
+    """'Infrastructure: Workstations' or 'Code: Secret, repository acme/api'. Every name is checked against what this
+    person may pick on the page; an unknown or hidden one is refused the same way (422), like the other reports."""
+    picks = {k: v for k, v in picks.items() if v}
+    allowed = {"infra": {"asset_type"}, "code": {"category", "org", "app", "repo"}, "web": {"site"}, "cloud": {"resource_type"}}[vtype]
+    if set(picks) - allowed:
+        raise HTTPException(422, detail="a pick that doesn't belong to this type")
+    if not picks:
+        return _KIND[vtype]
+    opts = await priority_scope(u=u, db=db, vtype=vtype)
+    def label(key: str, items, word: str = "") -> str:
+        lookup = {(i["value"] if isinstance(i, dict) else i): (i["label"] if isinstance(i, dict) else i) for i in items or []}
+        if picks[key] not in lookup:
+            raise HTTPException(422, detail="unknown pick")
+        return f"{word} {lookup[picks[key]]}".strip()
+    parts = []
+    if "asset_type" in picks:
+        parts.append(label("asset_type", opts.get("asset_types")))
+    if "category" in picks:
+        parts.append(label("category", opts.get("categories")))
+    for key, items, word in (("org", "orgs", "organization"), ("app", "apps", "application"), ("site", "sites", "site")):
+        if key in picks:
+            parts.append(label(key, opts.get(items), word))
+    if "repo" in picks:
+        parts.append(label("repo", [x["name"] for x in opts.get("repos") or []], "repository"))
+    if "resource_type" in picks:
+        parts.append(label("resource_type", opts.get("resource_types")))
+    return _KIND[vtype] + (": " + ", ".join(parts) if parts else "")
+
+
+@router.get("/priority-matrix/report.pdf")
+async def priority_report(
+    exploitation: Literal["Active", "Proof of concept", "None"],
+    exposure: Literal["External", "Internal"],
+    criticality: Literal["High", "Medium", "Low"],
+    automatable: Literal["Yes", "No", "Unknown"] = "Unknown",
+    impact: Literal["Total", "Partial", "Unknown"] = "Unknown",
+    vtype: Literal["infra", "code", "web", "cloud"] = Query("infra", alias="type"),
+    ref_id: str | None = Query(None, alias="id", max_length=80, pattern=r"^[^\x00-\x1f\x7f<>  ]+$"),
+    asset_type: str | None = _text(40), category: str | None = _text(20), org: str | None = _text(200),
+    app: str | None = _text(128), repo: str | None = _text(253), site: str | None = _text(253),
+    resource_type: str | None = _text(128),
+    u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session),
+):
+    """One assessment as a PDF with an executive summary. The result is worked out here from the inputs, never
+    taken from the page."""
+    import asyncio
+    import re
+    from datetime import datetime, timezone
+
+    from fastapi.responses import Response
+
+    from api.core.priority_report_pdf import build
+    from api.main import _get_branding
+    about = await _about(u, db, vtype, {"asset_type": asset_type, "category": category, "org": org, "app": app,
+                                        "repo": repo, "site": site, "resource_type": resource_type})
+    inputs = {"exploitation": exploitation, "exposure": exposure, "criticality": criticality,
+              "automatable": automatable, "impact": impact}
+    a = pm.assess(**inputs)
+    brand = await _get_branding(db)
+    meta = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "prepared_by": u.username,
+            "app_title": brand.get("title", "open-ctem"), "org_name": brand.get("org_name"),
+            "accent_color": brand.get("accent_color", "#f5a623"), "logo_url": brand.get("logo_url"),
+            "light_logo_url": brand.get("login_logo_url")}
+    ref = (ref_id or "").strip()
+    pdf = await asyncio.to_thread(build, inputs, a, about, ref, meta)
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", ref).strip("-.")[:60]
+    name = f"priority-assessment-{slug}.pdf" if slug else "priority-assessment.pdf"
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})

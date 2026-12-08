@@ -271,6 +271,8 @@ def create_app() -> FastAPI:
     app.include_router(finding_proof_router)
     app.include_router(grc_service_token_router)
     app.include_router(directory_users_router)
+    from api.routes.tools import router as tools_router
+    app.include_router(tools_router)
     app.include_router(admin_sso_router)
     app.include_router(maintenance_router)
     app.include_router(maintenance_restore_router)
@@ -428,6 +430,10 @@ def _register_web_routes(app: FastAPI) -> None:
     app.get("/grc/assessments/{assessment_id}", response_class=HTMLResponse, include_in_schema=False)(_render("pages/grc_assessment.html", "/grc"))
     app.get("/cmdb", response_class=HTMLResponse, include_in_schema=False)(_render("pages/cmdb.html", "/cmdb"))
     app.get("/cloud", response_class=HTMLResponse, include_in_schema=False)(_render("pages/cloud.html", "/cloud"))
+
+    # ── Tools ─────────────────────────────────────────────────────────────────
+    app.get("/tools", include_in_schema=False)(lambda: RedirectResponse("/tools/priority-calculator", status_code=307))
+    app.get("/tools/priority-calculator", response_class=HTMLResponse, include_in_schema=False)(_render("pages/priority_calculator.html", "/tools"))
 
     # ── Settings ──────────────────────────────────────────────────────────────
     app.get("/settings/integrations", response_class=HTMLResponse, include_in_schema=False)(_render("pages/integrations.html", "/settings/integrations"))

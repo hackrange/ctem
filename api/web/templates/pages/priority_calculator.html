@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% set active_nav = 'priority-calculator' %}
+
+{% block title %}Priority Calculator -- open-ctem{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ static('css/priority_calculator.css') }}" />
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Vulnerability Priority Calculator</h1>
+    <p class="page-header__sub">Exploitation, asset exposure and asset criticality set the priority and its remediation target, with every step shown so the result can be checked</p>
+  </div>
+  <div class="pc-head">
+    <div class="vd-kind" id="pc-kind" role="group" aria-label="What is being assessed">
+      <button type="button" data-kind="infra" aria-pressed="true" title="Hosts, network devices and cloud instances: fixed by IT and operations">Infrastructure</button>
+      <button type="button" data-kind="code" aria-pressed="false" title="Repositories: SAST, open-source packages, secrets and IaC, fixed by developers">Code</button>
+      <button type="button" data-kind="web" aria-pressed="false" title="Web applications: DAST and web scanning, fixed by application owners">Web apps</button>
+      <button type="button" data-kind="cloud" aria-pressed="false" title="Cloud configuration: CSPM checks on accounts, buckets, roles and networks, fixed by cloud teams">Cloud</button>
+    </div>
+    <span class="text-muted text-sm" id="pc-count" aria-live="polite">0 of 3 required</span>
+    <button type="button" class="btn btn--ghost btn--sm" id="pc-reset">Reset</button>
+  </div>
+</div>
+
+<!-- The type's own picks, as on Vulnerabilities: they say what this assessment is about -->
+<div class="filter-bar pc-type-row" id="pc-type-row" role="group" aria-label="What this assessment is about">
+  <span class="filter-bar__label" id="pc-type-label">Infrastructure</span>
+  <label data-kinds="infra">Asset type<select id="pc-asset-type" class="filter-select"><option value="">Any asset type</option></select></label>
+  <label data-kinds="code">Category<select id="pc-category" class="filter-select"><option value="">All categories</option></select></label>
+  <label data-kinds="code">Organization<select id="pc-org" class="filter-select"><option value="">All organizations</option></select></label>
+  <label data-kinds="code">Application<select id="pc-app" class="filter-select"><option value="">All applications</option></select></label>
+  <label data-kinds="code">Repository<select id="pc-repo" class="filter-select"><option value="">All repositories</option></select></label>
+  <label data-kinds="web">Site<select id="pc-site" class="filter-select"><option value="">All sites</option></select></label>
+  <label data-kinds="cloud">Resource type<select id="pc-rtype" class="filter-select"><option value="">All resource types</option></select></label>
+  <button type="button" class="btn btn--ghost btn--sm" id="pc-type-clear">Clear</button>
+</div>
+
+<nav class="page-tabs" aria-label="Calculator sections">
+  <a class="page-tabs__tab is-active" href="#calculator" id="pc-tab-calc" aria-current="page">Calculator</a>
+  <a class="page-tabs__tab" href="#matrix" id="pc-tab-matrix">Risk matrix</a>
+  <a class="page-tabs__tab" href="#about" id="pc-tab-about">How it works</a>
+</nav>
+
+<section id="pc-calc" class="pc-grid">
+  <div class="panel">
+    <div class="panel__header"><span class="panel__title">Inputs</span></div>
+    <div class="panel__body" id="pc-inputs"><p class="text-muted text-sm">Loading...</p></div>
+  </div>
+
+  <div class="panel pc-result" id="pc-result">
+    <div class="panel__header"><span class="panel__title">Result</span></div>
+    <div class="panel__body">
+      <div class="pc-empty" id="pc-empty">
+        <strong>Pick Exploitation, Asset exposure and Asset criticality to see a result.</strong>
+        <span class="text-muted text-sm">Automatable and Technical impact are optional.</span>
+      </div>
+
+      <p class="pc-print-only" id="pc-print-id"></p>
+      <div id="pc-outcome" hidden>
+        <div class="pc-top">
+          <div>
+            <div class="pc-eyebrow" id="pc-about-what"></div>
+            <div class="pc-eyebrow">Priority</div>
+            <div class="pc-badge" id="pc-badge" aria-live="polite"></div>
+          </div>
+          <div class="pc-target">
+            <div><span class="pc-target__num" id="pc-days"></span> <span class="pc-target__unit" id="pc-unit"></span></div>
+            <div class="text-muted text-sm" id="pc-phrase"></div>
+          </div>
+        </div>
+
+        <div class="pc-ladder" id="pc-ladder" aria-hidden="true"></div>
+        <p class="text-muted text-sm pc-ladder-note">Hatched levels can't be reached with these inputs.</p>
+
+        <ol class="pc-trace" id="pc-trace" aria-label="How this result was decided"></ol>
+        <p class="text-sm pc-done" id="pc-done"></p>
+      </div>
+
+      <div class="pc-actions">
+        <input type="text" class="form-input" id="pc-id" maxlength="80" autocomplete="off"
+               placeholder="CVE or ticket ID (optional)" aria-label="CVE or ticket ID (optional)">
+        <button type="button" class="btn btn--primary" id="pc-copy" disabled>Copy summary</button>
+        <a class="btn btn--ghost" id="pc-pdf" data-pdf href="/api/v1/tools/priority-matrix/report.pdf" hidden>PDF report</a>
+        <button type="button" class="btn btn--ghost" id="pc-print" disabled>Print</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pc-risk" hidden>
+  <div class="panel">
+    <div class="panel__header">
+      <span class="panel__title">Risk matrix</span>
+      <span class="text-muted text-sm" id="pc-risk-now"></span>
+    </div>
+    <div class="panel__body">
+      <p class="text-muted text-sm" style="margin-top:0">The starting priority for every combination: likelihood (exploitation, then exposure) down the side, impact (asset criticality) across. Your current picks are outlined, and a refinement that moves the result is shown in its cell.</p>
+      <div class="pc-heat-wrap">
+        <div class="pc-heat-axis pc-heat-axis--y" aria-hidden="true">Likelihood &rarr;</div>
+        <div id="pc-matrix" style="overflow:auto"></div>
+      </div>
+      <div class="pc-heat-legend" id="pc-legend"></div>
+    </div>
+  </div>
+</section>
+
+<section id="pc-about" hidden>
+  <div class="pc-grid">
+    <div>
+      <div class="panel">
+        <div class="panel__header"><span class="panel__title">How the priority is set</span></div>
+        <div class="panel__body pc-prose">
+          <ol>
+            <li><b>Start with the Priority Matrix.</b> Exploitation, asset exposure and asset criticality give the starting priority.</li>
+            <li><b>Apply the optional refinements.</b> Automatable Yes with Total technical impact raises the priority one level. Automatable No with Partial technical impact lowers it one level. Any other mix, or Unknown, changes nothing.</li>
+            <li><b>Apply the limits.</b>
+              <ul>
+                <li>With no known exploit, a result rises no higher than Scheduled.</li>
+                <li>With a proof of concept, a result rises no higher than Out-of-Cycle.</li>
+                <li>Act needs active exploitation on an external asset. On an internal asset, the top is Out-of-Cycle.</li>
+                <li>A starting priority of Act is never lowered.</li>
+                <li>Active exploitation never drops below Scheduled.</li>
+              </ul>
+            </li>
+          </ol>
+          <p class="text-muted text-sm">A refinement moves a result one level at most, and every result shows its steps.</p>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel__header"><span class="panel__title">Remediation targets</span></div>
+        <div class="panel__body"><dl class="pc-kv" id="pc-targets"></dl></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel">
+        <div class="panel__header"><span class="panel__title">Asset criticality</span></div>
+        <div class="panel__body">
+          <dl class="pc-kv pc-kv--stack" id="pc-crit"></dl>
+          <p class="text-muted text-sm">Default wording. Your asset classification policy's wording takes precedence.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ static('js/pdf_download.js') }}"></script>
+<script src="{{ static('js/priority_scope.js') }}"></script>
+<script src="{{ static('js/priority_risk_matrix.js') }}"></script>
+<script src="{{ static('js/priority_calculator.js') }}"></script>
+{% endblock %}

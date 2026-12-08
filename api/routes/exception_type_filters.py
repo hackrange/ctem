@@ -42,14 +42,14 @@ def _code_devices(picks: dict) -> list:
     return out
 
 
-async def apply(db, stmt, u, decider: bool, f: dict):
+async def apply(db, stmt, u, sees_all: bool, f: dict):
     """Narrow the list to the type and its picks. Deciders (admin, cyber) choose from everything; anyone else from the
     assets they may see. Returns (statement, the type's choices for the page)."""
     kind = f.get("type")
     if not kind:
         return stmt, {}
     from api.auth.device_scope import device_scope
-    scope = None if decider else await device_scope(u, db)
+    scope = None if sees_all else await device_scope(u, db)
     try:
         picks, choices = await vt.checked(db, scope, kind, org=f.get("org"), app=f.get("app"), repo=f.get("repo"),
                                           category=f.get("category"), site=f.get("site"),

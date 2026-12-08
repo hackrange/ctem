@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.72.0  
+> Version: 1.73.0  
 > License: MIT
 
 ## Install
@@ -279,6 +279,10 @@ Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and 
 
 **PowerPoint decks from templates** (SLA Report > **PowerPoint**, for admins and the Cyber role): pick a report template and get a .pptx for the report's dates and filters, built in the background with progress, for a monthly, quarterly or yearly review that looks the same every time and can be made again for any past period. Admins design templates at **SLA Report > Templates** (`/vulns/sla/templates`), as many as needed: upload your company's PowerPoint (or start from the built-in design) and mark its slides as the first page, content designs and the final page. Text in any slide may hold variables such as `{{period}}`, `{{data_collected}}` or `{{company}}`, filled in with the slide's own fonts and colors; a `{{#cves}}`...`{{/cves}}` section repeats per CVE (newly known-exploited and most exposed, or ones you name) with initial and current exposure and how much was fixed within SLA. Each chart in a content design is a slot that keeps its look, 3D included, with live data put in; a text box holding only `{{chart}}` is drawn anew. A template can also fix which vulnerabilities its decks count (Infrastructure, say) instead of following the report's tab. To move or resize anything, use **Edit in PowerPoint**: download the design, change it in PowerPoint and upload it back; the slides keep their settings. The designer (with a full-screen mode) draws every slide as it will look, with live numbers for a sample range: click a title to rename it, click a chart to choose what it shows, add, copy, hide and reorder slides. A chart is an SLA chart (new, open, not due yet, due, open past due, breached, fixed, met, fixed late, MTTR or risk exceptions, or a pentest's results: attack impacts NodeZero proved, those still open, and pentests run; over time or by group such as owner, severity, source, device type, OS family or vulnerability; the last N months, quarters or years; any device filter from the dashboards, or only one tool's findings) or any dashboard chart. Uploads are checked: no macros, embedded objects or external links other than web and mail hyperlinks, size and zip limits.
 
+## Priority Calculator
+
+**Tools > Priority Calculator** (`/tools/priority-calculator`, admins and the Cyber role) rates one vulnerability on one asset as **Act** (remediate within 3 days), **Out-of-Cycle** (14 days), **Scheduled** (30 days) or **Track** (review every 90 days). Exploitation (active, proof of concept or none), asset exposure (external or internal) and asset criticality (high, medium or low) give the starting priority from the Priority Matrix. Automatable Yes with Total technical impact raises it one level, and Automatable No with Partial impact lowers it one level, within limits: Act needs active exploitation on an external asset, a proof of concept tops out at Out-of-Cycle and no known exploit at Scheduled, a starting Act is never lowered, and active exploitation never drops below Scheduled. Each result shows its steps. A switch says what is being assessed, with the Vulnerabilities page's picks for that type (Infrastructure asset type; Code category, organization, application and repository; Web apps site; Cloud resource type). The **Risk matrix** tab shows every combination as a heat map. **Copy summary** gives a plain-text record, the link keeps the picks, and **PDF report** gives a branded PDF with an executive summary. The rules live in `api/scoring/priority_matrix.py`; the targets and the criticality wording there are defaults to check against your own policy.
+
 ## Vulnerability exceptions and proof
 
 **Proof:** on a vulnerability's affected devices, and on a device's findings, **Proof** shows what the scanner found and where (for example the path of a vulnerable PHP install), the port and the fix. It is fetched live from Rapid7 InsightVM for that one finding when you click, so nothing extra is stored; the scanner's HTML is turned into plain text first. Tanium findings show the evidence Tanium reported with them (what it found against the vulnerable range, and its fix); an InsightVM finding that Tanium also found shows both, each under its tool's name.
@@ -516,7 +520,7 @@ scripts/make_sbom.sh
 | Role | Access |
 |---|---|
 | `admin` | Everything: user management, config, all data. The only role that sees Admin, Integrations, API tokens, SSO, shippers, Maintenance and the API docs |
-| `cyber` | All risk data, threat module, hunt, exceptions; nothing administrative |
+| `cyber` | All risk data, threat module, hunt, exceptions, Tools; nothing administrative |
 | `it_user` | Devices and findings scoped to their assigned tags |
 | `grc` | GRC frameworks, exceptions and suppliers |
 | `read_only` | Read access across the dashboards |
@@ -526,7 +530,7 @@ scripts/make_sbom.sh
 | `idv_validation`, `idv_approvers`, `idv_desk` | Identity verification: send requests and read results; approve, decline and revoke; the service desk embed's token |
 | `inventory` | Every device (no findings); Asset Management: sets who a device is assigned to and its inventory status, imports, exports and clears asset records |
 
-**Custom roles.** Every check in CTEM asks for a permission, such as `vulns.view` (vulnerabilities and findings), `exceptions.decide` (approve exceptions) or `devices.assign` (assign devices). Admin > Roles lists them by section: Dashboards, Devices and software, CMDB, Vulnerabilities and exceptions, Alerts and threat hunt, Identity and ITDR, Cloud, GRC, Identity verification, Integrations and shippers, and Administration. A built-in role holds a fixed set, defined in code, and can be viewed but not changed. An admin creates a custom role ("GRC Reviewer", "Desktop Support Lead") by ticking permissions, or copies a built-in role and changes it; its members get exactly what is ticked, on every page and API route.
+**Custom roles.** Every check in CTEM asks for a permission, such as `vulns.view` (vulnerabilities and findings), `exceptions.decide` (approve exceptions) or `devices.assign` (assign devices). Admin > Roles lists them by section: Dashboards, Devices and software, CMDB, Vulnerabilities and exceptions, Tools, Alerts and threat hunt, Identity and ITDR, Cloud, GRC, Identity verification, Integrations and shippers, and Administration. A built-in role holds a fixed set, defined in code, and can be viewed but not changed. An admin creates a custom role ("GRC Reviewer", "Desktop Support Lead") by ticking permissions, or copies a built-in role and changes it; its members get exactly what is ticked, on every page and API route.
 
 - A page needs the same permission as its data: whoever may read vulnerabilities opens the Vulnerabilities page. Page tags still open a page without the permission.
 - What devices a member sees still follows their tags and assignments, unless the role has **See every device** (`devices.all`).

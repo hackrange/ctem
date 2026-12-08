@@ -56,6 +56,9 @@ SECTIONS: dict[str, list[Perm]] = {
         Perm("reports.ppt", "Create PowerPoint reports from report templates (SLA Report)", ("cyber",)),
         Perm("reports.templates", "Report templates: upload and design PowerPoint templates", (), admin_only=True),
     ],
+    "Tools": [
+        Perm("tools.use", "Tools: the vulnerability Priority Calculator", ("cyber",)),
+    ],
     "Alerts and threat hunt": [
         Perm("threat.alerts", "Work alerts: triage, allow lists, AI analysis, SIEM push", ("cyber",)),
         Perm("hunt.run", "Threat hunt and IP history", ("cyber",)),
