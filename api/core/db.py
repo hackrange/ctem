@@ -85,6 +85,9 @@ async def init_db() -> None:
             await conn.execute(text("SELECT pg_advisory_xact_lock(7243105)"))
         await conn.run_sync(Base.metadata.create_all)   # new tables only
         await conn.run_sync(_evolve, Base.metadata)      # columns + indexes for existing
+        if MISSING_COLUMNS:   # stop here (and roll back): a deploy must not go on to start code that reads them
+            raise RuntimeError("auto-migrate could not add " + ", ".join(sorted(MISSING_COLUMNS))
+                               + ": a long transaction holds the table; try again when it ends")
         if "roles.grants_seal" in ADDED_COLUMNS:
             # The upgrade to 1.35.0: custom roles made before it move onto the permission catalog in the transaction
             # that adds the column, so both land or neither does (and the next boot tries again)
@@ -144,6 +147,29 @@ ADDED_COLUMNS: set[str] = set()
 _RELAXED = {"vuln_exceptions": ("vuln_id",)}   # rule exceptions cover many vulnerabilities
 
 
+MISSING_COLUMNS: set[str] = set()   # columns the models have that couldn't be added (a deploy must stop on these)
+LOCK_WAIT = "5s"   # how long one ALTER may wait for its table: never long enough to queue every query behind it
+LOCK_TRIES = 6
+
+
+def _add_column(conn, ddl: str) -> bool:  # noqa: ANN001
+    """ADD COLUMN without stalling the site: an ALTER waiting on a busy table makes every later query on it wait
+    too, so it gives up after LOCK_WAIT and tries again, a few times."""
+    import time
+    pg = conn.dialect.name == "postgresql"
+    for attempt in range(LOCK_TRIES if pg else 1):
+        try:
+            with conn.begin_nested():  # savepoint: a failure must not abort the boot transaction
+                if pg:
+                    conn.execute(text(f"SET LOCAL lock_timeout = '{LOCK_WAIT}'"))
+                conn.execute(text(ddl))
+            return True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("auto-migrate: %s (try %d) -- %s", ddl, attempt + 1, str(exc).splitlines()[0][:200])
+            time.sleep(2)
+    return False
+
+
 def _evolve(conn, metadata) -> None:  # noqa: ANN001
     """
     Safe forward-only DDL:
@@ -186,13 +212,13 @@ def _evolve(conn, metadata) -> None:  # noqa: ANN001
                     table.name, col.name,
                 )
             ddl = f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col_type} {nullable}{default}"
-            try:
-                with conn.begin_nested():  # savepoint: a failure must not abort the boot transaction
-                    conn.execute(text(ddl))
+            if _add_column(conn, ddl):
                 log.info("auto-migrate: added column %s.%s", table.name, col.name)
                 ADDED_COLUMNS.add(f"{table.name}.{col.name}")
-            except Exception as exc:
-                log.warning("auto-migrate: skipped column %s.%s -- %s", table.name, col.name, exc)
+            else:
+                MISSING_COLUMNS.add(f"{table.name}.{col.name}")
+                log.error("auto-migrate: could NOT add column %s.%s; the code that reads it will fail until it exists",
+                          table.name, col.name)
 
         # ── Columns that became optional (an explicit, reviewed list) ─────────
         for col_name in _RELAXED.get(table.name, ()):

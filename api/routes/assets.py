@@ -84,6 +84,7 @@ def record(a: DeviceAssignment, now: datetime) -> dict:
         # it checked in after it shipped: somebody has probably got it
         "online_since_shipped": bool(online and a.status == "shipped" and a.status_at and _aware(online) > _aware(a.status_at)),
         "last_online": online.isoformat() if online else None,
+        "offline_days": (now - _aware(online)).days if online else None,
         "serial_number": a.serial_number, "asset_model": a.asset_model, "cost_center": a.cost_center,
         "stockroom": a.stockroom, "warranty_expires": a.warranty_expires.isoformat() if a.warranty_expires else None,
         "location": a.location, "detected_location": detected_location(d), "vendor": a.vendor,
@@ -114,6 +115,27 @@ def _search(q: str):
 
 
 CarrierPick = Literal["ups", "fedex", "usps", "dhl", "none"]
+SortKey = Literal["device", "user", "status", "since", "shipment", "location", "serial", "model", "vendor", "warranty",
+                  "last_online"]
+
+
+def last_online():
+    """The later of the scanner's and the EDR's last contact, in SQL (NULLs ignored, on every database)."""
+    a, b = Device.last_seen, Device.edr_last_seen
+    from sqlalchemy import case
+    return case((a.is_(None), b), (b.is_(None), a), (a > b, a), else_=b)
+
+
+def _order(sort: str, desc: bool):
+    """A column to sort the list by, blanks last either way, then by name so pages are stable."""
+    A = DeviceAssignment
+    col = {"device": func.lower(Device.hostname), "user": func.lower(User.username), "status": A.status,
+           "since": A.status_at, "shipment": A.carrier_code, "location": func.lower(A.location),
+           "serial": A.serial_number, "model": func.lower(A.asset_model), "vendor": func.lower(A.vendor),
+           "warranty": A.warranty_expires, "last_online": last_online()}[sort]
+    first = (col.desc() if desc else col.asc()).nulls_last()
+    then = [A.status_at.desc().nulls_last()] if sort == "status" else []
+    return [first, *then, func.lower(Device.hostname), A.id]
 Vendor = Query(None, max_length=128)
 
 
@@ -149,6 +171,7 @@ async def summary(current_user: User = Depends(inventory), db: AsyncSession = De
         carriers = []
     return {"counts": by, "records": sum(by.values()), "assigned": assigned, "overdue": overdue,
             "delivered_not_received": delivered, "overdue_days": asset_status.OVERDUE_DAYS,
+            "offline_days": asset_status.OFFLINE_DAYS,
             "shipped_by_carrier": {k: {"shipped": n, "overdue": late.get(k, 0)} for k, n in ship.items()},
             "statuses": asset_status.STATUSES, "carriers": carriers, "can_truncate": can(current_user, "assets.truncate")}
 
@@ -159,8 +182,11 @@ async def records(
     view: View = "all", q: str | None = Query(None, max_length=100),
     offset: int = Query(0, ge=0, le=1_000_000), limit: int = Query(100, ge=1, le=500),
     carrier: CarrierPick | None = None, vendor: str | None = Vendor,
+    sort: SortKey | None = None, dir: Literal["asc", "desc"] = "asc",  # noqa: A002 -- the query parameter's name
 ):
     stmt = select(DeviceAssignment).join(Device, Device.id == DeviceAssignment.device_id)
+    if sort == "user":
+        stmt = stmt.outerjoin(User, User.id == DeviceAssignment.user_id)
     cond = view_cond(view)
     if cond is not None:
         stmt = stmt.where(cond)
@@ -169,9 +195,14 @@ async def records(
     if q and q.strip():
         stmt = stmt.where(_search(q.strip()))
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
-    order = DeviceAssignment.status_at.asc().nulls_last() if view in ("overdue", "shipped", "delivered") else func.lower(Device.hostname)
+    if sort:
+        order = _order(sort, dir == "desc")
+    elif view in ("overdue", "shipped", "delivered"):
+        order = [DeviceAssignment.status_at.asc().nulls_last(), DeviceAssignment.id]
+    else:
+        order = [func.lower(Device.hostname), DeviceAssignment.id]
     rows = (await db.execute(stmt.options(selectinload(DeviceAssignment.device), selectinload(DeviceAssignment.user))
-                             .order_by(order).offset(offset).limit(limit))).scalars().all()
+                             .order_by(*order).offset(offset).limit(limit))).scalars().all()
     now = datetime.now(timezone.utc)
     return {"total": total, "records": [record(a, now) for a in rows]}
 

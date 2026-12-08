@@ -13,7 +13,28 @@ window.AM = (() => {
                  in_stock: 'low', repair: 'medium', returned: 'low', retired: 'low' };
   const CARRIER_CHIP = { delivered: 'low', exception: 'critical', returned: 'high', out_for_delivery: 'info', in_transit: 'info' };
   const PAGE = 100;
-  let state = { view: 'all', q: '', offset: 0, carrier: '', vendor: '' }, summary = null, timer, rowsById = {};
+  let state = { view: 'all', q: '', offset: 0, carrier: '', vendor: '', sort: '', dir: 'asc' }, summary = null, timer, rowsById = {};
+  // [label, sort key]: every column but the buttons sorts; click again to reverse
+  const COLS = [['Device', 'device'], ['Assigned to', 'user'], ['Status', 'status'], ['Shipment', 'shipment'],
+    ['Location', 'location'], ['Serial', 'serial'], ['Model / vendor', 'model'], ['Warranty', 'warranty'],
+    ['Last online', 'last_online'], ['', '']];
+
+  function head() {
+    return COLS.map(([l, k]) => {
+      if (!k) return '<th></th>';
+      const on = state.sort === k, arrow = on ? (state.dir === 'desc' ? ' &#9660;' : ' &#9650;') : '';
+      return `<th data-sort="${esc(k)}" style="cursor:pointer;white-space:nowrap;user-select:none" title="Sort by ${esc(l.toLowerCase())}"
+        aria-sort="${on ? (state.dir === 'desc' ? 'descending' : 'ascending') : 'none'}">${esc(l)}${arrow}</th>`;
+    }).join('');
+  }
+
+  // A date, and past the limit a red badge with how many days it's been silent
+  function onlineCell(r) {
+    if (!r.last_online) return '<span class="text-muted">Never</span>';
+    const limit = (summary && summary.offline_days) || 21, days = r.offline_days;
+    const badge = days > limit ? ` <span title="Not seen for ${esc(days)} days" style="display:inline-flex;align-items:center;justify-content:center;min-width:1.9em;height:1.9em;padding:0 .35em;border-radius:999px;background:var(--severity-critical, #d33);color:#fff;font-size:.7rem;font-weight:600">${esc(days)}d</span>` : '';
+    return `${esc(date(r.last_online))}${badge}`;
+  }
   const CARRIER_NAMES = { ups: 'UPS', fedex: 'FedEx', usps: 'USPS', dhl: 'DHL', none: 'No carrier' };
 
   function filters(p) {
@@ -90,6 +111,7 @@ window.AM = (() => {
 
   async function load() {
     const p = filters(new URLSearchParams({ view: state.view, offset: state.offset, limit: PAGE }));
+    if (state.sort) { p.set('sort', state.sort); p.set('dir', state.dir); }
     if (state.q) p.set('q', state.q);
     const res = await fetch(`/api/v1/assets/records?${p}`, { headers: J });
     if (!res.ok) { $('am-table').innerHTML = '<p class="text-sm" style="padding:14px">Couldn\'t load records.</p>'; return; }
@@ -100,14 +122,15 @@ window.AM = (() => {
     $('am-next').disabled = state.offset + PAGE >= d.total;
     $('am-table').innerHTML = !d.records.length
       ? '<p class="text-sm text-muted" style="padding:14px">Nothing here. Import a file, or assign devices and set their status from each device\'s page.</p>'
-      : `<table class="data-table"><thead><tr><th>Device</th><th>Assigned to</th><th>Status</th><th>Shipment</th><th>Location</th><th>Serial</th><th>Model / vendor</th><th>Warranty</th><th></th></tr></thead><tbody>
+      : `<table class="data-table"><thead><tr>${head()}</tr></thead><tbody>
         ${d.records.map(r => `<tr>
           <td class="text-sm"><a class="dt-link" href="/devices/${encodeURIComponent(r.device_id)}">${esc((r.hostname || '').toUpperCase())}</a></td>
           <td class="text-sm">${r.user ? `${esc(r.user.name)} <span class="text-muted">${esc(r.user.username)}</span>` : '<span class="text-muted">-</span>'}</td>
           <td class="text-sm">${statusCell(r)}</td><td class="text-sm">${carrierCell(r)}</td>
           <td class="text-sm">${locCell(r)}</td>
           <td class="text-sm text-mono">${esc(r.serial_number || '')}</td><td class="text-sm">${esc(r.asset_model || '')}${r.vendor ? `<div class="text-muted" style="font-size:.72rem">${esc(r.vendor)}</div>` : ''}</td>
-          <td class="text-sm">${esc(date(r.warranty_expires))}</td><td class="text-sm" style="white-space:nowrap">${actions(r)}</td></tr>`).join('')}
+          <td class="text-sm">${esc(date(r.warranty_expires))}</td><td class="text-sm" style="white-space:nowrap">${onlineCell(r)}</td>
+          <td class="text-sm" style="white-space:nowrap">${actions(r)}</td></tr>`).join('')}
         </tbody></table>`;
   }
 
@@ -139,6 +162,14 @@ window.AM = (() => {
       load();
     });
     $('am-table').addEventListener('click', e => {
+      const th = e.target.closest('th[data-sort]');
+      if (th) {
+        const k = th.dataset.sort;
+        // first click ascending: A to Z, longest silent first, soonest warranty end first
+        state = { ...state, dir: state.sort === k && state.dir === 'asc' ? 'desc' : 'asc', sort: k, offset: 0 };
+        load();
+        return;
+      }
       const b = e.target.closest('button[data-act]');
       if (!b) return;
       if (b.dataset.act === 'edit') AssetEdit.edit(rowsById[b.dataset.id]);

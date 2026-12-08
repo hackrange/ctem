@@ -15,7 +15,8 @@ STATUSES: dict[str, str] = {
     "lost": "Lost",
     "stolen": "Stolen",
 }
-OVERDUE_DAYS = 10   # shipped this long ago and nobody has confirmed it arrived
+OVERDUE_DAYS = 10
+OFFLINE_DAYS = 21   # Asset Management marks a device not heard from in longer than this   # shipped this long ago and nobody has confirmed it arrived
 
 # how other inventory tools spell them; compared after lowercasing and squashing punctuation
 _ALIASES = {

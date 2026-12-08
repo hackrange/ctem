@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.68.0] - 2026-12-08
+
+### Added
+- **Sortable Asset Management columns.** Every column header sorts the whole list, not just the page (click again to reverse; blanks stay last).
+- **Last online** in Asset Management: when the scanner or EDR last heard from the device, with a red badge counting the days once it has been silent more than 21; *Never* when nothing has.
+
+### Fixed
+- **A schema upgrade can no longer stall the site.** Adding a column at startup waited for its table without limit, so one long-open transaction could hold every later query on that table behind it. Each column add now waits at most 5 seconds, retries, and stops the start with a clear error if the column still can't be added, instead of starting code that reads a column that isn't there.
+
 ## [1.67.0] - 2026-12-08
 
 ### Added
