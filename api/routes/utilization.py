@@ -18,6 +18,7 @@ from api.models.settings import AppSetting, AuditLog
 from api.models.user import User
 
 log = logging.getLogger("open-ctem.utilization")
+WAIT = 15.0   # seconds to wait for the interactive worker
 router = APIRouter(prefix="/api/v1/admin/utilization", tags=["admin"])
 
 
@@ -43,15 +44,24 @@ class Slots(BaseModel):
     interactive: StrictInt = Field(ge=ws.LOW, le=ws.HIGH)
 
 
-async def _workers(db: AsyncSession) -> dict:
-    from api.core.config import get_settings
-    from api.core.tasks import celery_app
+async def _workers(db: AsyncSession, apply_first: bool = False) -> dict:
+    """Asks the interactive worker (api.core.tasks_workers.worker_status); the web app never broadcasts itself."""
+    from api.core.tasks_workers import worker_status
     slots = await ws.load(db)
+    down = {"slots": slots, "defaults": ws.DEFAULTS, "low": ws.LOW, "high": ws.HIGH,
+            "error": "The workers did not answer. A saved change applies when each worker next starts."}
     try:
-        return await asyncio.to_thread(ws.status, celery_app, get_settings().redis_url, slots)
+        r = worker_status.apply_async((apply_first,), queue=ws.QUEUE["interactive"], expires=WAIT)
+        for _ in range(int(WAIT / 0.25)):
+            if await asyncio.to_thread(r.ready):
+                out = await asyncio.to_thread(r.get, timeout=1, propagate=False)
+                await asyncio.to_thread(r.forget)
+                return out if isinstance(out, dict) else down
+            await asyncio.sleep(0.25)
+        await asyncio.to_thread(r.forget)
     except Exception:
         log.exception("could not read the workers")
-        return {"slots": slots, "defaults": ws.DEFAULTS, "low": ws.LOW, "high": ws.HIGH, "error": "The workers did not answer."}
+    return down
 
 
 @router.get("/workers")
@@ -64,7 +74,6 @@ async def workers(_: User = Depends(require("admin.maintenance")), db: AsyncSess
 async def set_workers(body: Slots, admin: User = Depends(require("admin.maintenance")),
                       db: AsyncSession = Depends(get_session)):
     """Save how many jobs each worker runs at once, and apply it now (audited)."""
-    from api.core.tasks import celery_app
     before, after = await ws.load(db), body.model_dump()
     row = (await db.execute(select(AppSetting).where(AppSetting.key == ws.KEY))).scalar_one_or_none()
     if row is None:
@@ -75,8 +84,4 @@ async def set_workers(body: Slots, admin: User = Depends(require("admin.maintena
     db.add(AuditLog(actor_user_id=str(admin.id), actor_username=admin.username, action="workers.slots_changed",
                     resource_type="setting", resource_id=ws.KEY, detail=detail))
     await db.commit()
-    try:
-        await asyncio.to_thread(ws.apply, celery_app, after)
-    except Exception:
-        log.exception("could not apply worker slots")   # saved: each worker takes it when it next starts
-    return await _workers(db)
+    return await _workers(db, apply_first=True)   # saved either way: each worker also takes it when it next starts

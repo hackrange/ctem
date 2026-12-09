@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.77.3] - 2026-12-09
+
+### Fixed
+- **Opening or saving Background workers could restart the web app (502).** Asking the workers for their status waited on their replies inside the web app, which stalled it long enough to be restarted. The interactive worker now asks and answers; the page says when the workers don't answer.
+- **Saving the worker slots grew a pool again on every save.** The page read each pool's starting size instead of its live one, so saving 10 twice added slots twice. It now reads and shows the live size, and saving the same count changes nothing.
+
 ## [1.77.2] - 2026-12-09
 
 ### Added

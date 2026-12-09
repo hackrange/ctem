@@ -2,7 +2,9 @@
 
 Two workers: "background" runs syncs, rescores and scheduled jobs; "interactive" runs what a person clicked and is
 waiting on (task_routes in api/core/tasks.py). docker-compose.yml starts each with 4 slots; when a worker starts and
-whenever an admin saves, each is grown or shrunk to the saved count through Celery's remote control, no restart."""
+whenever an admin saves, each is grown or shrunk to the saved count through Celery's remote control, no restart.
+Remote control runs only inside a worker (api/core/tasks_workers.py): a broadcast waiting on replies holds the
+Python lock long enough that a web process stops answering its supervisor and is restarted."""
 from __future__ import annotations
 
 import json
@@ -46,7 +48,9 @@ async def load(db) -> dict:
 
 def _sizes(app, nodes: list[str] | None = None) -> dict[str, int]:
     stats = app.control.inspect(timeout=TIMEOUT, destination=nodes).stats() or {}
-    return {n: int((s.get("pool") or {}).get("max-concurrency") or 0) for n, s in stats.items()}
+    # The live process count: a pool grown or shrunk by remote control keeps its starting max-concurrency figure
+    return {n: len((s.get("pool") or {}).get("processes") or []) or int((s.get("pool") or {}).get("max-concurrency") or 0)
+            for n, s in stats.items()}
 
 
 def apply(app, slots: dict, nodes: list[str] | None = None) -> dict[str, str]:

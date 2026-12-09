@@ -12,7 +12,7 @@ from api.core.tasks import celery_app
 # so the app and every worker route the same way
 celery_app.conf.task_routes = {name: {"queue": "interactive"} for name in (
     "api.core.tasks.hunt_profile", "api.core.tasks.hunt_investigate", "api.core.tasks.hunt_run_search",
-    "api.core.tasks.analyze_threat_alerts")}
+    "api.core.tasks.analyze_threat_alerts", "api.core.tasks.worker_status")}
 
 
 async def _saved() -> dict:
@@ -26,6 +26,17 @@ async def _saved() -> dict:
 def apply_worker_slots(node: str | None = None):
     from api.core import worker_slots
     worker_slots.apply(celery_app, asyncio.run(_saved()), [node] if node else None)
+
+
+@celery_app.task(name="api.core.tasks.worker_status")
+def worker_status(apply_first: bool = False) -> dict:
+    """For Admin > Utilization: run on the interactive worker, never in the web app (see api/core/worker_slots.py)."""
+    from api.core import worker_slots
+    from api.core.config import get_settings
+    slots = asyncio.run(_saved())
+    if apply_first:
+        worker_slots.apply(celery_app, slots)
+    return worker_slots.status(celery_app, get_settings().redis_url, slots)
 
 
 @worker_ready.connect
