@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.76.0] - 2026-12-09
+
+### Added
+- **The Priority Calculator knows CISA's ratings.** Once a day, open-ctem reads CISA's SSVC ratings (Vulnrichment: Exploitation, Automatable and Technical Impact) for the CVEs behind open findings, by GET from CISA's public repository; only public CVE IDs leave the install, each CVE is refreshed every two weeks, and a refused or failed request stops the run so the rest wait for the next one. It runs with the other public threat feeds and is off when they are.
+- **A CVE in the calculator fills in what is known about it.** Type a CVE in the ID box and the calculator fills Exploitation, Automatable and Technical impact where nothing was picked yet, and says where each value came from: your pentest's proof; CISA's rating; your KEV, threat intelligence, pentest and exploit data; or, for Automatable and Technical impact without a CISA rating, the CVSS 3 vector (network, low complexity, no privileges and no user interaction means automatable; high confidentiality, integrity and availability means total). A value you picked yourself is never replaced, and the page notes when CISA disagrees with it. A CVE that isn't stored yet is asked about once. People without vulnerability access see CISA's public rating only.
+
+### Changed
+- **The matching vulnerabilities use the refinements and CISA's exploitation rating.** Automatable and Technical impact now narrow the list, from your own pentest first (a vulnerability NodeZero exploited is automatable, and the impact its still-open attack path proved counts: host, domain or critical infrastructure compromise and ransomware exposure are Total, sensitive data or brand exposure Partial), then CISA's rating, then the CVSS vector, and every row (and the CSV and PDF) says which source each value came from. Unknown lists only vulnerabilities that neither gives a value for, so a vulnerability known to be automatable, or known to have total or partial impact, never shows under Unknown. A vulnerability CISA rates actively exploited counts as Active (proof of concept as Proof of concept), in the list, its assets and the PDF.
+
 ## [1.75.0] - 2026-12-09
 
 ### Added

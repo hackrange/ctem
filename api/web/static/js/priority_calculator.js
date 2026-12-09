@@ -20,6 +20,7 @@
   let seq = 0;           // drop answers that arrive after a newer pick
   const state = {};
   const groupEls = {};
+  const auto = {};       // values the CVE lookup filled (not picked by hand), so another CVE can replace them
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -61,14 +62,17 @@
       });
       const help = el('div', 'pc-help', g.help);
       help.id = 'pc-help-' + g.key;
-      seg.setAttribute('aria-describedby', help.id);
-      wrap.append(lab, seg, help);
+      const src = el('div', 'pc-src');
+      src.id = 'pc-src-' + g.key;
+      src.hidden = true;
+      seg.setAttribute('aria-describedby', help.id + ' ' + src.id);
+      wrap.append(lab, seg, help, src);
       box.appendChild(wrap);
-      groupEls[g.key] = { wrap, help, group: g };
+      groupEls[g.key] = { wrap, help, src, group: g };
     });
     box.addEventListener('change', (e) => {
       const t = e.target;
-      if (t && t.type === 'radio' && t.dataset.key) { state[t.dataset.key] = t.value; update(); }
+      if (t && t.type === 'radio' && t.dataset.key) { state[t.dataset.key] = t.value; delete auto[t.dataset.key]; fromCve(); update(); }
     });
     const show = (t) => {
       const l = t.closest && t.closest('.pc-opt');
@@ -93,6 +97,39 @@
       groupEls[g.key].wrap.querySelectorAll('input').forEach((inp) => { inp.checked = inp.value === v; });
       groupEls[g.key].help.textContent = g.help;
     });
+  }
+
+  // ── a CVE in the ID box: fill what hasn't been picked, and say where each value came from ──
+  let found = null;
+  function pick(key, v) {
+    state[key] = v;
+    groupEls[key].wrap.querySelectorAll('input').forEach((inp) => { inp.checked = inp.value === v; });
+  }
+  function fromCve() {
+    ['exploitation', 'automatable', 'impact'].forEach((key) => {
+      const s = groupEls[key].src;
+      const f = found && found[key];
+      if (!f) { s.hidden = true; s.textContent = ''; return; }
+      s.hidden = false;
+      const mine = state[key] && state[key] !== 'Unknown' && auto[key] !== state[key];
+      s.textContent = found.cve + ': ' + f.value + ', from ' + f.source + (mine && state[key] !== f.value ? '. You picked ' + state[key] + '.' : '');
+      s.classList.toggle('is-differ', Boolean(mine && state[key] !== f.value));
+    });
+  }
+  function onCve(got, cve) {
+    if (got === undefined) return;   // still looking
+    // what the last CVE filled goes back to blank, unless it was changed by hand since
+    Object.entries(auto).forEach(([key, v]) => { if (state[key] === v) pick(key, key === 'exploitation' ? null : 'Unknown'); delete auto[key]; });
+    found = got && (got.exploitation || got.automatable || got.impact) ? got : null;
+    if (found) {
+      ['exploitation', 'automatable', 'impact'].forEach((key) => {
+        const f = found[key];
+        if (f && (!state[key] || state[key] === 'Unknown')) { pick(key, f.value); auto[key] = f.value; }
+      });
+    }
+    $('pc-cve-note').hidden = !(cve && !found);
+    fromCve();
+    update();
   }
 
   // ── result ──
@@ -276,6 +313,7 @@
       setPicks({});
       PriorityScope.clear();
       $('pc-id').value = '';
+      $('pc-id').dispatchEvent(new Event('input'));
       $('pc-copy').textContent = 'Copy summary';
       update();
     });
@@ -318,6 +356,7 @@
       PriorityMatches.update(state, REQUIRED.every((k) => state[k]), PriorityScope.query);
       if (current) $('pc-about-what').textContent = PriorityScope.describe();
     });
+    PriorityCve.init($('pc-id'), onCve);   // a CVE in a shared link fills only what the link left blank
     update();
   }
 

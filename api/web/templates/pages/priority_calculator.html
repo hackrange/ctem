@@ -80,8 +80,9 @@
       </div>
 
       <div class="pc-actions">
-        <label class="form-label" for="pc-id">CVE or ticket ID <span class="text-muted">(optional, shown on the summary and PDF)</span></label>
+        <label class="form-label" for="pc-id">CVE or ticket ID <span class="text-muted">(optional: a CVE fills in what CISA and your findings know about it; shown on the summary and PDF)</span></label>
         <input type="text" class="form-input" id="pc-id" maxlength="80" autocomplete="off" placeholder="CVE-2026-1234 or INC0012345">
+        <p class="text-muted text-sm" id="pc-cve-note" hidden>Nothing is known about this CVE yet: CISA hasn't rated it and none of your findings carry it. Pick the inputs yourself.</p>
         <div class="pc-actions__buttons">
           <button type="button" class="btn btn--primary" id="pc-copy" disabled>Copy summary</button>
           <a class="btn btn--ghost" id="pc-pdf" data-pdf href="/api/v1/tools/priority-matrix/report.pdf" hidden>PDF report</a>
@@ -101,7 +102,7 @@
       <div class="pc-busy__bar" aria-hidden="true"></div>
     </div>
     <p class="text-sm" id="pc-matches-sum" aria-live="polite"></p>
-    <p class="text-muted text-sm" id="pc-matches-note">Open findings where one asset meets every pick. Active means KEV-listed, named by threat intelligence or proven by your pentest; Proof of concept means a public exploit exists. Automatable and Technical impact aren't stored yet, so they don't narrow this list. An asset with no business criticality from the scanner is never guessed: it's counted as not assessable. Matching assets reads "1 of 6,000": the assets that meet every pick, of all the open assets that vulnerability is on. Click the count to see the assets that meet every pick.</p>
+    <p class="text-muted text-sm" id="pc-matches-note">Open findings where one asset meets every pick. Active means KEV-listed, named by threat intelligence, proven by your pentest or rated active by CISA; Proof of concept means a public exploit exists or CISA rates it poc. Automatable and Technical impact narrow the list from your pentest's proof (exploited by NodeZero is automatable; the impact its attack path proved), else CISA's rating, else the CVSS vector, and each row says which; Unknown lists only vulnerabilities neither gives a value for, so nothing known to be automatable or total shows under Unknown. An asset with no business criticality from the scanner is never guessed: it's counted as not assessable. Matching assets reads "1 of 6,000": the assets that meet every pick, of all the open assets that vulnerability is on. Click the count to see the assets that meet every pick.</p>
     <div style="overflow:auto"><table class="data-table data-table--striped" id="pc-matches-table" hidden>
       <thead><tr><th>Vulnerability</th><th>CVE</th><th>Severity</th><th>CVSS</th><th>Exploitation</th><th style="text-align:right" title="Assets that meet every pick, of all the open assets this vulnerability is on that you may see">Matching assets</th></tr></thead>
       <tbody id="pc-matches-body"></tbody>
@@ -174,5 +175,6 @@
 <script src="{{ static('js/priority_risk_matrix.js') }}"></script>
 <script src="{{ static('js/priority_matches.js') }}"></script>
 <script src="{{ static('js/priority_days.js') }}"></script>
+<script src="{{ static('js/priority_cve.js') }}"></script>
 <script src="{{ static('js/priority_calculator.js') }}"></script>
 {% endblock %}

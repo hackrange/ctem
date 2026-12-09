@@ -94,12 +94,18 @@ def _matches(r: _Report, m: dict) -> list:
     if m["total_vulns"] > len(shown):
         note += f" The {len(shown)} with the most affected assets are listed; Export CSV on the calculator has the rest."
     flow = [r.p(note, "small"), r.p("Matching assets reads \"1 of 6,000\": the assets that meet every input, of all the open assets "
-                                    "that vulnerability is on. Active means KEV-listed, named by threat intelligence or proven by a pentest; "
-                                    "Automatable and Technical impact don't narrow this list.", "small")]
+                                    "that vulnerability is on. Active means KEV-listed, named by threat intelligence, proven by a pentest or "
+                                    "rated active by CISA. Automatable and Technical impact narrow the list, from your pentest's proof, "
+                                    "else CISA's rating, else the CVSS vector.", "small")]
     if not shown:
         return _section(r, "MATCHING VULNERABILITIES", *flow)
     def sig(v):
-        return ", ".join(x for x, on in (("KEV", v["kev"]), ("Pentest", v["pentest"]), ("Exploit", v["exploit"])) if on) or "None known"
+        out = ", ".join(x for x, on in (("KEV", v["kev"]), ("Pentest", v["pentest"]), ("Exploit", v["exploit"])) if on) or "None known"
+        for key, label in (("automatable", "Automatable"), ("impact", "Impact")):
+            x = v.get(key)
+            if x:
+                out += f"; {label} {x['value']}" + (f" ({x['source']})" if x.get("source") else "")
+        return out
     rows = [[r.p(x, "small") for x in ("Vulnerability", "CVE", "Severity", "CVSS", "Exploitation", "Matching assets")]]
     rows += [[r.p(v["title"], "cell", 300), r.p(v["cve"] or "", "cell", 40), r.p(v["severity"] or "", "cell", 20),
               r.p("" if v["cvss"] is None else f"{float(v['cvss']):.1f}", "cell"), r.p(sig(v), "cell"), r.p(f"{v['assets']:,} of {v.get('affected', v['assets']):,}", "cell")]

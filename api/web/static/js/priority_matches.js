@@ -30,6 +30,14 @@ window.PriorityMatches = (() => {
     if (v.pentest) sig.appendChild(el('span', 'chip chip--high pc-sig', 'Pentest'));
     if (v.exploit) sig.appendChild(el('span', 'chip chip--medium pc-sig', 'Exploit'));
     if (!sig.childNodes.length) sig.textContent = 'None known';
+    // where Automatable and Technical impact came from, so a value is never shown without its source
+    const refine = el('div', 'pc-refine');
+    [['automatable', 'Automatable'], ['impact', 'Impact']].forEach(([k, label]) => {
+      const x = v[k];
+      if (!x) return;
+      refine.appendChild(el('span', null, label + ': ' + x.value + (x.source ? ' (' + x.source + ')' : '')));
+    });
+    if (refine.childNodes.length) sig.appendChild(refine);
     const count = el('td');
     const btn = el('button', 'btn btn--ghost btn--sm pc-assets-btn', num(v.assets) + ' of ' + num(v.affected));
     btn.type = 'button';
@@ -132,8 +140,9 @@ window.PriorityMatches = (() => {
     if (!complete) { ++seq; clearTimeout(timer); busy(false); lastQ = ''; return; }
     const q = new URLSearchParams();
     ['exploitation', 'exposure', 'criticality'].forEach((k) => q.set(k, state[k]));
+    ['automatable', 'impact'].forEach((k) => q.set(k, state[k] || 'Unknown'));   // Unknown lists only what has no value
     scopeQuery(q);
-    if (String(q) === lastQ) return;   // a refinement changed: the list doesn't depend on it
+    if (String(q) === lastQ) return;   // nothing the list depends on changed
     lastQ = String(q);
     const mine = ++seq;
     clearTimeout(timer);

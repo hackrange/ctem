@@ -235,3 +235,16 @@ def _first_found(mapper, connection, target):  # noqa: ARG001 -- SQLAlchemy list
 from api.scoring import dirty as _dirty  # noqa: E402
 
 _dirty.install()
+
+
+class CveSsvc(Base):
+    """CISA's SSVC decision points for one CVE (Vulnrichment, public): Exploitation none/poc/active, Automatable
+    yes/no, Technical Impact partial/total. A CVE CISA hasn't rated keeps a row with no values, so it isn't asked
+    about again until the row is due (api/enrichment/ssvc.py)."""
+    __tablename__ = "cve_ssvc"
+
+    cve_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    exploitation: Mapped[str | None] = mapped_column(String(8))
+    automatable: Mapped[str | None] = mapped_column(String(8))
+    technical_impact: Mapped[str | None] = mapped_column(String(8))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

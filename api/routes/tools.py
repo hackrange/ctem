@@ -7,7 +7,7 @@ import asyncio
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -185,7 +185,8 @@ async def priority_report(
     from api.core.priority_matches import MAX_ROWS
     matches = None
     if can(u, "vulns.view"):   # the list only for people who may read vulnerabilities, scoped like the page's
-        picks = _MatchPicks(exploitation, exposure, criticality, vtype, asset_type, category, org, app, repo, site, resource_type)
+        picks = _MatchPicks(exploitation, exposure, criticality, vtype, asset_type, category, org, app, repo, site, resource_type,
+                            automatable, impact)
         # same key as the page's list, so usually kept already; waits its turn rather than being refused
         matches = await picks.run(u, db, MAX_ROWS, wait=True)
     pdf = await asyncio.to_thread(build, inputs, a, about, ref, meta, await ptg.load(db), matches)
@@ -193,6 +194,29 @@ async def priority_report(
     name = f"priority-assessment-{slug}.pdf" if slug else "priority-assessment.pdf"
     return Response(pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+_CVE_LIVE = asyncio.Semaphore(2)   # a CVE typed into the calculator that CISA hasn't been asked about yet
+
+
+@router.get("/priority-matrix/cve/{cve}")
+async def priority_cve(cve: str = Path(..., max_length=20, pattern=r"^CVE-\d{4}-\d{4,7}$"), u: User = Depends(_tools_user),
+                       db: AsyncSession = Depends(get_session)):
+    """What the calculator can fill for one CVE, each value with its source. CISA's rating is public and read for
+    anyone with Tools (asked for live once when not stored yet); this install's own findings only for someone who
+    may read vulnerabilities. Nothing found is the same answer whether or not the CVE is in this install."""
+    from api.auth.role_grants import can
+    from api.core import priority_signals as sig
+    from api.core.config import get_settings
+    from api.models.vuln import CveSsvc
+    if get_settings().threat_feeds_enabled and await db.get(CveSsvc, cve) is None and not _CVE_LIVE.locked():
+        from api.core.ssrf import safe_client
+        from api.enrichment import ssvc
+        async with _CVE_LIVE, safe_client(timeout=10.0) as client:
+            got = await ssvc.fetch_one(client, cve)
+        if got is not None:
+            await ssvc.save(db, dict([got]))
+    return await sig.for_cve(db, cve, include_own=can(u, "vulns.view"))
 
 
 # The matching list reads the whole estate's open findings: a few at a time per process, others told to retry
@@ -208,8 +232,11 @@ class _MatchPicks:
                  vtype: Literal["infra", "code", "web", "cloud"] = Query("infra", alias="type"),
                  asset_type: str | None = _text(40), category: str | None = _text(20), org: str | None = _text(200),
                  app: str | None = _text(128), repo: str | None = _text(253), site: str | None = _text(253),
-                 resource_type: str | None = _text(128)):
+                 resource_type: str | None = _text(128), automatable: Literal["Yes", "No", "Unknown"] | None = None,
+                 impact: Literal["Total", "Partial", "Unknown"] | None = None):
         self.exploitation, self.exposure, self.criticality, self.vtype = exploitation, exposure, criticality, vtype
+        # Unknown narrows too (only vulnerabilities with no value); left out, the point isn't asked about
+        self.refine = {k: v for k, v in (("automatable", automatable), ("impact", impact)) if v}
         self.asset_type = asset_type
         self.raw = {"category": category, "org": org, "app": app, "repo": repo, "site": site, "resource_type": resource_type}
 
@@ -235,10 +262,11 @@ class _MatchPicks:
             raise HTTPException(422, detail="unknown pick") from None
         if asset_of:   # one vulnerability's matching assets: a narrow query, never kept
             return await pmx.assets(db, scope, self.vtype, self.exploitation, self.exposure, self.criticality, asset_of,
-                                    picks, self.asset_type)
+                                    picks, self.asset_type, refine=self.refine)
         # kept a few minutes: whoever sees everything shares one copy, anyone scoped gets their own
         from api.core.sla_report import cache_get, cache_put
         key = (self.vtype, self.exploitation, self.exposure, self.criticality, self.asset_type, limit,
+               tuple(sorted(self.refine.items())),
                tuple(sorted((k, str(v)) for k, v in (picks or {}).items())), "all" if scope is None else f"user:{u.id}")
         if (hit := await cache_get("priority-matches", key)) is not None:
             return hit
@@ -246,15 +274,15 @@ class _MatchPicks:
             raise HTTPException(429, detail="Other searches are running. Try again in a moment.", headers={"Retry-After": "5"})
         async with _MATCHES:
             got = await pmx.matches(db, scope, self.vtype, self.exploitation, self.exposure, self.criticality,
-                                    picks, self.asset_type, limit=limit)
+                                    picks, self.asset_type, limit=limit, refine=self.refine)
         await cache_put("priority-matches", key, got)
         return got
 
 
 @router.get("/priority-matrix/matches")
 async def priority_matches(p: _MatchPicks = Depends(), u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session)):
-    """Open vulnerabilities that match the picks on one asset, most affected assets first (Automatable and Technical
-    impact aren't stored, so they don't narrow the list)."""
+    """Open vulnerabilities that match the picks on one asset, most affected assets first. Automatable and Technical
+    impact narrow it when picked (CISA's rating, else the CVSS vector)."""
     from api.core.priority_matches import MAX_ROWS
     return await p.run(u, db, MAX_ROWS)
 
@@ -270,6 +298,11 @@ async def priority_match_assets(vuln_id: uuid.UUID, p: _MatchPicks = Depends(), 
 async def priority_matches_csv(p: _MatchPicks = Depends(), u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session)):
     from api.core.csv_export import csv_response
     got = await p.run(u, db, CSV_ROWS)
-    rows = [[v["title"], v["cve"], v["severity"], v["cvss"], v["kev"], v["pentest"], v["exploit"], v["assets"], v["affected"]] for v in got["vulns"]]
+    def val(v, key):
+        x = v.get(key) or {}
+        return x.get("value", ""), x.get("source") or ""
+    rows = [[v["title"], v["cve"], v["severity"], v["cvss"], v["kev"], v["pentest"], v["exploit"],
+             *val(v, "automatable"), *val(v, "impact"), v["assets"], v["affected"]] for v in got["vulns"]]
     return csv_response("priority-matches", ["Vulnerability", "CVE", "Severity", "CVSS", "KEV", "Pentest exploited",
-                                             "Exploit available", "Matching assets", "All open assets"], rows)
+                                             "Exploit available", "Automatable", "Automatable from", "Technical impact",
+                                             "Technical impact from", "Matching assets", "All open assets"], rows)

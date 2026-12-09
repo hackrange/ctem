@@ -81,6 +81,11 @@
 #pc-matches .data-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .pc-sig { margin-right: 4px; }
 .pc-assets-btn { font-variant-numeric: tabular-nums; }
+/* where a value came from when a CVE filled it */
+.pc-refine { margin-top: 4px; font-size: .75rem; color: var(--text-muted); display: flex; flex-direction: column; }
+.pc-src { margin-top: 4px; font-size: .8rem; color: var(--text-muted); }
+.pc-src::before { content: "ⓘ "; }
+.pc-src.is-differ { color: var(--severity-high); }
 /* Working: a spinner, the seconds so far and a moving bar while the list loads; the old list dims until it's replaced */
 .pc-busy { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .pc-busy[hidden] { display: none; }

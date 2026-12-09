@@ -2,11 +2,13 @@
 whose asset has the picked exposure and business criticality, inside the type's picks and the viewer's own scope.
 
 Every condition is on the same finding's asset, so a vulnerability matches only when one asset meets all of them.
-An asset with no business criticality is never guessed: it's counted apart as not assessable."""
+An asset with no business criticality is never guessed: it's counted apart as not assessable. Automatable and
+Technical impact narrow the list when picked, from CISA's rating or else the CVSS vector (priority_signals)."""
 from __future__ import annotations
 
-from sqlalchemy import String, and_, case, cast, func, or_, select, true
+from sqlalchemy import case, func, select, true
 
+from api.core import priority_signals as signals
 from api.core import vuln_type_conds as vt
 from api.core.device_scope_exempt import in_scope
 from api.models.device import Device, DeviceType, NON_HOST_TYPES
@@ -19,22 +21,7 @@ CRITICALITY = {"High": ("very high", "high"), "Medium": ("medium",), "Low": ("lo
 _KNOWN = tuple(v for vals in CRITICALITY.values() for v in vals)
 
 
-def _active():
-    """Exploited for real: KEV-listed, threat intelligence names an actor, or your own pentest proved it."""
-    intel = func.coalesce(cast(Vulnerability.threat_actors, String), "").not_in(("", "[]", "null"))
-    return or_(Vulnerability.is_kev.is_(True), Vulnerability.pentest_exploited.is_(True), intel)
-
-
-def exploitation_cond(level: str):
-    """On Finding, by vulnerability id: Active and Proof of concept are a few thousand ids, so even None (everything
-    else) is a cheap anti-join instead of a lookup per finding."""
-    active = select(Vulnerability.id).where(_active())
-    if level == "Active":
-        return Finding.vuln_id.in_(active)
-    poc = select(Vulnerability.id).where(Vulnerability.exploit_available.is_(True))
-    if level == "Proof of concept":
-        return and_(Finding.vuln_id.in_(poc), Finding.vuln_id.not_in(active))
-    return and_(Finding.vuln_id.not_in(active), Finding.vuln_id.not_in(poc))
+exploitation_cond = signals.exploitation_cond   # Active, Proof of concept, None: api/core/priority_signals.py
 
 
 def _crit():
@@ -54,8 +41,10 @@ async def _asset_type(db, kind: str) -> list:
     return out
 
 
-async def _conds(db, scope, vtype: str, exploitation: str, exposure: str, picks: dict | None, asset_type: str | None) -> list:
-    conds = [Finding.status.in_(_OPEN), Finding.domain == vtype, exploitation_cond(exploitation), in_scope(),
+async def _conds(db, scope, vtype: str, exploitation: str, exposure: str, picks: dict | None, asset_type: str | None,
+                 refine: dict | None = None) -> list:
+    proven = await signals.pentest_impacts(db) if (refine or {}).get("impact") else None
+    conds = [c for k, v in (refine or {}).items() if (c := signals.refinement_cond(k, v, proven)) is not None] + [Finding.status.in_(_OPEN), Finding.domain == vtype, exploitation_cond(exploitation), in_scope(),
              Device.is_internet_exposed.is_(exposure == "External")]
     if scope is not None:
         conds.append(scope)
@@ -88,10 +77,11 @@ async def _affected(db, scope, ids: list) -> dict:
 
 
 async def matches(db, scope, vtype: str, exploitation: str, exposure: str, criticality: str,
-                  picks: dict | None = None, asset_type: str | None = None, limit: int = MAX_ROWS) -> dict:
+                  picks: dict | None = None, asset_type: str | None = None, limit: int = MAX_ROWS,
+                  refine: dict | None = None) -> dict:
     """The list (most affected assets first), its totals, and how many assets were left out for having no criticality.
     One pass over the open findings: every number below is read from the same set."""
-    conds = await _conds(db, scope, vtype, exploitation, exposure, picks, asset_type)
+    conds = await _conds(db, scope, vtype, exploitation, exposure, picks, asset_type, refine)
     c = _crit()
     bucket = case((c.in_(CRITICALITY[criticality]), 1), (c.not_in(_KNOWN), 0), else_=-1)
     m = (select(Finding.vuln_id.label("vid"), Finding.device_id.label("did"), bucket.label("b"))
@@ -110,10 +100,11 @@ async def matches(db, scope, vtype: str, exploitation: str, exposure: str, criti
     first = got[0]
     rows = sorted((r for r in got if r.id is not None), key=lambda r: (-r.n, -(r.cvss_base or 0), r.title or ""))
     affected = await _affected(db, scope, [r.id for r in rows])
+    refined = await signals.refinements_for(db, [r.id for r in rows])
     return {
         "vulns": [{"id": r.id, "title": r.title, "cve": r.cve_id, "cvss": r.cvss_base, "severity": r.severity,
                    "kev": r.is_kev, "pentest": r.pentest_exploited, "exploit": r.exploit_available, "assets": r.n,
-                   "affected": affected.get(r.id, r.n)}
+                   "affected": affected.get(r.id, r.n), **refined.get(r.id, {})}
                   for r in rows],
         "total_vulns": first[0], "total_assets": first[1], "not_assessable_assets": first[2], "limit": limit,
     }
@@ -123,10 +114,11 @@ ASSET_ROWS = 500
 
 
 async def assets(db, scope, vtype: str, exploitation: str, exposure: str, criticality: str, vuln_id: str,
-                 picks: dict | None = None, asset_type: str | None = None, limit: int = ASSET_ROWS) -> dict:
+                 picks: dict | None = None, asset_type: str | None = None, limit: int = ASSET_ROWS,
+                 refine: dict | None = None) -> dict:
     """The assets one listed vulnerability is open on that meet every pick: exactly the ones its count counts, inside
     the viewer's scope. A vulnerability they can't see, or that doesn't match, gives the same empty list."""
-    conds = await _conds(db, scope, vtype, exploitation, exposure, picks, asset_type)
+    conds = await _conds(db, scope, vtype, exploitation, exposure, picks, asset_type, refine)
     conds += [Finding.vuln_id == vuln_id, _crit().in_(CRITICALITY[criticality])]
     q = (select(Device.id, Device.hostname, Device.device_type, Device.criticality, Device.os, Device.last_seen)
          .select_from(Finding).join(Device, Device.id == Finding.device_id).where(*conds).distinct()
