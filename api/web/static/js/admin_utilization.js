@@ -100,6 +100,33 @@
     return h;
   }
 
+  // Background workers: each one's slots (jobs at once), what it runs and what waits; admins set the slots
+  const KIND = { background: ['Background', 'Syncs, rescores and scheduled jobs'],
+                 interactive: ['Interactive', 'What people click and wait on: Hunt, threat analysis'] };
+  async function workersView(put) {
+    const el = document.getElementById('ut-workers');
+    const r = await fetch(BASE + '/workers', { method: put ? 'PUT' : 'GET', credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: put ? JSON.stringify(put) : undefined });
+    if (!r.ok) throw new Error(r.status === 403 ? 'Admins only.' : r.status === 422 ? 'Each count is a whole number in the range shown.' : 'Could not load the workers.');
+    const w = await r.json();
+    const rows = Object.keys(KIND).map(k => {
+      const live = (w.workers || []).filter(x => x.kind === k);
+      const now = live.length ? live.map(x => `${x.running} of ${x.slots} slots busy, ${x.holding} held`).join('; ') : 'not running';
+      return `<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:8px;align-items:center;margin:6px 0">
+        <div><div class="text-sm" style="font-weight:600">${esc(KIND[k][0])} <span class="text-muted" style="font-weight:400">${esc(KIND[k][1])}</span></div>
+          <div class="text-sm text-muted">Now: ${esc(now)}. Waiting in the queue: ${esc(String((w.queued || {})[k] ?? '--'))}.</div></div>
+        <input type="number" class="form-input" data-slots="${esc(k)}" min="${esc(String(w.low))}" max="${esc(String(w.high))}" step="1"
+               value="${esc(String(w.slots[k]))}" aria-label="${esc(KIND[k][0])} slots" title="Default ${esc(String(w.defaults[k]))}"></div>`;
+    }).join('');
+    const warn = w.error ? w.error : (w.missing || []).length ? `Not running: ${w.missing.map(k => KIND[k][0]).join(', ')}. Its jobs wait until it starts.` : '';
+    el.innerHTML = `<p class="text-sm text-muted" style="margin:0 0 6px">Slots are how many jobs a worker runs at once (${esc(String(w.low))} to ${esc(String(w.high))}).
+        More slots finish more at once but use more memory (a few hundred MB each) and more database connections. Changes apply now, without a restart.</p>
+      ${warn ? `<p class="text-sm" style="color:var(--severity-high)">${esc(warn)}</p>` : ''}${rows}
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" class="btn btn--primary btn--sm" id="ut-w-save">Save</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="ut-w-refresh">Refresh</button><span id="ut-w-msg" class="text-sm" role="status"></span></div>`;
+    return w;
+  }
+
   function banner(s, h) {
     const p = s.disk.pct, eta = h.days_until_full;
     const el = document.getElementById('ut-banner');
@@ -118,6 +145,7 @@
         <div class="panel__header"><span class="panel__title">Now</span><span class="text-sm text-muted">This server, refreshed every 5 seconds</span></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px">
           <div id="ut-cpu" style="height:200px"></div><div id="ut-mem" style="height:200px"></div><div id="ut-disk" style="height:200px"></div></div></div>
+      <div class="panel" style="margin-bottom:12px"><div class="panel__header"><span class="panel__title">Background workers</span></div><div id="ut-workers">Loading...</div></div>
       <div class="panel" style="margin-bottom:12px"><div class="panel__header"><span class="panel__title">Storage</span></div><div id="ut-storage">Loading...</div></div>
       <div class="panel"><div class="panel__header" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
           <span class="panel__title">History</span><span id="ut-ranges" style="display:flex;gap:4px">${['1h', '24h', '7d', '30d', '365d'].map(r =>
@@ -135,12 +163,23 @@
       const [s, h] = await Promise.all([storageView(), historyView()]);
       banner(s, h);
     } catch (e) { document.getElementById('ut-storage').textContent = e.message; }
+    workersView().catch(e => { document.getElementById('ut-workers').textContent = e.message; });
     live();
     clearInterval(timer);
     timer = setInterval(live, 5000);
   }
 
   document.addEventListener('click', async e => {
+    const w = e.target.closest('#ut-w-save, #ut-w-refresh');
+    if (w) {
+      const body = {};
+      document.querySelectorAll('#ut-workers [data-slots]').forEach(i => { body[i.dataset.slots] = Number(i.value); });
+      try {
+        await workersView(w.id === 'ut-w-save' ? body : null);
+        if (w.id === 'ut-w-save') document.getElementById('ut-w-msg').textContent = 'Saved and applied.';
+      } catch (err) { toast(err.message, 'error'); }
+      return;
+    }
     const b = e.target.closest('#ut-ranges [data-range]');
     if (!b) return;
     range = b.dataset.range;

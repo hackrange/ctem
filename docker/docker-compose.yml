@@ -38,6 +38,28 @@ services:
       start_period: 20s
       retries: 3
 
+  # Hunt and threat analysis: what a person clicked and is waiting on (task_routes in api/core/tasks.py). Kept apart
+  # from the worker above so syncs and rescores never queue ahead of it; one task per process at a time
+  worker-interactive:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    command: celery -A api.core.tasks.celery_app worker -Q interactive -n interactive@%h --loglevel=info --concurrency=4 --prefetch-multiplier=1
+    env_file: ../.env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [ctem]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A api.core.tasks.celery_app inspect ping -d interactive@$$HOSTNAME || exit 1"]
+      interval: 30s
+      timeout: 15s
+      start_period: 20s
+      retries: 3
+
   beat:
     build:
       context: ..

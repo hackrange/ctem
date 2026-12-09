@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.77.2] - 2026-12-09
+
+### Added
+- **Admin > Utilization > Background workers.** Each worker's busy slots, held jobs and queue, and how many jobs each runs at once (1 to 16), saved by admins (audited) and applied live without a restart; a worker that starts takes the saved count.
+
+### Fixed
+- **Hunt could sit on "pulling together everything we know" while syncs ran.** What people click and wait on (Hunt profiles, investigations and searches, threat analysis) now runs on its own worker, `worker-interactive`, so syncs and rescores never queue ahead of it. The installer and restore scripts restart it with the others.
+
 ## [1.77.1] - 2026-12-09
 
 ### Fixed

@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.77.1  
+> Version: 1.77.2  
 > License: MIT
 
 ## Install
@@ -71,7 +71,7 @@ impact       = CVSS and asset criticality                                       
 
 **Cloud Inventory.** The Cloud page lists every AWS, Azure and OCI instance with its internet reachability (ports and the firewall that allows them), scanner and EDR coverage and findings, and singles out the ones breachable now.
 
-**Utilization.** Admin > Utilization shows CPU, memory and disk live and over a year, where storage goes (databases, biggest tables, WAL, Redis), and warns before the disk fills (once it has 3 days of history; a one-off jump such as a first import isn't read as steady growth).
+**Utilization.** Admin > Utilization shows CPU, memory and disk live and over a year, where storage goes (databases, biggest tables, WAL, Redis), and warns before the disk fills (once it has 3 days of history; a one-off jump such as a first import isn't read as steady growth). **Background workers** run in two pools: one for syncs, rescores and scheduled jobs, and one for what people click and wait on (Hunt, threat analysis), so a long sync never holds up a person. The same page shows each pool's busy slots and queue, and admins set how many jobs each runs at once (1 to 16, audited, applied without a restart).
 
 **Rule exceptions.** Admins can except whatever a rule describes (for example hostnames `can*` with an OS starting with `Cisco IOS`, all vulnerabilities or a filtered set), drafted from plain English by the AI and previewed before creation. They need a reason, compensating controls and an end date, and stay current as devices and findings change.
 

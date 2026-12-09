@@ -225,11 +225,11 @@ do_restore() {
     _compose pull --quiet --ignore-buildable </dev/null || die "Could not pull the container images."
     _compose build --pull --quiet </dev/null || die "Building the app image failed."
     # A resumed run may find the app up from last time; nothing may write while the database reloads
-    _compose stop app worker beat nginx </dev/null 2>/dev/null || true
+    _compose stop app worker worker-interactive beat nginx </dev/null 2>/dev/null || true
   else
     : > "$RESTORE_MARK"
     say "Stopping the app..."
-    _compose stop app worker beat nginx </dev/null
+    _compose stop app worker worker-interactive beat nginx </dev/null
     cp -p "$ENV_FILE" "${ENV_FILE}.pre-restore-${stamp}"
     mv "$newenv" "$ENV_FILE"
     _put_host_files
@@ -250,7 +250,7 @@ do_restore() {
   say "Starting open-ctem..."
   _compose up -d --remove-orphans </dev/null || die "Could not start the stack."
   # Containers keep the environment they were created with; every one must pick up the restored keys
-  _compose up -d --no-deps --force-recreate app worker beat nginx </dev/null || die "Could not restart the app."
+  _compose up -d --no-deps --force-recreate app worker worker-interactive beat nginx </dev/null || die "Could not restart the app."
   wait_healthy 600 || die "The app did not come up. Check: docker compose -f ${COMPOSE_FILE} logs app"
   trust_local_proxy
   proxy_hints
