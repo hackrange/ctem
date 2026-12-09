@@ -32,6 +32,7 @@ class ControlContext:
     threat_actors: list | None = None       # adversaries the EDR's threat intel ties to this flaw
     port_closed: str | None = None          # NodeZero tested the host and the port wasn't open: why, for the reason
     device_type: str | None = None          # workstation, server...: a client-side flaw is reached differently on each
+    evidence: dict | None = None            # what is known about the flaw, with sources (api/scoring/evidence.py)
 
 
 def apply_multipliers(base_score: float, ctx: ControlContext) -> tuple[float, list[str]]:

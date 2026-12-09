@@ -15,13 +15,22 @@ window.RiskModel = (() => {
                     local: 'Needs local access first', physical: 'Needs physical access', unknown: 'No evidence either way',
                     not_reachable: 'A pentest found it closed or not exploitable',
                     internet_unknown: 'Internet-facing host, service unknown' },
-    impact: { severity: 'Severity (CVSS)', criticality: 'Asset criticality' },
+    impact: { severity: 'Severity (CVSS, or evidenced technical impact)', criticality: 'Asset criticality' },
+    evidence: { cisa_active: 'CISA rates it actively exploited', pentest_elsewhere: 'NodeZero exploited this CVE elsewhere in your estate',
+                public_exploit: 'A public exploit (CISA proof of concept, or the scanner says so)',
+                public_exploit_automatable: 'A public exploit, and automatable',
+                automatable: 'Automatable: raise a predicted likelihood by this share',
+                not_automatable: 'Known not automatable: lower a predicted likelihood by this share',
+                impact_total: 'Severity when technical impact is Total (NodeZero proved it, or CISA)',
+                impact_partial: 'Severity when technical impact is Partial',
+                act_floor: 'Lowest score (x100) for a finding the Priority Matrix rates Act' },
   };
   const HELP = {
     weights: 'How much each dimension counts. They combine as a weighted geometric mean: a flaw that is unlikely or unreachable stays low however severe it is.',
     likelihood: 'How likely the flaw is to be exploited at all. The strongest signal present wins.',
     reachability: 'Whether an attacker can get to the flaw on this host, from the strongest evidence present. Firewall rules and segmentation scale it down further.',
     impact: 'What it would cost: the flaw\'s severity and the asset\'s criticality, in these proportions.',
+    evidence: 'Evidence over theory, the same sources as the Priority Calculator: proof of exploitation (CISA, NodeZero anywhere in your estate), public exploits, whether attacks can be automated (as NodeZero proved or CISA rated it; the CVSS vector's guess moves nothing) and the technical impact NodeZero or CISA established. Proof is never lowered; prediction is raised or lowered by what is known.',
   };
   let data = null;
 
@@ -59,6 +68,9 @@ window.RiskModel = (() => {
         <span class="text-sm text-muted">(off: the classic CVE-weighted score)</span></label>
       ${group('weights', s.weights, d.weights)}${group('likelihood', s.likelihood, d.likelihood)}
       ${group('reachability', s.reachability, d.reachability)}${group('impact', s.impact, d.impact)}
+      <label class="tk-radio" style="margin:4px 0 8px"><input type="checkbox" id="rm-ev"${s.evidence_on ? ' checked' : ''}> Evidence over theory
+        <span class="text-sm text-muted">(uses CISA's ratings, NodeZero's proof and public exploits; needs risk-based scoring)</span></label>
+      ${group('evidence', s.evidence, d.evidence)}
       <p id="rm-msg" class="text-sm" role="status" style="min-height:1.2em"></p>
       <div style="display:flex;gap:8px">
         <button type="button" class="btn btn--primary btn--sm" id="rm-save">Save and rescore</button>
@@ -69,7 +81,8 @@ window.RiskModel = (() => {
   }
 
   function collect() {
-    const out = { enabled: document.getElementById('rm-on').checked, weights: {}, likelihood: {}, reachability: {}, impact: {} };
+    const out = { enabled: document.getElementById('rm-on').checked, evidence_on: document.getElementById('rm-ev').checked,
+                  weights: {}, likelihood: {}, reachability: {}, impact: {}, evidence: {} };
     let blank = null;
     pane().querySelectorAll('input[data-g]').forEach(i => {
       if (i.value.trim() === '' || !Number.isFinite(Number(i.value))) blank = blank || i;

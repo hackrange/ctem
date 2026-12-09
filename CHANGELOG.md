@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.77.0] - 2026-12-09
+
+### Added
+- **Evidence over theory in device risk (Admin > Risk model, off until turned on).** The risk-based score can weigh what is known about a flaw ahead of what is predicted, with the Priority Calculator's sources and order. CISA rating a flaw actively exploited, or NodeZero exploiting the same CVE elsewhere in your estate, counts as exploitation like KEV; a public exploit is a middle rung; whether attacks can be automated, as NodeZero proved or CISA rated it, raises a predicted likelihood and known not automatable lowers it, while proof is never lowered and the CVSS vector's own guess moves nothing. The severity half of impact uses the technical impact NodeZero proved or CISA rated, and the CVSS score only without either. A finding the Priority Matrix rates Act keeps at least grade F unless a pentest showed it can't be reached. Each value is tunable, the reasons name each source, and Reset turns it off again.
+
+### Changed
+- **Technical impact from the CVSS vector reads Total on high confidentiality and integrity.** Availability no longer has to be high as well; checked against CISA's ratings, this agrees more often.
+
+### Fixed
+- **A NodeZero check that reached no verdict counted as an exploit.** NodeZero marks a weakness proved whenever it keeps the output of what it ran, and some of its checks print their own verdict. A finding whose check says it isn't vulnerable or couldn't tell, or that matched only a version, is no longer scored as "a pentest exploited it here" (full likelihood and reachability), no longer marks the vulnerability pentest-exploited or exploit available, and doesn't make the same CVE from other sources reachable. It now counts as what NodeZero did establish: a weakness on a service it reached. Only a confirmed result, or output that is the access itself (a default password, an anonymous session), counts as proof. Each NodeZero finding keeps the verdict; it takes effect at the next NodeZero sync.
+
 ## [1.76.0] - 2026-12-09
 
 ### Added

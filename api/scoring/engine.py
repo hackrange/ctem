@@ -113,7 +113,9 @@ async def recalculate_device(device: Device, db: AsyncSession) -> RiskScore:
         info[QUIET] = was
 
 
-async def _recalculate_device(device: Device, db: AsyncSession) -> RiskScore:
+async def finding_inputs(device: Device, db: AsyncSession, with_evidence: bool | None = None) -> tuple[list, list]:
+    """Each open finding and what its score is worked out from. Reads only, so a dry run can compare models.
+    with_evidence: attach what is known about each flaw (api/scoring/evidence.py); None = when the model uses it."""
     findings_result = await db.execute(
         select(Finding)
         .options(selectinload(Finding.vuln))
@@ -136,6 +138,13 @@ async def _recalculate_device(device: Device, db: AsyncSession) -> RiskScore:
     seg = await _segmentation_rows(device, db)
     from api.scoring import admin_signin
     admin = admin_signin.factor(device, await admin_signin.context(db))   # an admin signs in here: their creds are exposed
+    if with_evidence is None:
+        cur = risk_model.current()
+        with_evidence = bool(cur.get("enabled") and cur.get("evidence_on"))   # the classic model doesn't read it
+    ev_maps = None
+    if with_evidence and device.device_type.value not in ("code_repository", "website"):
+        from api.scoring import evidence
+        ev_maps = (await evidence.proven(db), await evidence.ratings(db, {f.vuln.cve_id for f in findings if f.vuln}))
     for f in findings:
         ctx = ControlContext(
             device_type=device.device_type.value,
@@ -152,6 +161,10 @@ async def _recalculate_device(device: Device, db: AsyncSession) -> RiskScore:
             **_edr_context(edr, f),
             segmentation=_segmentation_for(seg, f),
         )
+        if ev_maps is not None:
+            from api.scoring import evidence
+            ctx.evidence = evidence.facts(f.vuln, ev_maps[1].get(f.vuln.cve_id) if f.vuln else None, ev_maps[0],
+                                          ctx.nodezero_confirmed_exploitable, device.criticality)
         findings_data.append({
             "cvss_base": f.vuln.cvss_base or 0.0,
             "epss_score": f.vuln.epss_score or 0.0,
@@ -163,6 +176,11 @@ async def _recalculate_device(device: Device, db: AsyncSession) -> RiskScore:
             # a cloud configuration check has no CVE, EPSS or KEV: scored by api/scoring/cloud_score.py instead
             **({"cloud": cloud_score.score(f.details, f.vuln.cvss_base if f.vuln else None)} if f.domain == "cloud" else {}),
         })
+    return findings, findings_data
+
+
+async def _recalculate_device(device: Device, db: AsyncSession) -> RiskScore:
+    findings, findings_data = await finding_inputs(device, db)
 
     app = device.device_type.value in ("code_repository", "website")
     breakdown = None

@@ -7,7 +7,7 @@ lookup. Most trusted first:
   automatable; the impact its attack path proved: compromise of a host, domain, domain user or critical
   infrastructure, or ransomware exposure, is Total, sensitive data or brand exposure is Partial); then CISA's SSVC
   rating (api/enrichment/ssvc.py); then the CVSS 3 vector (network, low complexity, no privileges, no user
-  interaction = Automatable; High confidentiality, integrity and availability = Total); without any, Unknown.
+  interaction = Automatable; High confidentiality and integrity = Total); without any, Unknown.
   Nothing is guessed past that."""
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from api.models.vuln import CveSsvc, Finding, Vulnerability
 
 _CVE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 _AUTO_VEC = "%/AV:N/AC:L/PR:N/UI:N/%"
-_TOTAL_VEC = "%/C:H/I:H/A:H%"
+_TOTAL_VEC = "%/C:H/I:H/%"   # high confidentiality and integrity: agrees with CISA's ratings more often than also requiring A:H
 
 
 def _intel():
@@ -170,7 +170,7 @@ def _vector_says(vec: str | None) -> tuple[str | None, str | None]:
         return None, None
     v = vec + "/"
     auto = "Yes" if "/AV:N/AC:L/PR:N/UI:N/" in v else "No"
-    impact = "Total" if "/C:H/I:H/A:H" in v else "Partial"
+    impact = "Total" if "/C:H/I:H/" in v else "Partial"
     return auto, impact
 
 

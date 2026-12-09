@@ -57,6 +57,20 @@ class Impact(BaseModel):
     criticality: StrictFloat = Unit
 
 
+class Evidence(BaseModel):
+    """Evidence over theory (api/scoring/evidence.py)."""
+    model_config = ConfigDict(extra="forbid")
+    cisa_active: StrictFloat = Unit
+    pentest_elsewhere: StrictFloat = Unit
+    public_exploit: StrictFloat = Unit
+    public_exploit_automatable: StrictFloat = Unit
+    automatable: StrictFloat = Unit
+    not_automatable: StrictFloat = Unit
+    impact_total: StrictFloat = Unit
+    impact_partial: StrictFloat = Unit
+    act_floor: StrictFloat = Unit
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
@@ -64,6 +78,8 @@ class Settings(BaseModel):
     likelihood: Likelihood
     reachability: Reachability
     impact: Impact
+    evidence_on: bool = False
+    evidence: Evidence = Evidence(**risk_model.DEFAULTS["evidence"])
 
 
 def _view(cfg: dict) -> dict:
@@ -81,6 +97,8 @@ async def _changed(db: AsyncSession, admin: User, detail: str) -> dict:
                     resource_type="setting", resource_id=risk_model.KEY, detail=detail[:1000]))
     await db.commit()
     risk_model.forget()
+    from api.scoring import evidence
+    evidence.forget()
     from api.core.tasks import post_sync_pipeline
     post_sync_pipeline.delay(None)   # every score is worked out again with the new model
     return _view(await risk_model.load(db))
@@ -93,7 +111,7 @@ async def put_model(body: Settings, admin: User = Depends(require("admin.setting
     if sum(body.weights.model_dump().values()) <= 0 or sum(body.impact.model_dump().values()) <= 0:
         raise HTTPException(400, detail="At least one weight, and one impact part, must be above 0")
     before = await risk_model.load(db)
-    changes = [f"enabled {before['enabled']}->{cfg['enabled']}"] if before["enabled"] != cfg["enabled"] else []
+    changes = [f"{k} {before.get(k)}->{cfg[k]}" for k in ("enabled", "evidence_on") if before.get(k) != cfg[k]]
     changes += [f"{g}.{k} {before[g][k]}->{v}" for g in risk_model.LIMITS for k, v in cfg[g].items() if before[g][k] != v]
     row = (await db.execute(select(AppSetting).where(AppSetting.key == risk_model.KEY))).scalar_one_or_none()
     if row is None:

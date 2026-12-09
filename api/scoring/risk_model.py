@@ -24,8 +24,14 @@ DEFAULTS: dict = {
                      "internet_unknown": 0.7,
                      "not_reachable": 0.02},
     "impact": {"severity": 0.6, "criticality": 0.4},
+    # Evidence over theory (api/scoring/evidence.py): off until an admin turns it on
+    "evidence_on": False,
+    "evidence": {"cisa_active": 1.0, "pentest_elsewhere": 0.9, "public_exploit": 0.3, "public_exploit_automatable": 0.55,
+                 "automatable": 0.25, "not_automatable": 0.3, "impact_total": 1.0, "impact_partial": 0.55,
+                 "act_floor": 0.81},
 }
-LIMITS = {"weights": (0.0, 1.0), "likelihood": (0.0, 1.0), "reachability": (0.0, 1.0), "impact": (0.0, 1.0)}
+LIMITS = {"weights": (0.0, 1.0), "likelihood": (0.0, 1.0), "reachability": (0.0, 1.0), "impact": (0.0, 1.0),
+          "evidence": (0.0, 1.0)}
 # In a large real deployment nearly every open finding had EPSS under 10%; the curve below was set from that
 _cache: dict = {"at": 0.0, "cfg": None}
 
@@ -34,8 +40,9 @@ def merged(raw: dict | None) -> dict:
     """The stored settings over the defaults, each value clamped to its range; unknown keys are dropped."""
     cfg = json.loads(json.dumps(DEFAULTS))
     raw = raw if isinstance(raw, dict) else {}
-    if isinstance(raw.get("enabled"), bool):
-        cfg["enabled"] = raw["enabled"]
+    for flag in ("enabled", "evidence_on"):
+        if isinstance(raw.get(flag), bool):
+            cfg[flag] = raw[flag]
     for group, (lo, hi) in LIMITS.items():
         for k, v in (raw.get(group) or {}).items() if isinstance(raw.get(group), dict) else []:
             if k in cfg[group] and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
@@ -136,11 +143,13 @@ def reachability(cfg: dict, ctx, device_type: str, is_reachable: bool | None = N
     return min(1.0, value), why
 
 
-def impact(cfg: dict, cvss: float, criticality: float) -> tuple[float, str]:
+def impact(cfg: dict, cvss: float, criticality: float, sev: tuple[float, str] | None = None) -> tuple[float, str]:
+    """sev: the severity half from evidence (api/scoring/evidence.severity); the CVSS score otherwise."""
     i = cfg["impact"]
     total = i["severity"] + i["criticality"]
-    value = (i["severity"] * cvss / 10.0 + i["criticality"] * criticality) / total
-    return value, f"CVSS {cvss:.1f}, asset criticality {criticality:.2f}"
+    sev = sev or (cvss / 10.0, f"CVSS {cvss:.1f}")
+    value = (i["severity"] * sev[0] + i["criticality"] * criticality) / total
+    return value, f"{sev[1]}, asset criticality {criticality:.2f}"
 
 
 def score(cvss: float, epss: float, kev: bool, criticality: float, ctx, device_type: str,
@@ -151,6 +160,11 @@ def score(cvss: float, epss: float, kev: bool, criticality: float, ctx, device_t
     reach = reachability(cfg, ctx, device_type, is_reachable)
     lik_f, imp_f, more = protections(ctx)
     lik, imp = likelihood(cfg, cvss, epss, kev, ctx), impact(cfg, cvss, criticality)
+    ev = getattr(ctx, "evidence", None) if cfg.get("evidence_on") else None
+    if ev:
+        from api.scoring import evidence
+        lik = evidence.likelihood(cfg, lik, ev, kev, ctx)
+        imp = impact(cfg, cvss, criticality, evidence.severity(cfg, cvss, ev))
     parts = {"likelihood": (min(1.0, lik[0] * lik_f), lik[1]), "reachability": reach,
              "impact": (min(1.0, imp[0] * imp_f), imp[1])}
     w = cfg["weights"]
@@ -158,4 +172,8 @@ def score(cvss: float, epss: float, kev: bool, criticality: float, ctx, device_t
     log = sum(w[k] * math.log(max(parts[k][0], 0.01)) for k in parts) / total
     value = 100.0 * math.exp(log)
     reasons = [f"{k.capitalize()} {parts[k][0] * 100:.1f}%: {parts[k][1]}" for k in ("likelihood", "reachability", "impact")]
+    if ev:
+        from api.scoring import evidence
+        value, why = evidence.act_floor(cfg, value, ev, kev, ctx)
+        reasons += [why] if why else []
     return round(max(0.0, min(100.0, value)), 1), reasons + more

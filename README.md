@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.76.0  
+> Version: 1.77.0  
 > License: MIT
 
 ## Install
@@ -66,6 +66,8 @@ impact       = CVSS and asset criticality                                       
 ```
 
 **Admin sign-ins** count as privileged credentials held: an admin signing in interactively leaves their credentials in memory, so a flaw there leads to whatever they administer. On a workstation, where admins should use runas or sudo, any admin sign-in raises impact 40% (25% when only a recent sign-in was an admin). On a server, an account in a privileged AD group (Domain Admins and the like) raises it 40%, an admin-named account (the admin sign-in check's patterns, Administrator, root) 25%, a recent one 10%; servers the admin sign-in check's curated rules leave out (jump servers) don't count. The score's reasons say which. A device's score is the average of its worst tenth of findings. Weights, the likelihood values and the reachability ladder are set in **Admin > Risk model** (Reset restores the defaults); turning it off goes back to the classic CVE-weighted score (CVSS 25%, EPSS 30%, KEV 20%, criticality 15%, reachability 10%, then multipliers).
+
+**Evidence over theory** (Admin > Risk model, off until an admin turns it on) scores what is known about a flaw ahead of what is predicted, using the same sources and order as the Priority Calculator. Proof counts as exploitation: KEV, NodeZero exploiting it on the host, CISA rating it actively exploited, or NodeZero exploiting the same CVE elsewhere in the estate. A public exploit (CISA proof of concept, or the scanner says one exists) is a middle rung. Whether attacks can be automated, as NodeZero proved or CISA rated it, raises a likelihood that rests on prediction (EPSS, a public exploit) and known not automatable lowers it; proof is never lowered, and neither the CVSS vector's own reading nor a likelihood that is only a CVSS guess is moved. The severity half of impact uses the technical impact NodeZero proved or CISA rated, and the CVSS score only when neither exists. A finding the Priority Matrix rates Act (actively exploited, internet-facing, High criticality) scores at least 81, unless a pentest showed it can't be reached there. Each source is named in the score's reasons.
 
 **Cloud Inventory.** The Cloud page lists every AWS, Azure and OCI instance with its internet reachability (ports and the firewall that allows them), scanner and EDR coverage and findings, and singles out the ones breachable now.
 

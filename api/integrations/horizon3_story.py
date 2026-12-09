@@ -50,6 +50,34 @@ def proof_of(w: dict, op: dict) -> dict | None:
             "port": w.get("port") if isinstance(w.get("port"), int) else None, "steps": shown[:3]}
 
 
+_VULNERABLE = re.compile(r'"vulnerable"\s*:\s*(true|false)', re.I)
+_CONFIDENCE = re.compile(r'"confidence"\s*:\s*"([a-z_ ]{1,32})"', re.I)
+
+
+def verdict(proof) -> str:
+    """What a NodeZero proof shows. NodeZero marks a weakness proved when it kept the output of what it ran, and some
+    of its checks print their own verdict: a check that ran and reached none ("vulnerable": false, confidence
+    undetermined) is a test, not an exploit, and one that only matched a version is a prediction.
+      "confirmed": exploited, or the check says it confirmed it (or the output has no verdict of its own: what NodeZero
+                   kept is the access itself, such as a default password or an anonymous session)
+      "version":   the check says vulnerable from the version alone, its active probe didn't fire
+      "inconclusive": the check ran and found it not vulnerable, or reached no verdict
+    A proof without its output (True: only the flag) is taken as NodeZero states it."""
+    if not isinstance(proof, dict):
+        return "confirmed" if proof else "inconclusive"
+    said = None
+    for st in proof.get("steps") or []:
+        out = str(st.get("output") or "") if isinstance(st, dict) else ""
+        m = _VULNERABLE.search(out)
+        if not m:
+            continue
+        conf = (_CONFIDENCE.search(out) or [None, ""])[1].lower()
+        now = ("confirmed" if conf in ("confirmed", "") else "version") if m[1].lower() == "true" else "inconclusive"
+        rank = {"confirmed": 2, "version": 1, "inconclusive": 0}
+        said = now if said is None or rank[now] > rank[said] else said   # the strongest step's verdict
+    return said or "confirmed"
+
+
 def steps_of(graph: dict | None) -> list[dict]:
     """The chain in the order NodeZero walked it: from its launch node along the edges, impacts last."""
     nodes = {n.get("uuid"): n for n in (graph or {}).get("nodes") or [] if n.get("uuid")}

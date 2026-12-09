@@ -74,7 +74,7 @@ async def apply(db, series: list[dict], proof: dict, find, iid: str | None = Non
     from api.core.stale_hosts import cutoffs, gone
     from api.models.vuln import Finding, FindingStatus, Vulnerability
     mine = await scope(db, iid)
-    now, n, seen, vulns = datetime.now(timezone.utc), 0, set(), {}
+    now, n, seen, vulns, fresh = datetime.now(timezone.utc), 0, set(), {}, set()
     cuts = await cutoffs(db)
     for (ip, vid), g in group(series).items():
         old = cuts is not None and g["last"] is not None and _utc(g["last"]) < cuts[0]
@@ -97,7 +97,12 @@ async def apply(db, series: list[dict], proof: dict, find, iid: str | None = Non
             v.is_kev = bool(va.get("cisa_kev")) or v.is_kev
             await db.flush()
             vulns[vid] = v
-        proved = bool(proof.get((ip, vid)))
+        from api.integrations.horizon3_story import verdict
+        said = verdict(proof.get((ip, vid))) if proof.get((ip, vid)) else None
+        proved = said == "confirmed"   # a check that ran and reached no verdict, or matched a version, isn't an exploit
+        if v.cve_id is None and vid not in fresh:   # NodeZero's own check: only its proof this run says an exploit exists
+            v.exploit_available = False
+        fresh.add(vid)
         v.exploit_available = proved or v.exploit_available
         sid = f"{d.id}:{vid}"[:256]
         f = (await db.execute(select(Finding).where(Finding.source == SOURCE, Finding.source_id == sid, mine)
@@ -111,9 +116,10 @@ async def apply(db, series: list[dict], proof: dict, find, iid: str | None = Non
         f.first_detected = min(_utc(t) for t in (f.first_detected, g["first"]) if t)
         if g["ports"]:
             f.ports, f.exposure = " ".join(sorted(g["ports"]))[:500], "listening"
-        # NodeZero reached it from inside the network: reachable, and proved when it exploited it
-        f.is_reachable, f.reachability_source, f.reachability_updated_at = True, SOURCE, now
-        f.details = {"has_proof": proved, "category": s.get("vuln_category"), "impact_paths": g["paths"],
+        # Proved: NodeZero exploited it here. Otherwise it found the weakness on a service it reached (listening, above),
+        # which the score reads as a listening service, not as an exploit
+        f.is_reachable, f.reachability_source, f.reachability_updated_at = (True if proved else None), SOURCE, now
+        f.details = {"has_proof": proved, "verdict": said, "category": s.get("vuln_category"), "impact_paths": g["paths"],
                      "where": str(s.get("affected_asset_short_name") or "")[:300], "series": str(s.get("uuid") or "")[:64],
                      "ransomware_use": bool(va.get("known_ransomware_campaign_use")), "last_pentest": str(s.get("last_op_id") or "")[:64],
                      "first_seen": g["first"].isoformat() if g["first"] else None, "last_seen": g["last"].isoformat() if g["last"] else None}
@@ -121,7 +127,7 @@ async def apply(db, series: list[dict], proof: dict, find, iid: str | None = Non
             f.details = {**f.details, "proof": proof[(ip, vid)]}
         seen.add(sid)
         n += 1
-        if cve:   # NodeZero reached this CVE on this host: the same CVE from every other source there is reachable too
+        if cve and proved:   # NodeZero exploited this CVE on this host: the same CVE from every other source there is too
             for other in (await db.execute(select(Finding).join(Vulnerability, Vulnerability.id == Finding.vuln_id).where(
                     Finding.device_id == d.id, Vulnerability.cve_id == cve, Finding.source != SOURCE,
                     Finding.status == FindingStatus.open))).scalars():
