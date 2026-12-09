@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,6 +68,20 @@ def stale_duplicate(dev, aid: str | None, hidden: bool, seen: datetime | None) -
     if last is not None and last.tzinfo is None:
         last = last.replace(tzinfo=timezone.utc)
     return seen is None or last is None or seen <= last
+
+
+WSL_TAKEOVER_DAYS = 30   # Windows sensor quiet this long: the WSL one gets the mic
+
+
+def wsl_guest(dev, aid: str | None, os_name: str | None, seen: datetime | None) -> bool:
+    """Falcon lists a WSL sensor as its own Linux host by the same name; the Windows sensor speaks for the device."""
+    from api.core.device_match import is_guest_os
+    if not is_guest_os(os_name) or not dev.edr_device_id or dev.edr_device_id == aid or is_guest_os(dev.os):
+        return False
+    last = dev.edr_last_seen
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return seen is None or last is None or seen - last < timedelta(days=WSL_TAKEOVER_DAYS)
 
 
 def detected_owner(people, last: str | None, history: list[str]) -> str | None:
@@ -238,7 +252,7 @@ class CrowdStrikeConnector(BaseConnector):
                 now = datetime.now(timezone.utc)
                 seen = falcon_time(d.get("last_seen"))
                 seen = min(seen, now) if seen else None
-                if stale_duplicate(dev, aid, hidden, seen):
+                if stale_duplicate(dev, aid, hidden, seen) or wsl_guest(dev, aid, d.get("os_version"), seen):
                     count += 1
                     continue
                 dev.edr_vendor = "crowdstrike"

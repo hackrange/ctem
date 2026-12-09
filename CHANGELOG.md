@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.78.1] - 2026-12-09
+
+### Fixed
+- **A Windows host running the CrowdStrike sensor inside WSL could show the wrong firewall policy.** Falcon lists the WSL sensor as a separate Linux host with the same name and the Linux default policies. Whichever record synced last took over the device, so the host could show OS "WSL 2.0", the Linux default firewall policy (not enforced, no rules) and no firewall enforcement, even though its Windows sensor enforces a firewall policy. The WSL record no longer replaces the host's OS, sensor, policies or firewall and USB state while the Windows sensor holds the device; it takes over only if the Windows sensor hasn't been seen for 30 days. Affected devices correct themselves at the next CrowdStrike sync.
+
 ## [1.78.0] - 2026-12-09
 
 ### Added
