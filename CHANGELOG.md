@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.77.1] - 2026-12-09
+
+### Fixed
+- **Admin > Risk model showed nothing.** A quote in the Evidence help text stopped the page's script from loading.
+
 ## [1.77.0] - 2026-12-09
 
 ### Added

@@ -30,7 +30,7 @@ window.RiskModel = (() => {
     likelihood: 'How likely the flaw is to be exploited at all. The strongest signal present wins.',
     reachability: 'Whether an attacker can get to the flaw on this host, from the strongest evidence present. Firewall rules and segmentation scale it down further.',
     impact: 'What it would cost: the flaw\'s severity and the asset\'s criticality, in these proportions.',
-    evidence: 'Evidence over theory, the same sources as the Priority Calculator: proof of exploitation (CISA, NodeZero anywhere in your estate), public exploits, whether attacks can be automated (as NodeZero proved or CISA rated it; the CVSS vector's guess moves nothing) and the technical impact NodeZero or CISA established. Proof is never lowered; prediction is raised or lowered by what is known.',
+    evidence: 'Evidence over theory, the same sources as the Priority Calculator: proof of exploitation (CISA, NodeZero anywhere in your estate), public exploits, whether attacks can be automated (as NodeZero proved or CISA rated it; the CVSS vector\'s guess moves nothing) and the technical impact NodeZero or CISA established. Proof is never lowered; prediction is raised or lowered by what is known.',
   };
   let data = null;
 
