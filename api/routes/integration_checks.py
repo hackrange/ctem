@@ -3,6 +3,7 @@ vendor's connector needs, so a bad value is a 400 with the reason instead of a f
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import urlparse
 
 from fastapi import HTTPException
@@ -10,6 +11,7 @@ from fastapi import HTTPException
 from api.models.integration import Vendor
 
 log = logging.getLogger("open-ctem.integrations")
+_JWT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")   # a signed JWT: three base64url parts
 
 
 def _validate_base_url(url: str) -> None:
@@ -36,8 +38,11 @@ def _check_vendor_config(vendor: Vendor, config: dict) -> None:
         url = str(config.get("base_url") or "")
         if (url and not url.startswith("https://")) or (not url and not config.get("host")):
             raise HTTPException(400, "Guardicore needs its management URL, starting with https://")
-        if not config.get("username") or not config.get("password"):
-            raise HTTPException(400, "Guardicore signs in with a username and password (a read-only user is enough)")
+        refresh = str(config.get("refresh_token") or "").strip()
+        if refresh and refresh != "__REDACTED__" and not _JWT.fullmatch(refresh):
+            raise HTTPException(400, "The Guardicore refresh token doesn't look like one: paste the whole token")
+        if not refresh and (not config.get("username") or not config.get("password")):
+            raise HTTPException(400, "Guardicore signs in with a refresh token, or a username and password (a read-only user is enough)")
         return
     if vendor in (Vendor.aws, Vendor.azure, Vendor.oci):
         from api.cloud import aws, azure, oci

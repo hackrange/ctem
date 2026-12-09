@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.77.5] - 2026-12-09
+
+### Added
+- **Guardicore signs in with a refresh token.** Issue one on the management server (`gc-mgmtctl issue_refresh_token`) and paste it into the integration. It doesn't expire with the account's password, so a password change or expiry no longer stops the sync. The username and password become optional; when both are saved, the refresh token is tried first and the password is the fallback, with a note on the card asking for a new token. The token is stored encrypted, sent only in the sign-in request's header, and checked when saved.
+
+### Fixed
+- **A refused Guardicore sync said only "401 UNAUTHORIZED".** It now gives Guardicore's own reason, for example that the account must set a new password before it can read anything. The reason is cleaned and shortened, and never includes the token or the address.
+
 ## [1.77.4] - 2026-12-09
 
 ### Fixed

@@ -1,5 +1,5 @@
 """Guardicore (Akamai Guardicore Segmentation) connector: assets with their labels, incidents, and the segmentation
-rules that cover each device (api/integrations/guardicore_policy.py). GETs only, after the sign-in POST. Each list
+rules that cover each device (api/integrations/guardicore_policy.py). GETs only, after the sign-in POST (a refresh token first, then the password). Each list
 tries the v4.0 API first and falls back to v3.0 on an older server."""
 from __future__ import annotations
 
@@ -41,6 +41,31 @@ def _os(asset: dict) -> str | None:
     return v.strip()[:128] if isinstance(v, str) and v.strip() else None
 
 
+def _access_token(resp) -> str | None:
+    """The access token from a 200 sign-in answer, else None."""
+    if resp.status_code != 200:
+        return None
+    try:
+        tok = resp.json().get("access_token")
+    except (ValueError, AttributeError):
+        return None
+    return tok if isinstance(tok, str) and tok else None
+
+
+def _reason(resp) -> str:
+    """Guardicore's own reason for a refusal ("In order to continue you must set a new password"), cleaned and
+    capped, or nothing."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    text = next((body[k] for k in ("description", "error", "message") if isinstance(body.get(k), str) and body[k].strip()), "")
+    text = re.sub(r"[^\x20-\x7e]", " ", text).strip()[:160]
+    return f": {text}" if text else ""
+
+
 @register(Vendor.guardicore)
 class GuardicoreConnector(BaseConnector):
 
@@ -53,9 +78,13 @@ class GuardicoreConnector(BaseConnector):
             return False
 
     async def sync(self, db: AsyncSession) -> int:
+        import httpx
         self.warnings: list[str] = []
-        token = await self._get_token()
-        assets = await self._list_assets(token)
+        try:
+            token = await self._get_token()
+            assets = await self._list_assets(token)
+        except httpx.HTTPStatusError as e:   # say why, in Guardicore's words (never the token, never the URL)
+            raise RuntimeError(f"Guardicore answered {e.response.status_code}{_reason(e.response)}") from None
         incidents = await self._list_incidents(token)
         count = await self._upsert(assets, db)
         await self._cache_incidents(incidents, db)
@@ -105,15 +134,36 @@ class GuardicoreConnector(BaseConnector):
                                  "the last ones stay for up to a week")
 
     async def _get_token(self) -> str:
-        if not self.config.get("username") or not self.config.get("password"):
-            raise ValueError("Guardicore signs in with a username and password: edit the integration and add them")
+        """An access token. A refresh token (issued on the management server, revoked there too) comes first: it
+        doesn't expire with the account's password. The username and password are the fallback, and the only way in
+        when no refresh token is saved."""
+        import httpx
+        refresh = str(self.config.get("refresh_token") or "").strip()
+        has_password = bool(self.config.get("username") and self.config.get("password"))
+        if not refresh and not has_password:
+            raise ValueError("Guardicore signs in with a refresh token or a username and password: edit the integration and add them")
+        if refresh:
+            async with safe_client() as client:
+                resp = await client.post(f"{self._base}/api/v3.0/authenticate/refresh",
+                                         headers={"Authorization": f"Bearer {refresh}"})
+            token = _access_token(resp)
+            if token:
+                return token
+            if not has_password:
+                raise RuntimeError(f"Guardicore refused the refresh token{_reason(resp)}: issue a new one and save it")
+            log.warning("Guardicore refresh token refused (%s); signing in with the password", resp.status_code)
+            self.warnings = [*getattr(self, "warnings", []),
+                             f"Guardicore refused the refresh token ({resp.status_code}), so CTEM signed in with the "
+                             "password; issue a new refresh token"]
         async with safe_client() as client:
             resp = await client.post(
                 f"{self._base}/api/v3.0/authenticate",
                 json={"username": self.config["username"], "password": self.config["password"]},
             )
-        resp.raise_for_status()
-        return resp.json()["access_token"]
+        token = _access_token(resp)
+        if not token:
+            raise httpx.HTTPStatusError(f"Guardicore sign-in answered {resp.status_code}", request=resp.request, response=resp)
+        return token
 
     async def _list_assets(self, token: str) -> list[dict]:
         out = await self._pages(token, ASSETS)

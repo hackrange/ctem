@@ -4,8 +4,9 @@ const SECURITY_VENDOR_FIELDS = {
   // ── Segmentation ──────────────────────────────────────────────────────────
   guardicore: [
     {key:'base_url',   label:'Management URL',  type:'text',     placeholder:'https://guardicore.acme.example.com', required:true},
-    {key:'username',   label:'Username',        type:'text',     placeholder:'A read-only user', required:true},
-    {key:'password',   label:'Password',        type:'password', placeholder:'', required:true},
+    {key:'refresh_token', label:'Refresh token (recommended: does not expire with the password)', type:'password', placeholder:'From gc-mgmtctl issue_refresh_token', required:false},
+    {key:'username',   label:'Username (needed without a refresh token)', type:'text', placeholder:'A read-only user', required:false},
+    {key:'password',   label:'Password (needed without a refresh token)', type:'password', placeholder:'', required:false},
   ],
   // ── SIEM / Logging ────────────────────────────────────────────────────────
   splunk: [
