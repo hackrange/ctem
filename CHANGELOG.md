@@ -7,6 +7,23 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.78.0] - 2026-12-09
+
+### Added
+- **The Priority Calculator covers Code, Web apps and Cloud from evidence.** The matching list for these types takes its inputs from what the syncs already store, worked out on the worker after each sync and once a day. The same CVE marked KEV or exploited on another source counts here; a credential the code review tool verified as live, and a web attack the scanner carried out (its proof and the value it sent), count as a proof of concept. Cloud configuration checks have no exploit evidence, so Cloud never rises above None. Likelihood ratings, AI validation and EPSS never count as exploitation, and a tool that says not exploitable is shown next to the result, never applied.
+- **Per-finding exposure for these types.** Code follows its repository, except a package the code is unlikely to call or a development-only dependency (Internal) and a secret, which is External only in a public repository. Web apps follow the site. A cloud resource is External on a public address with an open port, or when an open check says it is open to the public now; checks that only report a missing guardrail never count.
+- **Ranges instead of guesses.** An asset whose criticality is unknown is listed with its range, the result at High, Medium and Low: "criticality not needed" when all three agree, otherwise for example "Scheduled to Out-of-Cycle, criticality not set". The CSV and PDF carry the range and its floor.
+- **Admin > Risk model > Cloud account classification.** Admins rate a cloud account High, Medium or Low (audited), and its resources take that level at once, labeled "your account classification". The setting and the audit trail keep a keyed hash of the account, never its id in the clear.
+- **Data sensitivity for Code and Web apps.** The criticality pick reads Data sensitivity for these types: High when the repository, or a repository linked to the site, holds regulated or sensitive data; Low for non-production or public-only data. An asset criticality set by an admin always wins.
+- **Counts on every Priority Calculator pick.** Each Exploitation, Exposure, Criticality (or Data sensitivity), Automatable and Technical impact option, and each type, shows how many open vulnerabilities would match with your other picks held, using the matching list's own rules and scope. Code, Web apps and Cloud count live. Infrastructure counts come from a summary the worker refreshes every few minutes, with a "Counts as of" note; people who see only some assets get live counts, and before the first summary the page says counts are being prepared. Options with no matches are greyed out but still clickable, so what-if results still work. People who may not read vulnerabilities see no counts. The matching list itself is always live.
+- **More context in the matching list.** Each row shows proof found on the finding itself, KEV or an exploit on another source, how many assets have no criticality set, where the tool says not exploitable or unlikely reachable, and how many listed ids share one fix. Each asset shows where its criticality and exposure came from.
+
+### Changed
+- **Automatable and Technical impact read CVSS 4 vectors for Code, Web apps and Cloud.** Network, low complexity, no attack requirements, no privileges and no user interaction is Automatable; high confidentiality and integrity is Total. The CVE box falls back to a CVSS 4 vector when no CVSS 3 vector exists. Infrastructure is unchanged.
+
+### Fixed
+- **Exceptions/RFI kept showing the Broad Exception link list.** After opening the Incomplete tab, every other tab still showed that list instead of its own.
+
 ## [1.77.5] - 2026-12-09
 
 ### Added

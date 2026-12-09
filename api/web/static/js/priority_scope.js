@@ -131,5 +131,5 @@ window.PriorityScope = (() => {
     load();
   }
 
-  return { init, describe, query, clear, setKind, picks };
+  return { init, describe, query, clear, setKind, picks, kind: () => kind };
 })();

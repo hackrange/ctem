@@ -51,6 +51,13 @@ DEFINITIONS = {
         "Medium": "Supports business functions; an outage is tolerable for a day or more.",
         "Low": "Minimal business impact, such as a test system or a system with no sensitive data.",
     },
+    # Code and Web apps: the same three levels, named for what they measure there (api/core/priority_inputs.py)
+    "sensitivity": {
+        "High": "Handles regulated or sensitive data, such as card data, personal or health data, controlled data, "
+                "financial reporting, customer data or sign-ins.",
+        "Medium": "Supports business functions with no regulated or sensitive data known.",
+        "Low": "A non-production system, or one that handles only public data.",
+    },
     "automatable": {
         "Yes": "An attacker can reliably automate every step, from finding targets to exploiting them.",
         "No": "At least one step needs manual effort or case-by-case work.",
@@ -154,6 +161,27 @@ def assess(exploitation: str | None, exposure: str | None, criticality: str | No
 
     return Assessment(True, base, shift, modifier, limit, final,
                       low=max(base - 1, bottom), high=min(base + 1, top))
+
+
+NOTE_NOT_NEEDED = "Criticality not set: result is the same at every level"
+
+
+def assess_range(exploitation: str | None, exposure: str | None, automatable: str | None = "Unknown",
+                 impact: str | None = "Unknown") -> dict | None:
+    """An asset whose criticality isn't known: the matrix run at High, Medium and Low with the same refinements.
+    When all three agree that level is a fact ("criticality not needed"); otherwise the honest range, whose floor is a
+    sound minimum. Nothing is ever guessed: None when exploitation or exposure is missing."""
+    got = [assess(exploitation, exposure, c, automatable, impact) for c in CRITICALITY]
+    if not all(a.assessable for a in got):
+        return None
+    finals = [a.final for a in got]
+    low, high = min(finals), max(finals)
+    same = low == high
+    note = NOTE_NOT_NEEDED if same else f"Criticality not set: {LEVELS[low]} to {LEVELS[high]}"
+    label = (f"{LEVELS[low]}, criticality not needed" if same
+             else f"{LEVELS[low]} to {LEVELS[high]}, criticality not set")
+    return {"low": low, "high": high, "low_name": LEVELS[low], "high_name": LEVELS[high], "invariant": same,
+            "note": note, "label": label, "by_criticality": {c: LEVELS[f] for c, f in zip(CRITICALITY, finals)}}
 
 
 def reference(days: dict | None = None) -> dict:

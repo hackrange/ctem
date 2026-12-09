@@ -7,10 +7,11 @@ import asyncio
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.auth.device_scope import access_key
 from api.auth.middleware import get_current_user
 from api.core.db import get_session
 from api.models.user import User
@@ -189,7 +190,7 @@ async def priority_report(
                             automatable, impact)
         # same key as the page's list, so usually kept already; waits its turn rather than being refused
         matches = await picks.run(u, db, MAX_ROWS, wait=True)
-    pdf = await asyncio.to_thread(build, inputs, a, about, ref, meta, await ptg.load(db), matches)
+    pdf = await asyncio.to_thread(build, inputs, a, about, ref, meta, await ptg.load(db), matches, vtype)
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", ref).strip("-.")[:60]
     name = f"priority-assessment-{slug}.pdf" if slug else "priority-assessment.pdf"
     return Response(pdf, media_type="application/pdf", headers={
@@ -240,10 +241,10 @@ class _MatchPicks:
         self.asset_type = asset_type
         self.raw = {"category": category, "org": org, "app": app, "repo": repo, "site": site, "resource_type": resource_type}
 
-    async def run(self, u: User, db: AsyncSession, limit: int, wait: bool = False, asset_of: str | None = None) -> dict:
+    async def resolve(self, u: User, db: AsyncSession):
+        """The viewer's scope and the type's picks, each checked against what this person may see (422 otherwise)."""
         from api.auth.device_scope import device_scope
         from api.auth.role_grants import can
-        from api.core import priority_matches as pmx
         from api.core import vuln_type_conds as vt
         if not can(u, "vulns.view"):   # Tools without vulnerability access: the calculator, never the data
             raise HTTPException(404)
@@ -260,14 +261,21 @@ class _MatchPicks:
             picks, _ = await vt.checked(db, scope, self.vtype, **self.raw)
         except vt.UnknownPick:
             raise HTTPException(422, detail="unknown pick") from None
+        return scope, picks
+
+    async def run(self, u: User, db: AsyncSession, limit: int, wait: bool = False, asset_of: str | None = None) -> dict:
+        from api.core import priority_matches as pmx
+        scope, picks = await self.resolve(u, db)
         if asset_of:   # one vulnerability's matching assets: a narrow query, never kept
             return await pmx.assets(db, scope, self.vtype, self.exploitation, self.exposure, self.criticality, asset_of,
                                     picks, self.asset_type, refine=self.refine)
-        # kept a few minutes: whoever sees everything shares one copy, anyone scoped gets their own
+        # kept a few minutes: whoever sees everything shares one copy; a scoped viewer's copy is keyed by what they may
+        # see, so a change to their tags or assigned devices is a new answer
         from api.core.sla_report import cache_get, cache_put
+        who = "all" if scope is None else ("scoped", await access_key(u, db))
         key = (self.vtype, self.exploitation, self.exposure, self.criticality, self.asset_type, limit,
                tuple(sorted(self.refine.items())),
-               tuple(sorted((k, str(v)) for k, v in (picks or {}).items())), "all" if scope is None else f"user:{u.id}")
+               tuple(sorted((k, str(v)) for k, v in (picks or {}).items())), who)
         if (hit := await cache_get("priority-matches", key)) is not None:
             return hit
         if _MATCHES.locked() and not wait:
@@ -301,8 +309,69 @@ async def priority_matches_csv(p: _MatchPicks = Depends(), u: User = Depends(_to
     def val(v, key):
         x = v.get(key) or {}
         return x.get("value", ""), x.get("source") or ""
+    head = ["Vulnerability", "CVE", "Severity", "CVSS", "KEV", "Pentest exploited", "Exploit available", "Automatable",
+            "Automatable from", "Technical impact", "Technical impact from", "Matching assets", "All open assets"]
     rows = [[v["title"], v["cve"], v["severity"], v["cvss"], v["kev"], v["pentest"], v["exploit"],
              *val(v, "automatable"), *val(v, "impact"), v["assets"], v["affected"]] for v in got["vulns"]]
-    return csv_response("priority-matches", ["Vulnerability", "CVE", "Severity", "CVSS", "KEV", "Pentest exploited",
-                                             "Exploit available", "Automatable", "Automatable from", "Technical impact",
-                                             "Technical impact from", "Matching assets", "All open assets"], rows)
+    if "range" in got:   # Code, Web apps, Cloud: assets with no criticality carry their range and its floor
+        head += ["Assets with criticality not set", "Their priority", "Their floor", "Tool says not exploitable (findings)",
+                 "Unlikely reachable (findings)", "Other listed ids with the same fix"]
+        for row, v in zip(rows, got["vulns"]):
+            rng = v.get("range") or {}
+            row += [v.get("range_assets", 0), rng.get("label", ""), rng.get("low_name", ""), v.get("not_exploitable", 0),
+                    v.get("unlikely_reachable", 0), v.get("same_fix", 0)]
+    return csv_response("priority-matches", head, rows)
+
+
+_FACETS = asyncio.Semaphore(4)
+_FACET_VALUES = {"exploitation": pm.EXPLOITATION, "exposure": pm.EXPOSURE, "criticality": pm.CRITICALITY,
+                 "automatable": pm.AUTOMATABLE, "impact": pm.IMPACT, "type": tuple(_KIND)}
+
+
+@router.get("/priority-matrix/facets")
+async def priority_facets(request: Request, u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session)):
+    """How many open vulnerabilities each option would match with every other current pick held, so a person can see
+    where the matches are. Same scope and permission as the matching list (no counts without vulnerability access).
+    Every value is checked against its allow-list; anything else is a 400."""
+    from api.auth.role_grants import can
+    from api.core import priority_facets as pf
+    if not can(u, "vulns.view"):
+        raise HTTPException(404)
+    q = request.query_params
+    allowed = set(_FACET_VALUES) | {"asset_type", "category", "org", "app", "repo", "site", "resource_type"}
+    if set(q) - allowed or any(len(q.getlist(k)) > 1 for k in q):
+        raise HTTPException(400, detail="unknown parameter")
+    held = {}
+    for k, values in _FACET_VALUES.items():
+        v = q.get(k)
+        if v is not None and v not in values:
+            raise HTTPException(400, detail="unknown value")
+        if v is not None and k != "type":
+            held[k] = v
+    vtype = q.get("type") or "infra"
+    raw = {k: q.get(k) for k in ("asset_type", "category", "org", "app", "repo", "site", "resource_type")}
+    import re
+    if any(v is not None and (len(v) > 253 or not re.fullmatch(r"[^\x00-\x1f\x7f<>]+", v)) for v in raw.values()):
+        raise HTTPException(400, detail="unknown value")
+    p = _MatchPicks("None", "Internal", "High", vtype, raw["asset_type"], raw["category"], raw["org"], raw["app"],
+                    raw["repo"], raw["site"], raw["resource_type"])
+    try:
+        scope, picks = await p.resolve(u, db)
+    except HTTPException as e:
+        if e.status_code == 422:
+            raise HTTPException(400, detail="unknown pick") from None
+        raise
+    from api.core.sla_report import cache_get, cache_put
+    from api.core import infra_facets
+    snap = await infra_facets.current(db) if scope is None else None   # a new snapshot is a new answer
+    who = "all" if scope is None else ("scoped", await access_key(u, db))   # what they may see, not who they are
+    key = ("facets", vtype, raw["asset_type"], tuple(sorted(held.items())), (snap or {}).get("generation"),
+           tuple(sorted((k, str(v)) for k, v in (picks or {}).items())), who)
+    if (hit := await cache_get("priority-facets", key)) is not None:
+        return hit
+    if _FACETS.locked():
+        raise HTTPException(429, detail="Other searches are running. Try again in a moment.", headers={"Retry-After": "5"})
+    async with _FACETS:
+        got = await pf.facets(db, scope, vtype, held, picks, raw["asset_type"])
+    await cache_put("priority-facets", key, got)
+    return got

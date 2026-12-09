@@ -23,14 +23,23 @@ def _target(name: str, tg: dict) -> str:
     return f"review every {t['days']} days" if t["kind"] == "review" else f"remediate within {t['days']} days"
 
 
-def summary(inputs: dict, a: pm.Assessment, about: str, days: dict | None = None) -> str:
+# Code and Web apps rate what the asset holds: the same three levels, named for what they measure
+SENSITIVITY = ("code", "web")
+
+
+def crit_label(vtype: str = "infra") -> str:
+    return "Data sensitivity" if vtype in SENSITIVITY else "Asset criticality"
+
+
+def summary(inputs: dict, a: pm.Assessment, about: str, days: dict | None = None, vtype: str = "infra") -> str:
     """The executive summary, in plain words. Every sentence comes from the inputs and the trace, nothing else."""
     tg = pm.targets(days)
+    crit = ("the data it holds is rated " if vtype in SENSITIVITY else "the asset's business criticality is ")
     final, base = pm.LEVELS[a.final], pm.LEVELS[a.base]
     what = f"This vulnerability ({about})" if about else "This vulnerability"
     out = [f"{what} is rated {final}: {_target(final, tg)}.",
            f"It {_EXPLOIT[inputs['exploitation']]}, the affected asset {_EXPOSE[inputs['exposure']]}, "
-           f"and the asset's business criticality is {inputs['criticality'].lower()}."]
+           f"and {crit}{inputs['criticality'].lower()}."]
     if a.final != a.base:
         why = "attacks can be automated and the impact is total" if a.shift > 0 else "attacks can't be automated and the impact is partial"
         out.append(f"The Priority Matrix starts it at {base}; because {why}, it moves {'up' if a.shift > 0 else 'down'} one level.")
@@ -84,6 +93,21 @@ def matches_line(m: dict | None) -> str:
     if m["not_assessable_assets"]:
         out += (f" {_plural(m['not_assessable_assets'], 'asset', 'assets')} with these inputs have no business criticality, "
                 "so they were left out as not assessable.")
+    rng = m.get("range")
+    if m.get("range_assets") and rng:
+        out += (f" {_plural(m['range_assets'], 'listed asset has', 'listed assets have')} no criticality set: at these inputs "
+                + (f"they are {rng['low_name']} whatever it is (criticality not needed)." if rng["invariant"]
+                   else f"they range from {rng['low_name']} to {rng['high_name']}, and {rng['low_name']} is the floor."))
+    return out
+
+
+def _count(v: dict) -> str:
+    out = f"{v['assets']:,} of {v.get('affected', v['assets']):,}"
+    rng = v.get("range")
+    if v.get("range_assets") and rng:
+        out += f"; {v['range_assets']:,} criticality not set: {rng['label']} (floor {rng['low_name']})"
+    if v.get("not_exploitable"):
+        out += f"; the tool says not exploitable on {v['not_exploitable']:,}: confirm in the tool"
     return out
 
 
@@ -108,7 +132,7 @@ def _matches(r: _Report, m: dict) -> list:
         return out
     rows = [[r.p(x, "small") for x in ("Vulnerability", "CVE", "Severity", "CVSS", "Exploitation", "Matching assets")]]
     rows += [[r.p(v["title"], "cell", 300), r.p(v["cve"] or "", "cell", 40), r.p(v["severity"] or "", "cell", 20),
-              r.p("" if v["cvss"] is None else f"{float(v['cvss']):.1f}", "cell"), r.p(sig(v), "cell"), r.p(f"{v['assets']:,} of {v.get('affected', v['assets']):,}", "cell")]
+              r.p("" if v["cvss"] is None else f"{float(v['cvss']):.1f}", "cell"), r.p(sig(v), "cell"), r.p(_count(v), "cell")]
              for v in shown]
     w = FRAME_W
     return [*_section(r, "MATCHING VULNERABILITIES", *flow, Spacer(1, 4)),
@@ -116,7 +140,7 @@ def _matches(r: _Report, m: dict) -> list:
 
 
 def build(inputs: dict, a: pm.Assessment, about: str, ref_id: str, meta: dict, days: dict | None = None,
-          matches: dict | None = None) -> bytes:
+          matches: dict | None = None, vtype: str = "infra") -> bytes:
     font, bold, mono, uni = _fonts()
     r = _Report(uni, (font, bold, mono))
     sep = " &nbsp;·&nbsp; " if r.uni else " | "
@@ -129,13 +153,14 @@ def build(inputs: dict, a: pm.Assessment, about: str, ref_id: str, meta: dict, d
              Paragraph(sep.join(r.t(x) for x in facts if x), r.s["meta"]), Spacer(1, 8),
              _kpis(r, [("Priority", final), ("Target", f"{t['days']} days" + (" (review)" if t["kind"] == "review" else "")),
                        ("Starting priority", base), ("Refinement", {1: "+1 level", -1: "-1 level"}.get(a.shift, "None"))])]
-    said = summary(inputs, a, about, days) + (" " + matches_line(matches) if matches else "")
+    said = summary(inputs, a, about, days, vtype) + (" " + matches_line(matches) if matches else "")
     story += [r.p("EXECUTIVE SUMMARY", "h2"), _callout(r, [r.p(said)], meta["accent_color"])]
 
-    labels = (("exploitation", "Exploitation"), ("exposure", "Asset exposure"), ("criticality", "Asset criticality"),
+    labels = (("exploitation", "Exploitation"), ("exposure", "Asset exposure"), ("criticality", crit_label(vtype)),
               ("automatable", "Automatable"), ("impact", "Technical impact"))
     rows = [[r.p(x, "small") for x in ("Input", "Value", "What it means")]]
-    rows += [[r.p(lab, "cell"), r.p(inputs[k], "cell"), r.p(pm.DEFINITIONS[k].get(inputs[k], ""), "cell")] for k, lab in labels]
+    words = lambda k: pm.DEFINITIONS["sensitivity" if k == "criticality" and vtype in SENSITIVITY else k]  # noqa: E731
+    rows += [[r.p(lab, "cell"), r.p(inputs[k], "cell"), r.p(words(k).get(inputs[k], ""), "cell")] for k, lab in labels]
     story += _section(r, "INPUTS", _grid(rows, [FRAME_W * 0.2, FRAME_W * 0.18, FRAME_W * 0.62]))
 
     rows = [[r.p(x, "small") for x in ("Step", "Result")],

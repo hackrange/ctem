@@ -19,6 +19,7 @@ function switchTab(name) {
   if (name === 'rules' && window.CuratedRules) CuratedRules.load();
   if (name === 'tags' && window.TagRoles) TagRoles.load();
   if (name === 'risk' && window.RiskModel) RiskModel.load();
+  if (name === 'risk' && window.CloudAccounts) CloudAccounts.load();
   if (name === 'util' && window.AdminUtilization) AdminUtilization.load();
 }
 

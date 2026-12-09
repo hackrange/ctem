@@ -236,6 +236,8 @@ from api.scoring import dirty as _dirty  # noqa: E402
 
 _dirty.install()
 
+from api.models import priority as _priority  # noqa: E402,F401 -- the calculator's derived inputs travel with findings
+
 
 class CveSsvc(Base):
     """CISA's SSVC decision points for one CVE (Vulnrichment, public): Exploitation none/poc/active, Automatable

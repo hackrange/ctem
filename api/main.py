@@ -86,6 +86,7 @@ def create_app() -> FastAPI:
     from api.routes.auth_first_password import router as first_password_router
     from api.routes.admin_repair import router as admin_repair_router
     from api.routes.risk_model import router as risk_model_router
+    from api.routes.cloud_accounts import router as cloud_accounts_router
     from api.routes.idv import router as idv_router
     from api.routes.idv_review import router as idv_review_router
     from api.routes.idv_desk import router as idv_desk_router
@@ -182,6 +183,7 @@ def create_app() -> FastAPI:
     app.include_router(first_password_router)
     app.include_router(admin_repair_router)
     app.include_router(risk_model_router)
+    app.include_router(cloud_accounts_router)
     app.include_router(idv_router)
     app.include_router(idv_review_router)
     app.include_router(idv_desk_router)

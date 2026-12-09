@@ -80,6 +80,7 @@
 #pc-matches { grid-column: 1 / -1; }
 #pc-matches .data-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .pc-sig { margin-right: 4px; }
+.pc-range { display: inline-block; margin-top: 4px; white-space: normal; }
 .pc-assets-btn { font-variant-numeric: tabular-nums; }
 /* where a value came from when a CVE filled it */
 .pc-refine { margin-top: 4px; font-size: .75rem; color: var(--text-muted); display: flex; flex-direction: column; }
@@ -144,3 +145,6 @@
   .pc-print-only { display: block; font-weight: 700; margin: 0 0 12px; }
   .pc-result, .pc-result * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+/* facet counts: how many open vulnerabilities each pick would match; zero looks disabled but stays clickable */
+.pc-facet { margin-left: 6px; font-size: 0.8em; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pc-opt.is-empty, #pc-kind .is-empty { opacity: 0.5; }

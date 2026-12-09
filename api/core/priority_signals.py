@@ -7,19 +7,26 @@ lookup. Most trusted first:
   automatable; the impact its attack path proved: compromise of a host, domain, domain user or critical
   infrastructure, or ransomware exposure, is Total, sensitive data or brand exposure is Partial); then CISA's SSVC
   rating (api/enrichment/ssvc.py); then the CVSS 3 vector (network, low complexity, no privileges, no user
-  interaction = Automatable; High confidentiality and integrity = Total); without any, Unknown.
-  Nothing is guessed past that."""
+  interaction = Automatable; High confidentiality and integrity = Total); for Code, Web apps and Cloud also the CVSS 4
+  vector (network, low complexity, no attack requirements, no privileges, no user interaction = Automatable; High
+  confidentiality and integrity of the vulnerable system = Total); without any, Unknown.
+  Nothing is guessed past that.
+- Code and Web apps also take another source's word on the same CVE (cross=True): KEV-listed there is Active here,
+  a public exploit there is a proof of concept here."""
 from __future__ import annotations
 
 import re
 
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import String, and_, cast, func, or_, select, union
+from sqlalchemy.orm import aliased
 
 from api.models.vuln import CveSsvc, Finding, Vulnerability
 
 _CVE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 _AUTO_VEC = "%/AV:N/AC:L/PR:N/UI:N/%"
 _TOTAL_VEC = "%/C:H/I:H/%"   # high confidentiality and integrity: agrees with CISA's ratings more often than also requiring A:H
+_AUTO_V4 = "%/AV:N/AC:L/AT:N/PR:N/UI:N/%"
+_TOTAL_V4 = "%/VC:H/VI:H/%"
 
 
 def _intel():
@@ -31,37 +38,54 @@ def _rated(col, value):
     return select(Vulnerability.id).join(CveSsvc, CveSsvc.cve_id == Vulnerability.cve_id).where(col == value)
 
 
-def active_ids():
+def _same_cve(flag):
+    """Vulnerability ids whose CVE another row (any source) marks with `flag`."""
+    other = aliased(Vulnerability)
+    return select(Vulnerability.id).where(Vulnerability.cve_id.in_(
+        select(other.cve_id).where(flag(other).is_(True), other.cve_id.isnot(None))))
+
+
+def active_ids(cross: bool = False):
     own = select(Vulnerability.id).where(or_(Vulnerability.is_kev.is_(True), Vulnerability.pentest_exploited.is_(True), _intel()))
-    return own.union(_rated(CveSsvc.exploitation, "active"))
+    return union(own, _rated(CveSsvc.exploitation, "active"), *([_same_cve(lambda v: v.is_kev)] if cross else []))
 
 
-def poc_ids():
-    return select(Vulnerability.id).where(Vulnerability.exploit_available.is_(True)).union(_rated(CveSsvc.exploitation, "poc"))
+def poc_ids(cross: bool = False):
+    own = select(Vulnerability.id).where(Vulnerability.exploit_available.is_(True))
+    return union(own, _rated(CveSsvc.exploitation, "poc"), *([_same_cve(lambda v: v.exploit_available)] if cross else []))
 
 
-def exploitation_cond(level: str):
+def exploitation_cond(level: str, cross: bool = False, own_poc=None):
     """On Finding, by vulnerability id: Active and Proof of concept are a few thousand ids, so even None (everything
-    else) is a cheap anti-join instead of a lookup per finding."""
+    else) is a cheap anti-join instead of a lookup per finding. own_poc: a per-finding condition that is a proof of
+    concept by itself (a live secret, a carried-out attack: api/core/priority_inputs.py)."""
     if level == "Active":
-        return Finding.vuln_id.in_(active_ids())
+        return Finding.vuln_id.in_(active_ids(cross))
+    poc = Finding.vuln_id.in_(poc_ids(cross))
+    if own_poc is not None:
+        poc = or_(poc, own_poc)
     if level == "Proof of concept":
-        return and_(Finding.vuln_id.in_(poc_ids()), Finding.vuln_id.not_in(active_ids()))
-    return and_(Finding.vuln_id.not_in(active_ids()), Finding.vuln_id.not_in(poc_ids()))
+        return and_(poc, Finding.vuln_id.not_in(active_ids(cross)))
+    return and_(Finding.vuln_id.not_in(active_ids(cross)), ~poc)
 
 
-def _from_vector(col, value: str, like: str):
-    """Vulnerability ids CISA hasn't rated on this point whose CVSS 3 vector says `value` (yes/total or no/partial)."""
-    v3 = Vulnerability.cvss_vector.like("CVSS:3%")
-    says = Vulnerability.cvss_vector.like(like) if value in ("yes", "total") else ~Vulnerability.cvss_vector.like(like)
+def _from_vector(col, value: str, like: str, v4_like: str | None = None):
+    """Vulnerability ids CISA hasn't rated on this point whose CVSS 3 vector (or, with v4_like, CVSS 4 vector) says
+    `value` (yes/total or no/partial)."""
+    vec = Vulnerability.cvss_vector
+    yes = value in ("yes", "total")
+    says = and_(vec.like("CVSS:3%"), vec.like(like) if yes else ~vec.like(like))
+    if v4_like:
+        says = or_(says, and_(vec.like("CVSS:4%"), vec.like(v4_like) if yes else ~vec.like(v4_like)))
     return (select(Vulnerability.id).outerjoin(CveSsvc, CveSsvc.cve_id == Vulnerability.cve_id)
-            .where(col.is_(None), v3, says))
+            .where(col.is_(None), says))
 
 
-def _known_ids(col):
-    """Vulnerability ids with a value on this point: CISA rated it, or it has a CVSS 3 vector."""
-    return select(Vulnerability.id).outerjoin(CveSsvc, CveSsvc.cve_id == Vulnerability.cve_id).where(
-        or_(col.isnot(None), Vulnerability.cvss_vector.like("CVSS:3%")))
+def _known_ids(col, v4: bool = False):
+    """Vulnerability ids with a value on this point: CISA rated it, or it has a CVSS 3 (or, with v4, CVSS 4) vector."""
+    vec = or_(Vulnerability.cvss_vector.like("CVSS:3%"), Vulnerability.cvss_vector.like("CVSS:4%")) if v4 \
+        else Vulnerability.cvss_vector.like("CVSS:3%")
+    return select(Vulnerability.id).outerjoin(CveSsvc, CveSsvc.cve_id == Vulnerability.cve_id).where(or_(col.isnot(None), vec))
 
 
 # NodeZero's impact types (horizon3_story): what each proved, in SSVC's terms
@@ -111,11 +135,12 @@ def _pentest_ids():
     return select(Vulnerability.id).where(Vulnerability.pentest_exploited.is_(True))
 
 
-def refinement_cond(key: str, pick: str | None, proven: dict | None = None):
+def refinement_cond(key: str, pick: str | None, proven: dict | None = None, v4: bool = False):
     """On Finding: automatable Yes/No or impact Total/Partial, by the first source that has a value (your pentest,
     then CISA, then the CVSS vector); Unknown means none does, so a vulnerability known to be automatable never shows
-    under Unknown. proven: pentest_impacts(). None (not asked) doesn't narrow."""
-    col, like = (CveSsvc.automatable, _AUTO_VEC) if key == "automatable" else (CveSsvc.technical_impact, _TOTAL_VEC)
+    under Unknown. proven: pentest_impacts(). None (not asked) doesn't narrow. v4: also read CVSS 4 vectors."""
+    col, like, like4 = ((CveSsvc.automatable, _AUTO_VEC, _AUTO_V4) if key == "automatable"
+                        else (CveSsvc.technical_impact, _TOTAL_VEC, _TOTAL_V4))
     if key == "automatable":
         ours_all, ours = _pentest_ids(), {"yes": _pentest_ids(), "no": None}
     else:
@@ -125,16 +150,16 @@ def refinement_cond(key: str, pick: str | None, proven: dict | None = None):
                 "partial": [v for v, (lv, _) in proven.items() if lv == "partial"]}
     not_ours = Finding.vuln_id.not_in(ours_all)
     if pick == "Unknown":
-        return and_(not_ours, Finding.vuln_id.not_in(_known_ids(col)))
+        return and_(not_ours, Finding.vuln_id.not_in(_known_ids(col, v4)))
     want = {("automatable", "Yes"): "yes", ("automatable", "No"): "no",
             ("impact", "Total"): "total", ("impact", "Partial"): "partial"}.get((key, pick))
     if want is None:
         return None
-    theirs = and_(not_ours, or_(Finding.vuln_id.in_(_rated(col, want)), Finding.vuln_id.in_(_from_vector(col, want, like))))
+    theirs = and_(not_ours, or_(Finding.vuln_id.in_(_rated(col, want)), Finding.vuln_id.in_(_from_vector(col, want, like, like4 if v4 else None))))
     return or_(Finding.vuln_id.in_(ours[want]), theirs) if ours.get(want) is not None else theirs
 
 
-async def refinements_for(db, vuln_ids: list) -> dict:
+async def refinements_for(db, vuln_ids: list, v4: bool = False) -> dict:
     """Each listed vulnerability's Automatable and Technical impact with its source, for the list and the CSV."""
     if not vuln_ids:
         return {}
@@ -145,7 +170,7 @@ async def refinements_for(db, vuln_ids: list) -> dict:
     proven = await pentest_impacts(db)
     out = {}
     for vid, vec, ca, ci, pen in rows:
-        v_auto, v_impact = _vector_says(vec)
+        v_auto, v_impact = _vector_says(vec, v4)
         one = {}
         if pen:
             one["automatable"] = {"value": "Yes", "source": "your pentest"}
@@ -158,20 +183,22 @@ async def refinements_for(db, vuln_ids: list) -> dict:
             if cisa in mapping:
                 one[key] = {"value": mapping[cisa], "source": "CISA"}
             elif derived:
-                one[key] = {"value": derived, "source": "CVSS vector"}
+                one[key] = {"value": derived, "source": "CVSS 4 vector" if str(vec).startswith("CVSS:4") else "CVSS vector"}
             else:
                 one[key] = {"value": "Unknown", "source": None}
         out[vid] = one
     return out
 
 
-def _vector_says(vec: str | None) -> tuple[str | None, str | None]:
-    if not vec or not vec.startswith("CVSS:3"):
+def _vector_says(vec: str | None, v4: bool = False) -> tuple[str | None, str | None]:
+    if not vec:
         return None, None
     v = vec + "/"
-    auto = "Yes" if "/AV:N/AC:L/PR:N/UI:N/" in v else "No"
-    impact = "Total" if "/C:H/I:H/" in v else "Partial"
-    return auto, impact
+    if vec.startswith("CVSS:3"):
+        return ("Yes" if "/AV:N/AC:L/PR:N/UI:N/" in v else "No"), ("Total" if "/C:H/I:H/" in v else "Partial")
+    if v4 and vec.startswith("CVSS:4"):
+        return ("Yes" if "/AV:N/AC:L/AT:N/PR:N/UI:N/" in v else "No"), ("Total" if "/VC:H/VI:H/" in v else "Partial")
+    return None, None
 
 
 async def for_cve(db, cve: str, include_own: bool) -> dict | None:
@@ -200,8 +227,10 @@ async def for_cve(db, cve: str, include_own: bool) -> dict | None:
     elif rows or (ssvc and ssvc.exploitation == "none"):
         out["exploitation"] = {"value": "None", "source": "CISA (SSVC)" if ssvc and ssvc.exploitation == "none"
                                else "your scanners and threat intelligence, which know no exploit"}
-    vec = next((r.cvss_vector for r in rows if r.cvss_vector and r.cvss_vector.startswith("CVSS:3")), None)
-    v_auto, v_impact = _vector_says(vec)
+    vec = next((r.cvss_vector for r in rows if r.cvss_vector and r.cvss_vector.startswith("CVSS:3")), None) or \
+        next((r.cvss_vector for r in rows if r.cvss_vector and r.cvss_vector.startswith("CVSS:4")), None)
+    v_auto, v_impact = _vector_says(vec, v4=True)
+    vec_src = "the CVSS 4 vector" if vec and vec.startswith("CVSS:4") else "the CVSS vector"
     if any(r.pentest_exploited for r in rows):
         out["automatable"] = {"value": "Yes", "source": "your pentest (NodeZero exploited it)"}
     if rows:
@@ -216,5 +245,5 @@ async def for_cve(db, cve: str, include_own: bool) -> dict | None:
         if cisa in mapping:
             out[key] = {"value": mapping[cisa], "source": "CISA (SSVC)"}
         elif derived:
-            out[key] = {"value": derived, "source": "the CVSS vector"}
+            out[key] = {"value": derived, "source": vec_src}
     return out

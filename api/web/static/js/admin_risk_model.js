@@ -3,7 +3,7 @@
 // Saving rescores the whole fleet. Everything shown goes through esc().
 window.RiskModel = (() => {
   const BASE = '/api/v1/admin/risk-model';
-  const pane = () => document.getElementById('pane-risk');
+  const pane = () => document.getElementById('pane-risk-model');
   const LABELS = {
     weights: { likelihood: 'Likelihood', reachability: 'Reachability', impact: 'Impact' },
     likelihood: { kev: 'Known exploited (KEV)', pentest_proved: 'A pentest exploited it here', threat_actors: 'Adversaries use it',

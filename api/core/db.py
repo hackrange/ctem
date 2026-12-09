@@ -82,6 +82,7 @@ async def init_db() -> None:
     import api.models.rfi           # noqa: F401 -- requests for information sent as links
     import api.models.report_template  # noqa: F401 -- PowerPoint report templates
     import api.models.asset           # noqa: F401 -- Asset Management undo snapshots
+    import api.models.priority        # noqa: F401 -- the Priority Calculator's derived inputs
 
     # Enum values must be added outside any transaction (Postgres requirement)
     async with _engine.connect() as conn:

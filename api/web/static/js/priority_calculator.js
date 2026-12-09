@@ -90,6 +90,23 @@
     box.addEventListener('focusout', (e) => restore(e.target));
   }
 
+  // Code and Web apps rate the data the code or site handles: the same three levels, named for what they measure
+  const SENSITIVE_KINDS = ['code', 'web'];
+  function relabel() {
+    const g = groupEls.criticality;
+    if (!g) return;
+    const sens = SENSITIVE_KINDS.includes(PriorityScope.kind());
+    g.group.label = sens ? 'Data sensitivity' : 'Asset criticality';
+    g.group.help = sens ? 'How sensitive is the data the affected code or site handles?'
+      : 'How much does the business depend on the affected asset?';
+    LABELS.criticality = sens ? 'Data sensitivity' : 'Criticality';
+    $('pc-lbl-criticality').textContent = g.group.label;
+    g.help.textContent = g.group.help;
+    const words = ref.definitions[sens ? 'sensitivity' : 'criticality'] || {};
+    g.wrap.querySelectorAll('.pc-opt').forEach((l) => { l.dataset.desc = words[l.querySelector('input').value] || ''; });
+    $('pc-empty').querySelector('strong').textContent = 'Pick Exploitation, Asset exposure and ' + g.group.label + ' to see a result.';
+  }
+
   function setPicks(picks) {
     GROUPS.forEach((g) => {
       const v = picks[g.key] || (g.optional ? 'Unknown' : null);
@@ -199,6 +216,7 @@
     PriorityRiskMatrix.mark(state, null);
     saveLink();
     PriorityMatches.update(state, n === 3, PriorityScope.query);
+    PriorityFacets.update(state, PriorityScope.query);
     const mine = ++seq;
     if (n < 3) { showEmpty(n); return; }
     const q = new URLSearchParams();
@@ -352,8 +370,10 @@
     setPicks(fromLink(link));
     // the scope only labels the result: redraw that label and the link, no new answer needed
     PriorityScope.init(link, () => {
+      relabel();
       saveLink();
       PriorityMatches.update(state, REQUIRED.every((k) => state[k]), PriorityScope.query);
+      PriorityFacets.update(state, PriorityScope.query);
       if (current) $('pc-about-what').textContent = PriorityScope.describe();
     });
     PriorityCve.init($('pc-id'), onCve);   // a CVE in a shared link fills only what the link left blank

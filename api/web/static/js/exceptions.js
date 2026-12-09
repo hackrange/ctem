@@ -216,6 +216,7 @@
     if (!b) return;
     tab = b.dataset.tab;
     table = null;
+    reloadLinks = null;   // the Incomplete tab's link list belongs to that tab only
     refresh();
   });
   $('ex-table').addEventListener('click', e => {

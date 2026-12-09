@@ -185,6 +185,7 @@ def _pipeline(since: str | None) -> None:
     asyncio.run(forget_cached())   # the dashboards cache filtered views for 30 minutes: show what the sync brought
     warm_vuln_dashboard.delay()   # the tabs' main views, rebuilt now rather than by the next visitor
     asyncio.run(_push_exceptions(None))   # exceptions covering findings the sync just brought in
+    asyncio.run(tasks_priority.run())   # the Priority Calculator's Code, Web apps and Cloud inputs
 
 
 @celery_app.task(name="api.core.tasks.truncate_integration", ignore_result=True)
@@ -495,4 +496,4 @@ async def _record_snapshots():
         await prune(db)      # installs no source has reported for 30 days
         from api.maintenance.renormalize_software import if_rules_changed
         await if_rules_changed(db)   # once after the software name rules change
-from api.core import self_heal, tasks_assets, tasks_db, tasks_feed, tasks_history, tasks_ip, tasks_location, tasks_merge, tasks_reap, tasks_sla, tasks_ssvc, tasks_workers  # noqa: E402,F401 -- registers their jobs
+from api.core import self_heal, tasks_assets, tasks_db, tasks_feed, tasks_history, tasks_ip, tasks_location, tasks_merge, tasks_reap, tasks_sla, tasks_ssvc, tasks_priority, tasks_workers  # noqa: E402,F401 -- registers their jobs
