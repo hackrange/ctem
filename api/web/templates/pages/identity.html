@@ -445,7 +445,7 @@ async function loadScores(offset = 0) {
   try {
     const d = await api(`${API}/scores?limit=${PAGE}&offset=${offset}`);
     if (!d.scores.length) {
-      tb.innerHTML = '<tr><td colspan="8" class="text-muted text-sm" style="text-align:center;padding:32px">No identity risk scores yet. They appear after the identity security integration's next sync.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="8" class="text-muted text-sm" style="text-align:center;padding:32px">No identity risk scores yet. They appear after the identity security integration\'s next sync.</td></tr>';
       document.getElementById('scores-pagination').innerHTML = '';
       return;
     }

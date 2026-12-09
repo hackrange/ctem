@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.77.4] - 2026-12-09
+
+### Fixed
+- **Identity Risk showed nothing.** A quote in the empty-list message stopped the page's script from loading, so its tiles, scores and alerts never appeared.
+
 ## [1.77.3] - 2026-12-09
 
 ### Fixed
