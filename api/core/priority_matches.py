@@ -74,6 +74,19 @@ async def _conds(db, scope, vtype: str, exploitation: str, exposure: str, picks:
     return conds
 
 
+async def _affected(db, scope, ids: list) -> dict:
+    """Each listed vulnerability's open assets of any type, exposure or criticality, inside the viewer's scope: what
+    its own page counts, so "1 of 7,047" shows how few of them meet the picks."""
+    if not ids:
+        return {}
+    conds = [Finding.vuln_id.in_(ids), Finding.status.in_(_OPEN), in_scope()]
+    if scope is not None:
+        conds.append(scope)
+    q = (select(Finding.vuln_id, func.count(func.distinct(Finding.device_id))).select_from(Finding)
+         .join(Device, Device.id == Finding.device_id).where(*conds).group_by(Finding.vuln_id))
+    return {vid: n for vid, n in (await db.execute(q)).all()}
+
+
 async def matches(db, scope, vtype: str, exploitation: str, exposure: str, criticality: str,
                   picks: dict | None = None, asset_type: str | None = None, limit: int = MAX_ROWS) -> dict:
     """The list (most affected assets first), its totals, and how many assets were left out for having no criticality.
@@ -96,9 +109,30 @@ async def matches(db, scope, vtype: str, exploitation: str, exposure: str, criti
     got = (await db.execute(q)).all()
     first = got[0]
     rows = sorted((r for r in got if r.id is not None), key=lambda r: (-r.n, -(r.cvss_base or 0), r.title or ""))
+    affected = await _affected(db, scope, [r.id for r in rows])
     return {
         "vulns": [{"id": r.id, "title": r.title, "cve": r.cve_id, "cvss": r.cvss_base, "severity": r.severity,
-                   "kev": r.is_kev, "pentest": r.pentest_exploited, "exploit": r.exploit_available, "assets": r.n}
+                   "kev": r.is_kev, "pentest": r.pentest_exploited, "exploit": r.exploit_available, "assets": r.n,
+                   "affected": affected.get(r.id, r.n)}
                   for r in rows],
         "total_vulns": first[0], "total_assets": first[1], "not_assessable_assets": first[2], "limit": limit,
     }
+
+
+ASSET_ROWS = 500
+
+
+async def assets(db, scope, vtype: str, exploitation: str, exposure: str, criticality: str, vuln_id: str,
+                 picks: dict | None = None, asset_type: str | None = None, limit: int = ASSET_ROWS) -> dict:
+    """The assets one listed vulnerability is open on that meet every pick: exactly the ones its count counts, inside
+    the viewer's scope. A vulnerability they can't see, or that doesn't match, gives the same empty list."""
+    conds = await _conds(db, scope, vtype, exploitation, exposure, picks, asset_type)
+    conds += [Finding.vuln_id == vuln_id, _crit().in_(CRITICALITY[criticality])]
+    q = (select(Device.id, Device.hostname, Device.device_type, Device.criticality, Device.os, Device.last_seen)
+         .select_from(Finding).join(Device, Device.id == Finding.device_id).where(*conds).distinct()
+         .order_by(Device.hostname).limit(limit + 1))
+    got = (await db.execute(q)).all()
+    return {"assets": [{"id": r.id, "hostname": r.hostname, "type": getattr(r.device_type, "value", r.device_type),
+                        "criticality": r.criticality, "os": r.os, "last_seen": r.last_seen.isoformat() if r.last_seen else None}
+                       for r in got[:limit]], "more": len(got) > limit}
+

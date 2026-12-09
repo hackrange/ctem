@@ -80,6 +80,22 @@
 #pc-matches { grid-column: 1 / -1; }
 #pc-matches .data-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .pc-sig { margin-right: 4px; }
+.pc-assets-btn { font-variant-numeric: tabular-nums; }
+/* Working: a spinner, the seconds so far and a moving bar while the list loads; the old list dims until it's replaced */
+.pc-busy { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.pc-busy[hidden] { display: none; }
+.pc-busy__line { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: .85rem; }
+.pc-busy__secs { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pc-busy__bar { position: relative; height: 4px; margin-top: 8px; overflow: hidden; border-radius: 2px; background: var(--border); }
+.pc-busy__bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: 2px;
+  background: var(--accent, var(--text)); animation: pc-slide 1.2s ease-in-out infinite; }
+@keyframes pc-slide { from { left: -35%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .pc-busy__bar::after { animation: none; left: 0; width: 100%; opacity: .5; } }
+#pc-matches[aria-busy="true"] #pc-matches-sum, #pc-matches[aria-busy="true"] .data-table { opacity: .45; transition: opacity .15s; }
+#pc-result[aria-busy="true"] .panel__body { opacity: .6; transition: opacity .15s; }
+.pc-assets-row > td { background: var(--surface-2, var(--bg)); padding: 8px 12px 12px; }
+.pc-assets { width: 100%; font-size: 0.9em; }
+#pc-matches .pc-assets th, #pc-matches .pc-assets td { text-align: left; }
 
 /* About */
 .pc-prose ol { margin: 0; padding-left: 20px; }

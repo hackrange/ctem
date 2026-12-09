@@ -96,10 +96,14 @@
     <a class="btn btn--ghost btn--sm" id="pc-matches-csv" href="/api/v1/tools/priority-matrix/matches.csv" download>Export CSV</a>
   </div>
   <div class="panel__body">
+    <div class="pc-busy" id="pc-matches-busy" hidden>
+      <div class="pc-busy__line"><span class="vd-spin" aria-hidden="true"></span><span id="pc-matches-busy-text">Searching your open findings...</span><span class="pc-busy__secs" id="pc-matches-secs"></span></div>
+      <div class="pc-busy__bar" aria-hidden="true"></div>
+    </div>
     <p class="text-sm" id="pc-matches-sum" aria-live="polite"></p>
-    <p class="text-muted text-sm" id="pc-matches-note">Open findings where one asset meets every pick. Active means KEV-listed, named by threat intelligence or proven by your pentest; Proof of concept means a public exploit exists. Automatable and Technical impact aren't stored yet, so they don't narrow this list. An asset with no business criticality from the scanner is never guessed: it's counted as not assessable.</p>
+    <p class="text-muted text-sm" id="pc-matches-note">Open findings where one asset meets every pick. Active means KEV-listed, named by threat intelligence or proven by your pentest; Proof of concept means a public exploit exists. Automatable and Technical impact aren't stored yet, so they don't narrow this list. An asset with no business criticality from the scanner is never guessed: it's counted as not assessable. Matching assets reads "1 of 6,000": the assets that meet every pick, of all the open assets that vulnerability is on. Click the count to see the assets that meet every pick.</p>
     <div style="overflow:auto"><table class="data-table data-table--striped" id="pc-matches-table" hidden>
-      <thead><tr><th>Vulnerability</th><th>CVE</th><th>Severity</th><th>CVSS</th><th>Exploitation</th><th style="text-align:right">Matching assets</th></tr></thead>
+      <thead><tr><th>Vulnerability</th><th>CVE</th><th>Severity</th><th>CVSS</th><th>Exploitation</th><th style="text-align:right" title="Assets that meet every pick, of all the open assets this vulnerability is on that you may see">Matching assets</th></tr></thead>
       <tbody id="pc-matches-body"></tbody>
     </table></div>
   </div>
@@ -146,7 +150,8 @@
         </div>
       </div>
       <div class="panel">
-        <div class="panel__header"><span class="panel__title">Remediation targets</span></div>
+        <div class="panel__header"><span class="panel__title">Remediation targets</span>
+          <button type="button" class="btn btn--ghost btn--sm" id="pc-days-edit" hidden>Change days</button></div>
         <div class="panel__body"><dl class="pc-kv" id="pc-targets"></dl></div>
       </div>
     </div>
@@ -168,5 +173,6 @@
 <script src="{{ static('js/priority_scope.js') }}"></script>
 <script src="{{ static('js/priority_risk_matrix.js') }}"></script>
 <script src="{{ static('js/priority_matches.js') }}"></script>
+<script src="{{ static('js/priority_days.js') }}"></script>
 <script src="{{ static('js/priority_calculator.js') }}"></script>
 {% endblock %}

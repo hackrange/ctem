@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.75.0] - 2026-12-09
+
+### Added
+- **The Priority Calculator shows when it is working.** Changing a pick shows a spinner, the seconds so far and a moving bar over the matching list at once (broad picks such as no known exploit on internal assets can take several seconds), and dims the previous list and result until the new answer arrives.
+- **The Priority Calculator's PDF report lists the matching vulnerabilities.** For people who may read vulnerabilities, the report ends with the open vulnerabilities that match its inputs (the 50 with the most affected assets, with each one's exploitation signals and asset count), and the executive summary says how many vulnerabilities and assets match and how many assets were left out for having no business criticality. The list is scoped to what that person may see, and scanner text is printed as plain text.
+- **The matching list shows exactly which assets match.** Each vulnerability's count now reads "1 of 6,961": the assets that meet every pick, of all the open assets it is on. Click the count to open those matching assets under the row (up to 500, each linking to its device), so a vulnerability open on thousands of devices shows only the ones the picks are about. The CSV adds an *All open assets* column.
+- **Each organization sets the Priority Calculator's days.** Admins can change how many days each outcome allows (Act, Out-of-Cycle, Scheduled, and Track's review interval) from *How it works > Change days*, with *Use defaults* to go back to 3, 14, 30 and 90. The result, the remediation targets, the risk matrix and the PDF report all use the saved days at once. Only the days change: which outcome each combination of exploitation, exposure and criticality gets stays fixed. The days must run in order (Act shortest) and each is a whole number from 1 to 365. The new `tools.targets` permission belongs to admins and can be given to a custom role; everyone else is refused, and every change is written to the audit log.
+
 ## [1.74.0] - 2026-12-08
 
 ### Added

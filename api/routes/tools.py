@@ -1,12 +1,14 @@
 """Tools: small helpers for admins and cyber (tools.use, the Tools page's policy), 404 for everyone else, the same as
-the page. They change nothing. Names and the matching vulnerabilities come only from assets this person may see,
+the page. Only admins (tools.targets) change anything: the days each outcome allows. Names and the matching vulnerabilities come only from assets this person may see,
 and only to someone who may also read vulnerabilities."""
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.middleware import get_current_user
@@ -25,9 +27,44 @@ def _tools_user(u: User = Depends(get_current_user)) -> User:
 
 
 @router.get("/priority-matrix")
-async def priority_matrix(_: User = Depends(_tools_user)):
-    """The base table, remediation targets and input wording the calculator shows."""
-    return pm.reference()
+async def priority_matrix(u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session)):
+    """The base table, remediation targets (this install's days) and input wording the calculator shows."""
+    from api.auth.role_grants import can
+    from api.core import priority_targets as ptg
+    return pm.reference(await ptg.load(db)) | {
+        "days": {"defaults": ptg.DEFAULTS, "limits": list(ptg.LIMITS), "can_edit": can(u, "tools.targets")}}
+
+
+class _Days(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    act: int = Field(alias="Act", strict=True)
+    out_of_cycle: int = Field(alias="Out-of-Cycle", strict=True)
+    scheduled: int = Field(alias="Scheduled", strict=True)
+    track: int = Field(alias="Track", strict=True)
+
+
+def _days_admin(u: User = Depends(_tools_user)) -> User:
+    """Changing the days takes tools.targets (admins) on top of Tools itself; everyone else is refused as absent."""
+    from api.auth.role_grants import can
+    if not can(u, "tools.targets"):
+        raise HTTPException(404)
+    return u
+
+
+@router.put("/priority-matrix/days")
+async def set_priority_days(body: _Days, u: User = Depends(_days_admin), db: AsyncSession = Depends(get_session)):
+    """This install's days per outcome. Only the days change: which outcome each combination gets never does."""
+    from api.core import priority_targets as ptg
+    from api.routes.admin import _audit
+    before = await ptg.load(db)
+    try:
+        after = await ptg.save(db, body.model_dump(by_alias=True))
+    except ValueError as e:
+        raise HTTPException(422, detail=str(e)) from None
+    changes = ", ".join(f"{k} {before[k]} to {after[k]}" for k in after if before[k] != after[k]) or "no change"
+    await _audit(u, "priority_targets.update", "setting", ptg.KEY, f"Priority Calculator days: {changes}", db)
+    await db.commit()
+    return {"ok": True, "days": after, "targets": pm.targets(after)}
 
 
 @router.get("/priority-matrix/assess")
@@ -37,10 +74,11 @@ async def priority_assess(
     criticality: Literal["High", "Medium", "Low"],
     automatable: Literal["Yes", "No", "Unknown"] = "Unknown",
     impact: Literal["Total", "Partial", "Unknown"] = "Unknown",
-    _: User = Depends(_tools_user),
+    _: User = Depends(_tools_user), db: AsyncSession = Depends(get_session),
 ):
     """One result with its four-step trace. Every input is checked against its list, so nothing else gets here."""
-    return pm.assess(exploitation, exposure, criticality, automatable, impact).as_dict()
+    from api.core import priority_targets as ptg
+    return pm.assess(exploitation, exposure, criticality, automatable, impact).as_dict(await ptg.load(db))
 
 
 # Infrastructure asset types, in the order the SLA Report lists them. Fixed labels, not tenant data.
@@ -142,7 +180,15 @@ async def priority_report(
             "accent_color": brand.get("accent_color", "#f5a623"), "logo_url": brand.get("logo_url"),
             "light_logo_url": brand.get("login_logo_url")}
     ref = (ref_id or "").strip()
-    pdf = await asyncio.to_thread(build, inputs, a, about, ref, meta)
+    from api.auth.role_grants import can
+    from api.core import priority_targets as ptg
+    from api.core.priority_matches import MAX_ROWS
+    matches = None
+    if can(u, "vulns.view"):   # the list only for people who may read vulnerabilities, scoped like the page's
+        picks = _MatchPicks(exploitation, exposure, criticality, vtype, asset_type, category, org, app, repo, site, resource_type)
+        # same key as the page's list, so usually kept already; waits its turn rather than being refused
+        matches = await picks.run(u, db, MAX_ROWS, wait=True)
+    pdf = await asyncio.to_thread(build, inputs, a, about, ref, meta, await ptg.load(db), matches)
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", ref).strip("-.")[:60]
     name = f"priority-assessment-{slug}.pdf" if slug else "priority-assessment.pdf"
     return Response(pdf, media_type="application/pdf", headers={
@@ -167,7 +213,7 @@ class _MatchPicks:
         self.asset_type = asset_type
         self.raw = {"category": category, "org": org, "app": app, "repo": repo, "site": site, "resource_type": resource_type}
 
-    async def run(self, u: User, db: AsyncSession, limit: int) -> dict:
+    async def run(self, u: User, db: AsyncSession, limit: int, wait: bool = False, asset_of: str | None = None) -> dict:
         from api.auth.device_scope import device_scope
         from api.auth.role_grants import can
         from api.core import priority_matches as pmx
@@ -187,13 +233,16 @@ class _MatchPicks:
             picks, _ = await vt.checked(db, scope, self.vtype, **self.raw)
         except vt.UnknownPick:
             raise HTTPException(422, detail="unknown pick") from None
+        if asset_of:   # one vulnerability's matching assets: a narrow query, never kept
+            return await pmx.assets(db, scope, self.vtype, self.exploitation, self.exposure, self.criticality, asset_of,
+                                    picks, self.asset_type)
         # kept a few minutes: whoever sees everything shares one copy, anyone scoped gets their own
         from api.core.sla_report import cache_get, cache_put
         key = (self.vtype, self.exploitation, self.exposure, self.criticality, self.asset_type, limit,
                tuple(sorted((k, str(v)) for k, v in (picks or {}).items())), "all" if scope is None else f"user:{u.id}")
         if (hit := await cache_get("priority-matches", key)) is not None:
             return hit
-        if _MATCHES.locked():
+        if _MATCHES.locked() and not wait:
             raise HTTPException(429, detail="Other searches are running. Try again in a moment.", headers={"Retry-After": "5"})
         async with _MATCHES:
             got = await pmx.matches(db, scope, self.vtype, self.exploitation, self.exposure, self.criticality,
@@ -210,10 +259,17 @@ async def priority_matches(p: _MatchPicks = Depends(), u: User = Depends(_tools_
     return await p.run(u, db, MAX_ROWS)
 
 
+@router.get("/priority-matrix/matches/{vuln_id}/assets")
+async def priority_match_assets(vuln_id: uuid.UUID, p: _MatchPicks = Depends(), u: User = Depends(_tools_user),
+                                db: AsyncSession = Depends(get_session)):
+    """The assets one matching vulnerability is open on that meet every pick (the ones its count counts)."""
+    return await p.run(u, db, 0, asset_of=str(vuln_id))
+
+
 @router.get("/priority-matrix/matches.csv")
 async def priority_matches_csv(p: _MatchPicks = Depends(), u: User = Depends(_tools_user), db: AsyncSession = Depends(get_session)):
     from api.core.csv_export import csv_response
     got = await p.run(u, db, CSV_ROWS)
-    rows = [[v["title"], v["cve"], v["severity"], v["cvss"], v["kev"], v["pentest"], v["exploit"], v["assets"]] for v in got["vulns"]]
+    rows = [[v["title"], v["cve"], v["severity"], v["cvss"], v["kev"], v["pentest"], v["exploit"], v["assets"], v["affected"]] for v in got["vulns"]]
     return csv_response("priority-matches", ["Vulnerability", "CVE", "Severity", "CVSS", "KEV", "Pentest exploited",
-                                             "Exploit available", "Matching assets"], rows)
+                                             "Exploit available", "Matching assets", "All open assets"], rows)

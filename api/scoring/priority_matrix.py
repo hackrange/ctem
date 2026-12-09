@@ -24,9 +24,18 @@ TARGETS = {
             "control. Check for compromise when technical impact is Total."},
     "Out-of-Cycle": {"days": 14, "kind": "remediate", "done": "Patched outside the normal cycle, and verified by rescan."},
     "Scheduled": {"days": 30, "kind": "remediate", "done": "Deployed in a planned window, and verified by rescan."},
-    "Track": {"days": 90, "kind": "review", "done": "Re-scored every 90 days and fixed through normal lifecycle "
+    "Track": {"days": 90, "kind": "review", "done": "Re-scored every {days} days and fixed through normal lifecycle "
               "work. Escalates at once if exploitation changes."},
 }
+DEFAULT_DAYS = {name: t["days"] for name, t in TARGETS.items()}
+
+
+def targets(days: dict | None = None) -> dict:
+    """TARGETS with an install's own days (api/core/priority_targets.py); the defaults when none are given."""
+    days = days or DEFAULT_DAYS
+    return {n: {**t, "days": days.get(n, t["days"]), "done": t["done"].replace("{days}", str(days.get(n, t["days"])))}
+            for n, t in TARGETS.items()}
+
 
 # Draft wording, not policy: swap in your asset classification policy's own words
 DEFINITIONS = {
@@ -97,11 +106,11 @@ class Assessment:
     low: int | None = None      # the levels these inputs could reach with any refinement
     high: int | None = None
 
-    def as_dict(self) -> dict:
+    def as_dict(self, days: dict | None = None) -> dict:
         d = asdict(self)
         if self.assessable:
             name = LEVELS[self.final]
-            d |= {"base_name": LEVELS[self.base], "final_name": name, "target": TARGETS[name]}
+            d |= {"base_name": LEVELS[self.base], "final_name": name, "target": targets(days)[name]}
         return d
 
 
@@ -147,13 +156,13 @@ def assess(exploitation: str | None, exposure: str | None, criticality: str | No
                       low=max(base - 1, bottom), high=min(base + 1, top))
 
 
-def reference() -> dict:
+def reference(days: dict | None = None) -> dict:
     """Everything the calculator page shows that isn't a result: the table, targets and wording."""
     return {
         "levels": list(LEVELS),
         "inputs": {"exploitation": list(EXPLOITATION), "exposure": list(EXPOSURE), "criticality": list(CRITICALITY),
                    "automatable": list(AUTOMATABLE), "impact": list(IMPACT)},
         "matrix": {e: {x: [LEVELS[v] for v in row] for x, row in by.items()} for e, by in MATRIX.items()},
-        "targets": TARGETS,
+        "targets": targets(days),
         "definitions": DEFINITIONS,
     }

@@ -18,16 +18,17 @@ _EXPLOIT = {"Active": "is being exploited in the wild", "Proof of concept": "has
 _EXPOSE = {"External": "is reachable from the internet", "Internal": "is reachable only from inside the network"}
 
 
-def _target(name: str) -> str:
-    t = pm.TARGETS[name]
+def _target(name: str, tg: dict) -> str:
+    t = tg[name]
     return f"review every {t['days']} days" if t["kind"] == "review" else f"remediate within {t['days']} days"
 
 
-def summary(inputs: dict, a: pm.Assessment, about: str) -> str:
+def summary(inputs: dict, a: pm.Assessment, about: str, days: dict | None = None) -> str:
     """The executive summary, in plain words. Every sentence comes from the inputs and the trace, nothing else."""
+    tg = pm.targets(days)
     final, base = pm.LEVELS[a.final], pm.LEVELS[a.base]
     what = f"This vulnerability ({about})" if about else "This vulnerability"
-    out = [f"{what} is rated {final}: {_target(final)}.",
+    out = [f"{what} is rated {final}: {_target(final, tg)}.",
            f"It {_EXPLOIT[inputs['exploitation']]}, the affected asset {_EXPOSE[inputs['exposure']]}, "
            f"and the asset's business criticality is {inputs['criticality'].lower()}."]
     if a.final != a.base:
@@ -37,7 +38,7 @@ def summary(inputs: dict, a: pm.Assessment, about: str) -> str:
         out.append(f"The Priority Matrix starts it at {base}, and it stays there ({a.limit[0].lower() + a.limit[1:]}).")
     else:
         out.append(f"The Priority Matrix rates it {base}, and the optional refinements don't change that.")
-    out.append(f"Done means: {pm.TARGETS[final]['done']}")
+    out.append(f"Done means: {tg[final]['done']}")
     return " ".join(out)
 
 
@@ -66,19 +67,64 @@ def _matrix(r: _Report, inputs: dict, a: pm.Assessment) -> Table:
     return t
 
 
-def build(inputs: dict, a: pm.Assessment, about: str, ref_id: str, meta: dict) -> bytes:
+PDF_ROWS = 50   # the PDF lists the most affected; the page's Export CSV has the rest
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n:,} {one if n == 1 else many}"
+
+
+def matches_line(m: dict | None) -> str:
+    """One sentence on what in the estate matches, for the summary and the list's heading."""
+    if m is None:
+        return ""
+    out = (f"{_plural(m['total_vulns'], 'open vulnerability', 'open vulnerabilities')} on "
+           f"{_plural(m['total_assets'], 'asset', 'assets')} match these inputs on one asset."
+           if m["total_vulns"] else "No open vulnerability matches these inputs right now.")
+    if m["not_assessable_assets"]:
+        out += (f" {_plural(m['not_assessable_assets'], 'asset', 'assets')} with these inputs have no business criticality, "
+                "so they were left out as not assessable.")
+    return out
+
+
+def _matches(r: _Report, m: dict) -> list:
+    """The matching vulnerabilities, most affected assets first: scanner text, so every cell goes through r.p."""
+    shown = m["vulns"][:PDF_ROWS]
+    note = matches_line(m)
+    if m["total_vulns"] > len(shown):
+        note += f" The {len(shown)} with the most affected assets are listed; Export CSV on the calculator has the rest."
+    flow = [r.p(note, "small"), r.p("Matching assets reads \"1 of 6,000\": the assets that meet every input, of all the open assets "
+                                    "that vulnerability is on. Active means KEV-listed, named by threat intelligence or proven by a pentest; "
+                                    "Automatable and Technical impact don't narrow this list.", "small")]
+    if not shown:
+        return _section(r, "MATCHING VULNERABILITIES", *flow)
+    def sig(v):
+        return ", ".join(x for x, on in (("KEV", v["kev"]), ("Pentest", v["pentest"]), ("Exploit", v["exploit"])) if on) or "None known"
+    rows = [[r.p(x, "small") for x in ("Vulnerability", "CVE", "Severity", "CVSS", "Exploitation", "Matching assets")]]
+    rows += [[r.p(v["title"], "cell", 300), r.p(v["cve"] or "", "cell", 40), r.p(v["severity"] or "", "cell", 20),
+              r.p("" if v["cvss"] is None else f"{float(v['cvss']):.1f}", "cell"), r.p(sig(v), "cell"), r.p(f"{v['assets']:,} of {v.get('affected', v['assets']):,}", "cell")]
+             for v in shown]
+    w = FRAME_W
+    return [*_section(r, "MATCHING VULNERABILITIES", *flow, Spacer(1, 4)),
+            _grid(rows, [w * 0.33, w * 0.17, w * 0.1, w * 0.07, w * 0.17, w * 0.16])]
+
+
+def build(inputs: dict, a: pm.Assessment, about: str, ref_id: str, meta: dict, days: dict | None = None,
+          matches: dict | None = None) -> bytes:
     font, bold, mono, uni = _fonts()
     r = _Report(uni, (font, bold, mono))
     sep = " &nbsp;·&nbsp; " if r.uni else " | "
     final, base = pm.LEVELS[a.final], pm.LEVELS[a.base]
-    t = pm.TARGETS[final]
+    tg = pm.targets(days)
+    t = tg[final]
     facts = [f"ID: {ref_id}" if ref_id else "", about, f"Assessed {meta['generated']}", f"Prepared by {meta['prepared_by']}", "Confidential"]
     story = [Spacer(1, 0.7 * 72), r.p("VULNERABILITY PRIORITY ASSESSMENT", "small"),
-             r.p(f"{final}: {_target(final)}", "title", 200),
+             r.p(f"{final}: {_target(final, tg)}", "title", 200),
              Paragraph(sep.join(r.t(x) for x in facts if x), r.s["meta"]), Spacer(1, 8),
              _kpis(r, [("Priority", final), ("Target", f"{t['days']} days" + (" (review)" if t["kind"] == "review" else "")),
                        ("Starting priority", base), ("Refinement", {1: "+1 level", -1: "-1 level"}.get(a.shift, "None"))])]
-    story += [r.p("EXECUTIVE SUMMARY", "h2"), _callout(r, [r.p(summary(inputs, a, about))], meta["accent_color"])]
+    said = summary(inputs, a, about, days) + (" " + matches_line(matches) if matches else "")
+    story += [r.p("EXECUTIVE SUMMARY", "h2"), _callout(r, [r.p(said)], meta["accent_color"])]
 
     labels = (("exploitation", "Exploitation"), ("exposure", "Asset exposure"), ("criticality", "Asset criticality"),
               ("automatable", "Automatable"), ("impact", "Technical impact"))
@@ -90,7 +136,7 @@ def build(inputs: dict, a: pm.Assessment, about: str, ref_id: str, meta: dict) -
             [r.p("1. Starting priority", "cell"), r.p(f"{base}, from the Priority Matrix", "cell")],
             [r.p("2. Refinement", "cell"), r.p(a.modifier, "cell")],
             [r.p("3. Cap or floor", "cell"), r.p("None applied" if a.limit == "none" else a.limit, "cell")],
-            [r.p("4. Final priority", "cell"), r.p(f"{final}: {_target(final)}", "cell")]]
+            [r.p("4. Final priority", "cell"), r.p(f"{final}: {_target(final, tg)}", "cell")]]
     story += _section(r, "HOW THIS WAS DECIDED", _grid(rows, [FRAME_W * 0.28, FRAME_W * 0.72]))
 
     story += _section(r, "RISK MATRIX", r.p("Starting priority by likelihood (exploitation and exposure, likeliest first) and impact "
@@ -98,9 +144,11 @@ def build(inputs: dict, a: pm.Assessment, about: str, ref_id: str, meta: dict) -
                       Spacer(1, 4), _matrix(r, inputs, a))
 
     rows = [[r.p(x, "small") for x in ("Priority", "Target", "Done means")]]
-    rows += [[r.p(n + (" (this one)" if n == final else ""), "cell"), r.p(_target(n).capitalize(), "cell"), r.p(pm.TARGETS[n]["done"], "cell")]
+    rows += [[r.p(n + (" (this one)" if n == final else ""), "cell"), r.p(_target(n, tg).capitalize(), "cell"), r.p(tg[n]["done"], "cell")]
              for n in reversed(pm.LEVELS)]
     story += _section(r, "REMEDIATION TARGETS", _grid(rows, [FRAME_W * 0.2, FRAME_W * 0.24, FRAME_W * 0.56]))
+    if matches is not None:
+        story += _matches(r, matches)
     story += [Spacer(1, 10), r.p(
         "How the priority is set: exploitation, asset exposure and asset criticality give the starting priority. Automatable Yes with "
         "Total technical impact raises it one level; Automatable No with Partial impact lowers it one level; any other mix changes "

@@ -58,6 +58,7 @@ SECTIONS: dict[str, list[Perm]] = {
     ],
     "Tools": [
         Perm("tools.use", "Tools: the vulnerability Priority Calculator", ("cyber",)),
+        Perm("tools.targets", "Tools: change the Priority Calculator's days per outcome", ()),
     ],
     "Alerts and threat hunt": [
         Perm("threat.alerts", "Work alerts: triage, allow lists, AI analysis, SIEM push", ("cyber",)),

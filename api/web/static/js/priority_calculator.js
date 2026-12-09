@@ -166,6 +166,7 @@
     if (n < 3) { showEmpty(n); return; }
     const q = new URLSearchParams();
     GROUPS.forEach((g) => q.set(g.key, state[g.key]));
+    $('pc-result').setAttribute('aria-busy', 'true');
     try {
       const resp = await fetch(API + '/assess?' + q, { headers: { Accept: 'application/json' } });
       if (!resp.ok) throw new Error(String(resp.status));
@@ -173,6 +174,8 @@
       if (mine === seq && r.assessable) { draw(r); PriorityRiskMatrix.mark(state, r); }
     } catch (_) {
       if (mine === seq) { showEmpty(n); toast('Could not work out the priority. Try again.', 'error'); }
+    } finally {
+      if (mine === seq) $('pc-result').setAttribute('aria-busy', 'false');
     }
   }
 
@@ -200,10 +203,8 @@
   // ── how it works: the table, targets, wording ──
   function buildAbout() {
     PriorityRiskMatrix.build(ref, phrase);
-    const targets = $('pc-targets');
-    ref.levels.slice().reverse().forEach((name) => targets.append(el('dt', null, name), el('dd', null, phrase(name))));
-    const crit = $('pc-crit');
-    ref.inputs.criticality.forEach((c) => crit.append(el('dt', null, c), el('dd', null, ref.definitions.criticality[c])));
+    $('pc-targets').replaceChildren(...ref.levels.slice().reverse().flatMap((name) => [el('dt', null, name), el('dd', null, phrase(name))]));
+    $('pc-crit').replaceChildren(...ref.inputs.criticality.flatMap((c) => [el('dt', null, c), el('dd', null, ref.definitions.criticality[c])]));
   }
 
   // ── summary, copy, print ──
@@ -307,6 +308,8 @@
     buildInputs();
     buildLadder();
     buildAbout();
+    // admins change the days per outcome: everything shown redraws with the saved days
+    PriorityDays.init(ref, (targets) => { ref.targets = targets; buildAbout(); update(); });
     wireActions();
     setPicks(fromLink(link));
     // the scope only labels the result: redraw that label and the link, no new answer needed
