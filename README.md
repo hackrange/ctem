@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.81.0  
+> Version: 1.81.1  
 > License: MIT
 
 ## Install
@@ -147,7 +147,7 @@ Every source is matched to the same device row by host name, however it spells i
 | Palo Alto NGFW | Firewall | Policy data, block events |
 | Fortinet | Firewall | Policy data |
 | Zscaler (OneAPI, read only) | Network / SSE | Client Connector coverage gaps (no agent or a silent one on workstations CTEM sees), ZIA policy weaknesses (risky URL categories allowed, broad SSL bypass, any-to-any firewall rules, DLP off or monitor only), admin sign-in and super admins, ZDX reporting; each agent's ZIA, ZPA and ZDX health (Zscaler's service-status export, read once a day because Zscaler allows it three times a day); the asset's Zscaler tab (see below); one token POST then allow-listed GETs only |
-| Grip Security | SaaS | Shadow IT, SaaS risk, identity threats. A brute-force sign-in alert shows the real person (by the Okta user it names, else the email), and with Okta connected, where it happened from Okta's System Log: the sign-in tries with IP, city and device, the apps opened right after, and whether it looks like the person mistyping, their phone with an old saved password, or a guess from another country. An alert about someone CTEM can't name is left out of hunts |
+| Grip Security | SaaS | Shadow IT, SaaS risk, identity threats. A brute-force sign-in alert shows the real person (by the Okta user it names, else the email), and with Okta connected, where it happened from Okta's System Log: the sign-in tries with IP, city and device, the apps opened right after, and whether it looks like the person mistyping, their phone with an old saved password, or a guess from another country. Grip's identity alerts stay on the Identity page and count toward a person's identity risk and the identity alert check, but threat hunts and investigations don't read them: its brute-force alert is most often the person mistyping, so hunts use the identity provider's own detections |
 | Okta (read only) | Identity provider | Who signs in on each Windows and macOS computer (Okta Verify), so a workstation with no EDR still gets its user; the phone each person's SMS or voice MFA factor reaches, their factors and account state; computer posture (disk encryption, TPM, managed, serial); posture findings (no or phishable-only MFA, unencrypted computers, computers with no EDR, computers only Okta knows, one name claimed by two serial numbers); System Log threats (ThreatInsight, denied pushes, lockouts, suspicious-activity reports, breached credentials, admin role grants, MFA resets); who holds which app and their last sign-in to each (app lists weekly, SSO sign-ins 90 days back). GETs on an allow-list of paths on the org's own host only. The device pull runs on its own interval (weekly by default) |
 | ServiceNow | ITSM + CMDB | Ticket creation, CMDB export |
 | UPS, FedEx, USPS, DHL | Shipment tracking | Delivery status of shipped assets in Asset Management (read only: each carrier's OAuth token request and, for FedEx, its tracking lookup are the only POSTs, on an allow-list) |

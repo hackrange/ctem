@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.81.1] - 2026-12-10
+
+### Changed
+- **Threat hunts and investigations no longer read Grip's identity alerts.** Grip's brute-force alert fires on a few failed sign-in tries followed by a success, which is most often the person mistyping a password or a phone with an old saved one, so a hunt could write routine sign-ins up as account takeovers. Hunts now read only the identity provider's own detections (Okta's). Grip's alerts still show on the Identity page and still count toward each person's identity risk and the identity alert check.
+
 ## [1.81.0] - 2026-12-10
 
 ### Added

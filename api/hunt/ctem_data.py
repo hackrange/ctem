@@ -61,7 +61,7 @@ TABLES: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
         {"source": "eq", "hostname": "like", "text": "like"},
     ),
     "identity_threats": (
-        "Identity alerts from SaaS/identity tools (risky sign-ins, brute force, token theft), with the real person. "
+        "Identity alerts from the identity provider's own detections (risky sign-ins, brute force, token theft), with the real person. "
         "Sign-ins open-ctem judged the person's own (mistyped, their city or their phone) are left out; the Identity page lists them",
         {"source": "tool", "threat_type": "kind", "severity": "severity", "status": "open/closed",
          "user": "the person (name <email>)", "title": "alert", "target": "the sign-in or app attacked",
@@ -95,12 +95,14 @@ def describe(counts: dict[str, int], only: set[str] | None = None) -> str:
 
 
 async def row_counts(db: AsyncSession) -> dict[str, int]:
+    from api.core.identity_threat_view import NOT_FOR_HUNTS as _NOT_FOR_HUNTS
     q = {
         "devices": select(func.count()).select_from(Device),
         "users": select(func.count()).select_from(User).where(User.is_local == False),  # noqa: E712
         "findings": select(func.count()).select_from(Finding),
         "alerts": select(func.count()).select_from(AppSetting).where(AppSetting.key.like("threat_alert_%")),
-        "identity_threats": select(func.count()).select_from(IdentityThreat),
+        "identity_threats": select(func.count()).select_from(IdentityThreat).where(
+            IdentityThreat.source.not_in(_NOT_FOR_HUNTS)),
         "attack_paths": select(func.count()).select_from(AttackPath),
     }
     return {k: (await db.execute(v)).scalar() or 0 for k, v in q.items()}
@@ -196,7 +198,8 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
         return await _alerts(db, f, limit, keep)
 
     if table == "identity_threats":
-        stmt = select(IdentityThreat)
+        from api.core import identity_threat_view as itv
+        stmt = select(IdentityThreat).where(IdentityThreat.source.not_in(itv.NOT_FOR_HUNTS))
         for k, v in f.items():
             if k == "user":   # the stored name is masked: match the directory person's email hashes too
                 stmt = stmt.where(or_(_match(IdentityThreat.user_display, v, how[k]),
@@ -205,7 +208,6 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
             col = {"source_ip": IdentityThreat.source_ip, "severity": IdentityThreat.severity}[k]
             stmt = stmt.where(_match(col, v, how[k]))
         # Read twice the limit: alerts about someone CTEM can't name are left out (masked, nobody can act on them)
-        from api.core import identity_threat_view as itv
         rows = (await db.execute(stmt.order_by(IdentityThreat.detected_at.desc()).limit(limit * 2))).scalars().all()
         who = await itv.people(db, rows)
         shared = await _people_per_ip(db, {t.source_ip for t in rows if t.source_ip})

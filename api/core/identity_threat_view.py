@@ -109,6 +109,12 @@ async def people(db, threats) -> dict:
     return {str(t.id): by_okta.get(okta_ids.get(str(t.id))) or by_hash.get(t.user_email_hash) for t in threats}
 
 
+# Sources whose identity alerts never feed a hunt or an investigation. Grip's brute-force alert fires on a few failed
+# tries followed by a success, which is most often the person mistyping a password, so it reads as an attack when it
+# isn't. Its alerts stay on the Identity page; a hunt uses the identity provider's own detections instead.
+NOT_FOR_HUNTS = ("grip",)
+
+
 def unresolved(t, person) -> bool:
     """A Grip alert about someone CTEM can't name: masked, so nobody can act on it."""
     return t.source == "grip" and person is None
