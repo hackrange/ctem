@@ -59,22 +59,24 @@ window.RiskModel = (() => {
 
   function render() {
     const s = data.settings, d = data.defaults;
-    pane().innerHTML = `<div class="panel" style="padding:16px;max-width:820px">
+    pane().innerHTML = `<div class="panel" style="padding:16px">
       <h2 class="panel__title" style="margin:0 0 6px">Risk model</h2>
       <p class="text-sm text-muted" style="margin:0 0 12px">How each finding is scored. Risk-based scoring ranks by how likely a flaw
         is to be exploited, whether an attacker can reach it on that host, and what it would cost, then by the protections in place
         (the EDR and what its policy blocks). The classic model weighs the CVE itself. Saving rescores every device; that takes a few minutes.</p>
       <label class="tk-radio" style="margin-bottom:12px"><input type="checkbox" id="rm-on"${s.enabled ? ' checked' : ''}> Risk-based scoring
         <span class="text-sm text-muted">(off: the classic CVE-weighted score)</span></label>
-      ${group('weights', s.weights, d.weights)}${group('likelihood', s.likelihood, d.likelihood)}
-      ${group('reachability', s.reachability, d.reachability)}${group('impact', s.impact, d.impact)}
-      <label class="tk-radio" style="margin:4px 0 8px"><input type="checkbox" id="rm-ev"${s.evidence_on ? ' checked' : ''}> Evidence over theory
+      <div class="rm-groups">
+        ${group('weights', s.weights, d.weights)}${group('likelihood', s.likelihood, d.likelihood)}
+        ${group('reachability', s.reachability, d.reachability)}${group('impact', s.impact, d.impact)}
+      </div>
+      <label class="tk-radio" style="margin:12px 0 8px"><input type="checkbox" id="rm-ev"${s.evidence_on ? ' checked' : ''}> Evidence over theory
         <span class="text-sm text-muted">(uses CISA's ratings, NodeZero's proof and public exploits; needs risk-based scoring)</span></label>
-      ${group('evidence', s.evidence, d.evidence)}
-      <p id="rm-msg" class="text-sm" role="status" style="min-height:1.2em"></p>
-      <div style="display:flex;gap:8px">
+      <div class="rm-groups">${group('evidence', s.evidence, d.evidence)}</div>
+      <div class="rm-bar">
         <button type="button" class="btn btn--primary btn--sm" id="rm-save">Save and rescore</button>
         <button type="button" class="btn btn--ghost btn--sm" id="rm-reset"${data.is_default ? ' disabled' : ''}>Reset to defaults</button>
+        <p id="rm-msg" class="text-sm" role="status" style="min-height:1.2em"></p>
       </div></div>`;
     document.getElementById('rm-save').onclick = save;
     document.getElementById('rm-reset').onclick = reset;

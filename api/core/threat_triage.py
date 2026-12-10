@@ -1,5 +1,6 @@
 """Needs attention on Cyber Threats: each rolled-up row gets a rank from what CTEM already knows (no AI), then a verdict
-from an enabled Threat Curated Rule of kind triage (free), else a saved AI verdict for its pattern
+from an enabled Threat Curated Rule of kind triage (free), else a built-in one for routine activity (an installer
+clearing restore points, a lone port scan: api/core/threat_expected.py), else a saved AI verdict for its pattern
 (api/core/threat_triage_ai.py). Rows nothing settles stay unjudged, ranked by the signals alone."""
 from __future__ import annotations
 
@@ -81,6 +82,12 @@ async def rank(db, rows: list[dict], alerts: list[dict]) -> None:
     by_pattern = {}
     for x in await triage_rules(db):   # one look-up per row, not one regex run per rule
         by_pattern.setdefault((x.match.get("source"), str(x.match.get("pattern") or "").lower()), []).append(x)
+    from api.core import threat_expected as te
+    members = {i for r in rows for i in (r.get("group_ids") or [r["id"]])}
+    installs = await te.judgements(db, [a for a in alerts if a["id"] in members], alerts)   # every alert a row stands for
+    on_host, by_id = {}, {a["id"]: a for a in alerts}
+    for a in alerts:
+        on_host.setdefault(((a.get("hostname") or "").strip().lower(), (a.get("detected_at") or "")[:10]), []).append(a)
     for r in rows:
         host, day = (r.get("hostname") or "").strip().lower(), (r.get("detected_at") or "")[:10]
         ext = exposed.get(host_key(r.get("hostname"))) if r.get("hostname") else None
@@ -98,12 +105,32 @@ async def rank(db, rows: list[dict], alerts: list[dict]) -> None:
             signals.append("Internet-facing host")
         t = {"score": score, "signals": signals, "verdict": None, "by": None, "reason": None, "internet_facing": ext}
         rule = next((x for x in by_pattern.get((r.get("source"), pattern(r).lower()), ()) if matches(x.match or {}, r, ext)), None)
+        mine = set(r.get("group_ids") or [r["id"]])
+        expected, j = None, None
+        js = [installs.get(i) for i in mine]
+        j = next((x for x in js if x and x.get("shape") and not x["expected"]), None) or next((x for x in js if x and x.get("shape")), None)
+        if j is not None and not all(x and x.get("expected") for x in js):
+            j = {**j, "expected": False}   # one alert in the row that isn't proven keeps the whole row in front of a person
+        if j is not None:
+            if j["expected"]:
+                expected = j["reason"]
+            else:   # looks like an install but isn't proven: say what's missing or wrong, and keep it in front of a person
+                signals.append(f"Looks like an install, but: {'; '.join(j['concerns'])}" if j["concerns"] else
+                               "Looks like an install, but not confirmed: it needs Falcon rating the file common and "
+                               "update downloads or a patch that day" + (f" (has: {j['proofs'][0]})" if j["proofs"] else ""))
+            expected = expected if rule is None else None
+        elif rule is None and te.is_scan(r) and host:   # every alert the row stands for must be a lone scan of this host
+            others = [a for a in on_host.get((host, day), []) if a["id"] not in mine]
+            each = [te.lone_scan(by_id[i], others) if i in by_id else None for i in mine]
+            expected = each[0] if each and all(each) else None
         if rule is not None:
             t.update(verdict=rule.match["verdict"], by="rule", reason=rule.match["reason"], rule_id=str(rule.id), rule_name=rule.name)
+        elif expected:
+            t.update(verdict="benign", by="expected", reason=expected)
         elif (saved := ai.get(pkey(r))) and saved.get("verdict") in ("escalate", "investigate", "benign"):
             t.update(verdict=saved["verdict"], by="ai", reason=str(saved.get("reason") or "")[:300])
         t["score"] += {"escalate": 40, "investigate": 10,
-                       "benign": -40 if t["by"] == "rule" else 0 if signals else -15}.get(t["verdict"], 0)
+                       "benign": -40 if t["by"] in ("rule", "expected") else 0 if signals else -15}.get(t["verdict"], 0)
         r["triage"] = t
 
 
@@ -111,7 +138,9 @@ def needs_attention(row: dict, now: datetime | None = None) -> bool:
     t = row.get("triage") or {}
     if (row.get("status") or "") in CLOSED or row.get("accepted"):
         return False
-    if t.get("verdict") == "benign" and (t.get("by") == "rule" or ((row.get("severity") or "") not in ("critical", "high")
+    if t.get("by") == "expected" and (row.get("severity") or "") == "critical":
+        pass   # a built-in check never takes a critical alert out of view; only a person's rule can
+    elif t.get("verdict") == "benign" and (t.get("by") in ("rule", "expected") or ((row.get("severity") or "") not in ("critical", "high")
                                                                    and not t.get("signals"))):
         return False   # alert text can try to talk the AI into benign: only a rule a person turned on drops a serious or corroborated row
     cut = ((now or datetime.now(timezone.utc)) - timedelta(days=RECENT_DAYS)).isoformat()[:10]

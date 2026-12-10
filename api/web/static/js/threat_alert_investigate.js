@@ -4,7 +4,7 @@
 (function () {
   const API = '/api/v1/threat/alerts/investigate';
   const $ = id => document.getElementById(id);
-  const LEVEL = { immediate: 'var(--severity-critical)', investigate: 'var(--severity-medium)', low: 'var(--severity-low)' };
+  const LEVEL = { immediate: 'var(--severity-critical)', investigate: 'var(--severity-medium)', low: 'var(--severity-low)', widespread: 'var(--severity-low)' };
   const LABELS = {
     action: 'Action', threatname: 'Threat', threatcat: 'Threat category', threat_severity: 'Tool severity', threat_score: 'Threat score',
     ipsrulelabel: 'IPS rule', rulelabel: 'Firewall rule', destcountry: 'Destination country', nwapp: 'Application', nwsvc: 'Service',
@@ -25,7 +25,7 @@
   function result(d) {
     const v = d.verdict || {};
     const pick = (src, names) => Object.fromEntries(Object.entries(names).map(([k, label]) => [label, src[k]]));
-    const checks = (d.checks || []).map(c => `<li style="margin:4px 0"><span class="chip ${c.found ? (c.strong ? 'chip--critical' : 'chip--medium') : 'chip--low'}">${c.found ? 'Yes' : 'No'}</span>
+    const checks = (d.checks || []).map(c => `<li style="margin:4px 0"><span class="chip ${c.found ? (c.strong ? 'chip--critical' : c.key === 'run_key_routine' ? 'chip--low' : 'chip--medium') : 'chip--low'}">${c.found ? 'Yes' : 'No'}</span>
       ${esc(c.label)}${c.events.length ? table(['Time', 'Process', 'Started by', 'Command line or file'], c.events.map(e => [e.time, e.process, e.parent, e.command_line || e.file])) : ''}</li>`).join('');
     const spread = d.spread ? `${d.spread.count || 0} time(s) for ${d.spread.users || 0} people on ${d.spread.hosts || 0} hosts in the last 7 days` : '';
     return `
@@ -35,7 +35,7 @@
       ${h('Who and where')}${grid(dl(pick(d.who || {}, WHO)))}
       ${Object.keys(d.source || {}).length ? h('What the tool saw') + grid(dl(Object.fromEntries(Object.entries(d.source)
         .filter(([k]) => LABELS[k]).map(([k, x]) => [LABELS[k], x])))) : ''}
-      ${spread ? `<p class="text-sm">Same detection: ${esc(spread)}</p>` : ''}
+      ${spread ? `<p class="text-sm">Same site or detection: ${esc(spread)}</p>` : ''}${(d.new_software || []).length ? `<p class="text-sm">New on this host and not approved: ${d.new_software.map(x => `${esc(x.title)}${x.vendor ? ` (${esc(x.vendor)})` : ''}, first seen ${esc(x.first_seen || '?')}, on ${esc(x.computers)} computer${x.computers === 1 ? '' : 's'}${x.status === 'unauthorized' ? ', unauthorized' : ''}`).join('; ')}</p>` : ''}
       ${h('Did anything run on the host? (30 minutes either side)')}
       ${d.telemetry == null ? '<p class="text-sm text-muted">Endpoint events could not be searched.</p>' : `<p class="text-sm text-muted">${esc(String(d.telemetry))} processes started on the host in that hour.</p>`}
       <ul style="list-style:none;padding:0;margin:0">${checks}</ul>

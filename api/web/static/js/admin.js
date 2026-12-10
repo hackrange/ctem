@@ -20,8 +20,27 @@ function switchTab(name) {
   if (name === 'tags' && window.TagRoles) TagRoles.load();
   if (name === 'risk' && window.RiskModel) RiskModel.load();
   if (name === 'risk' && window.CloudAccounts) CloudAccounts.load();
+  if (name === 'risk' && window.TrustedNetworks) TrustedNetworks.load();
   if (name === 'util' && window.AdminUtilization) AdminUtilization.load();
 }
+
+// The Risk tab's sections: one at a time, kept in the link (/admin#risk/cloud)
+const RISK_SECTIONS = ['model', 'cloud', 'trusted'];
+function riskSection(name) {
+  if (!RISK_SECTIONS.includes(name)) name = 'model';
+  document.querySelectorAll('[data-risk]').forEach(b => {
+    const on = b.dataset.risk === name;
+    b.classList.toggle('tab-btn--active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  document.querySelectorAll('[data-risk-pane]').forEach(p => { p.hidden = p.dataset.riskPane !== name; });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-risk]');
+  if (!b) return;
+  riskSection(b.dataset.risk);
+  history.replaceState(null, '', '#risk' + (b.dataset.risk === 'model' ? '' : '/' + b.dataset.risk));
+});
 
 // Tabs are links (/admin#roles) so the SSO page and bookmarks can open one directly
 document.addEventListener('click', e => {
@@ -32,8 +51,9 @@ document.addEventListener('click', e => {
   history.replaceState(null, '', '#' + t.dataset.tab);
 });
 document.addEventListener('DOMContentLoaded', () => {
-  const want = location.hash.slice(1);
+  const [want, section] = location.hash.slice(1).split('/');
   if (want !== 'users' && PANES.includes(want)) switchTab(want);
+  if (want === 'risk') riskSection(section);
 });
 
 // ── Data loaders ──────────────────────────────────────────────────────────────

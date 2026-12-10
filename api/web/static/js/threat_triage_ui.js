@@ -17,8 +17,8 @@
     const why = [t.reason, ...(t.signals || [])].filter(Boolean).join('\n');
     if (!t.verdict) return t.signals && t.signals.length ? `<span class="text-sm text-muted" title="${esc(why)}">${esc(t.signals[0])}</span>` : '';
     const [label, cls] = VERDICT[t.verdict] || ['', ''];
-    const by = t.by === 'rule' ? `Rule: ${t.rule_name || ''}` : 'AI';
-    return `<span class="chip ${cls}" title="${esc(`${by}\n${why}`)}">${esc(label)}</span> <span class="text-xs text-muted">${esc(t.by === 'rule' ? 'rule' : 'AI')}</span>`;
+    const by = t.by === 'rule' ? `Rule: ${t.rule_name || ''}` : t.by === 'expected' ? 'Built-in check for routine activity' : 'AI';
+    return `<span class="chip ${cls}" title="${esc(`${by}\n${why}`)}">${esc(label)}</span> <span class="text-xs text-muted">${esc(t.by === 'rule' ? 'rule' : t.by === 'expected' ? 'expected' : 'AI')}</span>`;
   }
 
   function repeats(a) {
@@ -27,7 +27,9 @@
 
   function suppressedNote(a) {
     const s = a.suppressed;
-    return s ? ` <span class="chip chip--low" title="${esc(`Suppressed by ${s.by} ${s.at ? s.at.slice(0, 16).replace('T', ' ') : ''}${s.reason ? `: ${s.reason}` : ''}`)}">Suppressed</span>` : '';
+    const how = s && s.rule ? 'by a rule from' : 'by';
+    const undo = s && s.rule ? '\nTo show these again, turn the rule off on the alert page.' : '';
+    return s ? ` <span class="chip chip--low" title="${esc(`Suppressed ${how} ${s.by} ${s.at ? s.at.slice(0, 16).replace('T', ' ') : ''}${s.reason ? `: ${s.reason}` : ''}${undo}`)}">${s.rule ? 'Suppressed by rule' : 'Suppressed'}</span>` : '';
   }
 
   function box(a) {

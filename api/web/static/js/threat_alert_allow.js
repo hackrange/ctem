@@ -1,5 +1,6 @@
-// Cyber Threats > alert: accept it (the allow list), so it raises no more hunt, hourly-check or SIEM findings. The
-// entry is this detection, narrowed by whatever the person keeps ticked (host, process, parent process, file, hash), with a reason and an
+// Cyber Threats > alert: a rule for alerts like it (the allow list): accept (no more hunt, hourly-check or SIEM findings),
+// suppress (that, and hidden from the list) or change their severity. The detection is this alert's name or the same name
+// from any address or host, narrowed by whatever the person keeps (host, address, process, parent process, file, hash), with a reason and an
 // end date. Rules in api/core/alert_allow.py; everything goes through esc().
 (() => {
   const $ = id => document.getElementById(id);
@@ -12,12 +13,17 @@
   const inDays = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 
   function shown(e) {
-    const scope = [['host', e.hostname], ['process', e.process], ['parent process', e.parent], ['file', e.file], ['hash', e.sha256]].filter(x => x[1]);
-    $('al-allow').innerHTML = `<p style="margin:0 0 6px"><span class="chip chip--low">Accepted</span>
+    const scope = [['host', e.hostname], ['address', e.remote_ip], ['process', e.process], ['parent process', e.parent], ['file', e.file], ['hash', e.sha256]].filter(x => x[1]);
+    const act = e.action || 'accept';
+    const label = { accept: 'Accepted', suppress: 'Suppressed', severity: `Severity set to ${e.set_severity}` }[act] || 'Accepted';
+    const effect = { accept: 'It raises no hunt, hourly-check or SIEM findings; the alert itself stays in the list.',
+                     suppress: 'It raises no hunt, hourly-check or SIEM findings and is hidden from the list (see Suppressed).',
+                     severity: 'It stays in the list at this severity; the tool\'s own severity is shown beside it.' }[act] || '';
+    $('al-allow').innerHTML = `<p style="margin:0 0 6px"><span class="chip chip--low">${esc(label)}</span>
         by ${esc(e.created_by)} until ${esc(new Date(e.expires_at).toLocaleDateString())}: ${esc(e.reason)}</p>
-      <p class="text-sm text-muted" style="margin:0 0 8px">Matches the detection${scope.length ? ` when ${scope.map(([k, v]) => `${esc(k)} is ${esc(v)}`).join(', ')}` : ' anywhere'}.
-        It raises no hunt, hourly-check or SIEM findings; the alert itself stays here. Matched ${esc(e.hits)} time${e.hits === 1 ? '' : 's'}.</p>
-      <button type="button" class="btn btn--ghost btn--sm" id="al-allow-off">Stop accepting it</button>`;
+      <p class="text-sm text-muted" style="margin:0 0 8px">Matches <span class="text-mono">${esc(e.title)}</span>${scope.length ? ` when ${scope.map(([k, v]) => `${esc(k)} is ${esc(v)}`).join(', ')}` : ' anywhere'}.
+        ${esc(effect)} Matched ${esc(e.hits)} time${e.hits === 1 ? '' : 's'}.</p>
+      <button type="button" class="btn btn--ghost btn--sm" id="al-allow-off">Turn this rule off</button>`;
     $('al-allow-off').addEventListener('click', async () => {
       try { await call(`/api/v1/threat/allow/${encodeURIComponent(e.id)}`, { method: 'PUT', body: JSON.stringify({ enabled: false }) }); location.reload(); }
       catch (err) { $('al-allow').insertAdjacentHTML('beforeend', `<p class="text-sm" style="color:var(--severity-critical)">${esc(err.message)}</p>`); }
@@ -29,18 +35,41 @@
     try { s = await call(`/api/v1/threat/allow/suggest?id=${encodeURIComponent(a.id)}`); } catch (e) { return; }
     const opt = (k, label, v, on) => (v ? `<label class="text-sm" style="display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere">
         <input type="checkbox" data-k="${esc(k)}" data-v="${esc(v)}"${on ? ' checked' : ''}> <span>Only when the ${esc(label)} is <span class="text-mono">${esc(v)}</span></span></label>` : '');
-    $('al-allow').innerHTML = `<p class="text-sm text-muted" style="margin:0 0 8px">Accept <b>${esc(s.title)}</b> as expected here, so it raises
-        no more hunt, hourly-check or SIEM findings. The alert stays in CTEM and in ${esc(s.source || 'the tool')}. Keep it narrow:</p>
-      <div style="display:grid;gap:6px;margin-bottom:10px">${opt('hostname', 'host', s.hostname, true)}${opt('process', 'process', s.process, true)}${opt('parent', 'parent process', s.parent, true)}
-        ${opt('file', 'file', s.file, !!s.file)}${opt('sha256', 'process hash', s.sha256, false)}</div>
-      <label class="text-sm">Why it's acceptable (at least 10 characters)
-        <textarea id="al-allow-reason" class="form-input" rows="2" maxlength="1000" style="margin-top:4px" placeholder="For example: the backup agent reads LSASS by design (change CHG0012345)"></textarea></label>
+    const radio = (name, v, text, on) => `<label class="text-sm" style="display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere">
+        <input type="radio" name="${esc(name)}" value="${esc(v)}"${on ? ' checked' : ''}> <span>${text}</span></label>`;
+    const sevs = ['critical', 'high', 'medium', 'low', 'informational'];
+    $('al-allow').innerHTML = `<p class="text-sm text-muted" style="margin:0 0 8px">Make a rule for this alert and every future alert that matches it. Untick the host to cover the same detection on every host (admins only). The alerts stay in CTEM and in ${esc(s.source || 'the tool')}.</p>
+      <div style="display:grid;gap:6px;margin-bottom:10px">
+        <b class="text-sm">Detection</b>
+        ${s.template ? radio('al-det', 'template', `This detection from any address or host: <span class="text-mono">${esc(s.template)}</span>`, true) : ''}
+        ${radio('al-det', 'title', `Exactly this alert's name: <span class="text-mono">${esc(s.title)}</span>`, !s.template)}
+        <b class="text-sm" style="margin-top:4px">Where</b>
+        ${opt('hostname', 'host', s.hostname, true)}
+        ${(s.addresses || []).length ? radio('al-ip', '', 'From any address', false) + s.addresses.map((ip, i) => radio('al-ip', ip, `Only from <span class="text-mono">${esc(ip)}</span>`, i === 0)).join('') : ''}
+        ${opt('process', 'process', s.process, true)}${opt('parent', 'parent process', s.parent, true)}
+        ${opt('file', 'file', s.file, !!s.file)}${opt('sha256', 'process hash', s.sha256, false)}
+        <b class="text-sm" style="margin-top:4px">What to do</b>
+        ${radio('al-act', 'accept', 'Accept: keep it in the list, but it raises no hunt, hourly-check or SIEM findings', false)}
+        ${radio('al-act', 'suppress', 'Suppress: also hide it from the list (it stays under Suppressed)', true)}
+        ${radio('al-act', 'severity', `Change its severity to <select id="al-allow-sev" class="form-input" style="width:auto;display:inline-block;padding:2px 6px">${sevs.map(v => `<option value="${v}"${v === 'informational' ? ' selected' : ''}>${v}</option>`).join('')}</select> for this alert and every one like it from now on (it learns: new ones arrive at this severity), and keep them in the list`, false)}
+      </div>
+      <label class="text-sm">Why (at least 10 characters)
+        <textarea id="al-allow-reason" class="form-input" rows="2" maxlength="1000" style="margin-top:4px" placeholder="For example: this server is open to the internet, so scans from bad addresses are expected"></textarea></label>
       <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:8px">
         <label class="text-sm">Until<input id="al-allow-until" class="form-input" type="date" value="${inDays(['critical', 'high'].includes(a.severity) ? 30 : 90)}" min="${inDays(1)}" max="${inDays(366)}" style="margin-top:4px"></label>
-        <button type="button" class="btn btn--primary btn--sm" id="al-allow-save">Accept this alert</button>
+        <button type="button" class="btn btn--primary btn--sm" id="al-allow-save">Save rule</button>
         <span id="al-allow-msg" class="text-sm"></span></div>`;
+    const picked = name => { const el = $('al-allow').querySelector(`input[name="${name}"]:checked`); return el ? el.value : null; };
     $('al-allow-save').addEventListener('click', async () => {
-      const body = { title: s.title, source: s.source || null, reason: $('al-allow-reason').value.trim(), expires_on: $('al-allow-until').value };
+      const act = picked('al-act') || 'accept';
+      const body = { title: picked('al-det') === 'template' && s.template ? s.template : s.title, source: s.source || null,
+                     action: act, reason: $('al-allow-reason').value.trim(), expires_on: $('al-allow-until').value };
+      if (act === 'severity') body.set_severity = $('al-allow-sev').value;
+      const ip = picked('al-ip');
+      if (ip) {   // one address: it stays in the detection's name, where it stood
+        body.remote_ip = ip;
+        if (body.title !== s.title && s.keep && s.keep[ip]) body.title = s.keep[ip];
+      }
       $('al-allow').querySelectorAll('input[data-k]').forEach(c => { if (c.checked) body[c.dataset.k] = c.dataset.v; });
       try { await call('/api/v1/threat/allow', { method: 'POST', body: JSON.stringify(body) }); location.reload(); }
       catch (err) { $('al-allow-msg').textContent = err.message; $('al-allow-msg').style.color = 'var(--severity-critical)'; }
@@ -51,7 +80,7 @@
     if (!a.title) return;
     $('al-allow-panel').style.display = '';
     if (a.accepted_by) shown(a.accepted_by);
-    else $('al-allow').innerHTML = '<button type="button" class="btn btn--ghost btn--sm" id="al-allow-start">Accept this alert…</button>';
+    else $('al-allow').innerHTML = '<button type="button" class="btn btn--ghost btn--sm" id="al-allow-start">Accept, suppress or re-rate alerts like this…</button>';
     const start = $('al-allow-start');
     if (start) start.addEventListener('click', () => form(a));
   }

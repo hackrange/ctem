@@ -28,8 +28,9 @@ def _place(s: dict) -> str:
     return ", ".join(x for x in (s.get("city"), s.get("region"), s.get("country")) if x)
 
 
-def where(t) -> dict:
-    """The target, the source and the failures behind one alert; only what's known."""
+def where(t, trusted=()) -> dict:
+    """The target, the source and the failures behind one alert; only what's known. trusted: the company's own
+    networks (api/core/trusted_networks.py)."""
     raw = t.raw if isinstance(t.raw, dict) else {}
     u = raw.get("uniqueFieldsData") if isinstance(raw.get("uniqueFieldsData"), dict) else {}
     okta = raw.get("okta") if isinstance(raw.get("okta"), dict) else {}
@@ -45,8 +46,11 @@ def where(t) -> dict:
            "failures": len(bad) or (int(u["failure_count"]) if str(u.get("failure_count") or "").isdigit() else None),
            "first_failure": (bad[0].get("at") if bad else None) or u.get("first_failure_time"),
            "success_at": win.get("at") or u.get("success_login_time")}
+    from api.core.trusted_networks import trusted as _ours
+    if trusted and _ours(trusted, out["source_ip"]):
+        out["trusted_network"] = True
     if bad and win:
-        out["assessment"] = assess(bad, win)
+        out["assessment"] = assess(bad, win, trusted)   # only a sign-in that succeeded from it reads as the person
     if bad:
         seen = Counter((s.get("ip"), _place(s)) for s in bad)
         out["failed_from"] = [{"ip": ip, "location": loc or None, "attempts": n} for (ip, loc), n in seen.most_common(10)]
@@ -64,7 +68,7 @@ def _phone(s: dict) -> bool:
     return any(p in str(s.get("os") or "").lower() for p in _PHONE)
 
 
-HARMLESS = ("Likely the person mistyping", "Probably the person")   # what assess() says when the tries look like theirs
+HARMLESS = ("Likely the person mistyping", "Probably the person", "Likely the person: the sign-in succeeded from your company")   # what assess() says when the tries look like theirs
 
 
 def harmless(assessment: str | None) -> bool:
@@ -72,9 +76,16 @@ def harmless(assessment: str | None) -> bool:
     return str(assessment or "").startswith(HARMLESS)
 
 
-def assess(bad: list[dict], win: dict) -> str:
+TRUSTED = "Likely the person: the sign-in succeeded from your company's trusted network"
+
+
+def assess(bad: list[dict], win: dict, trusted=()) -> str:
     """Mistyped or guessed: compare where the failed tries came from with where the sign-in succeeded. A phone on
-    mobile data shows another IP and a nearby city, so it isn't read as somewhere else; another country is."""
+    mobile data shows another IP and a nearby city, so it isn't read as somewhere else; another country is. A sign-in
+    that succeeded from the company's own network (trusted) is the person's."""
+    from api.core.trusted_networks import trusted as _ours
+    if trusted and _ours(trusted, win.get("ip")) and all(f.get("ip") == win.get("ip") or _ours(trusted, f.get("ip")) for f in bad):
+        return TRUSTED   # only when the failed tries came from there too: guesses from elsewhere are still judged below
     if all(f.get("ip") and f.get("ip") == win.get("ip") for f in bad):
         return ("Likely the person mistyping their password: every failed try came from the IP the sign-in then "
                 "succeeded from")

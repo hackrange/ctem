@@ -1,4 +1,5 @@
-"""The Cyber Threats list: every cached alert minus empty ones, marked accepted (allow list) and suppressed (team-wide),
+"""The Cyber Threats list: every cached alert minus empty ones, marked accepted (allow list) and suppressed (team-wide, by
+hand or by a suppress entry), shown at the severity a severity entry sets,
 filtered and sorted, rolled up (api/core/threat_group.py), ranked (api/core/threat_triage.py) and split into the
 three views: Needs attention, All alerts and Suppressed."""
 from __future__ import annotations
@@ -14,6 +15,14 @@ async def suppressed(db) -> dict:
     rows = (await db.execute(select(AlertSuppress))).scalars()
     return {r.alert_key: {"by": r.created_by, "at": r.created_at.isoformat() if r.created_at else None, "reason": r.reason}
             for r in rows}
+
+
+def by_rule(r) -> dict | None:
+    """A suppress entry (api/core/alert_allow.py) hides every alert it matches, as one suppressed by hand would be."""
+    if r is None or getattr(r, "action", None) != "suppress":
+        return None
+    return {"by": r.created_by, "at": r.created_at.isoformat() if r.created_at else None, "reason": r.reason,
+            "rule": str(r.id)}
 
 
 async def closed(db) -> dict:
@@ -60,12 +69,15 @@ async def build(db, *, view: str = "attention", q: str | None = None, source: st
     hidden_count = sum(a["hidden"] for a in alerts)
     if hidden != "show":   # a person's own hidden list (the API's older per-person hide)
         alerts = [a for a in alerts if a["hidden"] == (hidden == "only")]
-    ok = await allow_list(db, alerts)
+    from api.core.alert_allow import active, apply_severity, rerated
+    rules = await active(db)
+    ok = await allow_list(db, alerts, rules)
+    apply_severity(alerts, await rerated(db, alerts, rules))
     off = await suppressed(db)
     mark(alerts, await closed(db))
     for a in alerts:
         a["accepted"] = a["id"] in ok
-        a["suppressed"] = off.get(a["id"])
+        a["suppressed"] = off.get(a["id"]) or by_rule(ok.get(a["id"]))
     if accepted != "show":
         alerts = [a for a in alerts if a["accepted"] == (accepted == "only")]
     sources = sorted({(a["source"], a["source_code"]) for a in alerts if a["source"]}, key=lambda s: s[1])

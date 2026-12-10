@@ -320,6 +320,7 @@ async def get_itdr_threat(threat_id: uuid.UUID, _: User = Depends(require("ident
     if t is None:
         raise HTTPException(404, detail="Not found")
     from api.core import identity_threat_view as itv
+    from api.core.trusted_networks import load as trusted_networks
     from api.routes.identity_people import person_view
     who = (await itv.people(db, [t])).get(str(t.id))   # by the alert's Okta user id, else the email hash
     iid = (await db.execute(select(IdentityRiskScore.id).where(IdentityRiskScore.user_email_hash == t.user_email_hash))
@@ -327,7 +328,7 @@ async def get_itdr_threat(threat_id: uuid.UUID, _: User = Depends(require("ident
     return {**_serialize_threat(t), "source_ip": t.source_ip, "details": _raw_view(t.raw), "labels": _RAW_SHOWN,
             "person": person_view(who), "identity_id": str(iid) if iid else None,
             "merged_into": (t.raw or {}).get("merged_into") if isinstance(t.raw, dict) else None,
-            "triage": _triage_view(t.raw), "where": itv.where(t)}
+            "triage": _triage_view(t.raw), "where": itv.where(t, await trusted_networks(db))}
 
 
 def _triage_view(raw) -> dict | None:

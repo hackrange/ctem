@@ -154,8 +154,17 @@
 <!-- Tag mapping tab (rendered by admin_tag_roles.js) -->
 <div id="pane-tags" style="display:none"></div>
 
-<!-- Risk model tab (rendered by admin_risk_model.js and admin_cloud_accounts.js) -->
-<div id="pane-risk" style="display:none"><div id="pane-risk-model"></div><div id="pane-cloud-accounts"></div></div>
+<!-- Risk model tab (rendered by admin_risk_model.js, admin_cloud_accounts.js and admin_trusted_networks.js) -->
+<div id="pane-risk" style="display:none">
+  <nav class="risk-nav" aria-label="Risk settings">
+    <button type="button" class="tab-btn tab-btn--active" data-risk="model" aria-pressed="true">Risk model</button>
+    <button type="button" class="tab-btn" data-risk="cloud" aria-pressed="false">Cloud accounts</button>
+    <button type="button" class="tab-btn" data-risk="trusted" aria-pressed="false">Trusted networks</button>
+  </nav>
+  <div id="pane-risk-model" data-risk-pane="model"></div>
+  <div id="pane-cloud-accounts" data-risk-pane="cloud" hidden></div>
+  <div id="pane-trusted-networks" data-risk-pane="trusted" hidden></div>
+</div>
 
 <!-- Utilization tab (rendered by admin_utilization.js) -->
 <div id="pane-util" style="display:none"></div>
@@ -314,6 +323,12 @@
 }
 .tab-btn:hover { color: var(--text); }
 .tab-btn--active { color: var(--accent); border-bottom-color: var(--accent); }
+.risk-nav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 2px solid var(--border); margin-bottom: 14px; }
+.rm-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; align-items: start; }
+.rm-groups fieldset { margin: 0 !important; min-width: 0; }
+.rm-bar { position: sticky; bottom: 0; z-index: 2; background: var(--bg-card); border-top: 1px solid var(--border);
+          margin: 12px -16px -16px; padding: 10px 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rm-bar #rm-msg { margin: 0 0 0 8px; flex: 1 1 240px; }
 
 .form-row { margin-bottom: 14px; }
 .field-label { display:block;font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);margin-bottom:5px }
@@ -409,7 +424,7 @@
 <script src="{{ static('js/user_access.js') }}"></script>
 <script src="{{ static('js/ai_usage.js') }}"></script>
 <script src="{{ static('js/curated_rules.js') }}"></script>
-<script src="{{ static('js/admin_tag_names.js') }}"></script><script src="{{ static('js/admin_tag_roles.js') }}"></script><script src="{{ static('js/admin_risk_model.js') }}"></script><script src="{{ static('js/admin_cloud_accounts.js') }}"></script>
+<script src="{{ static('js/admin_tag_names.js') }}"></script><script src="{{ static('js/admin_tag_roles.js') }}"></script><script src="{{ static('js/admin_risk_model.js') }}"></script><script src="{{ static('js/admin_cloud_accounts.js') }}"></script><script src="{{ static('js/admin_trusted_networks.js') }}"></script>
 <script src="{{ static('vendor/echarts-6.1.0/echarts.min.js') }}"></script>
 <script src="{{ static('js/admin_utilization.js') }}"></script>
 {% endblock %}

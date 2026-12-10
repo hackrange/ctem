@@ -154,7 +154,7 @@
     const d = a.detail || {};
     document.title = `${a.title || 'Alert'} -- open-ctem`;
     $('al-title').textContent = a.title || a.id;
-    $('al-sub').innerHTML = `${T.sevChip(a.severity)} ${T.statusChip(a.status)} ${T.sourceChip(a)}${a.accepted_by ? ' <span class="chip chip--low">Accepted</span>' : ''}`;
+    $('al-sub').innerHTML = `${T.sevChip(a.severity)} ${T.statusChip(a.status)} ${T.sourceChip(a)}${a.accepted_by ? ` <span class="chip chip--low">${esc({ suppress: 'Suppressed', severity: 'Re-rated' }[a.accepted_by.action] || 'Accepted')}</span>` : ''}${a.severity_tool ? ` <span class="text-sm text-muted">(${esc(a.source || 'the tool')} rated it ${esc(a.severity_tool)})</span>` : ''}`;
     const pdf = `<a class="btn btn--primary btn--sm" id="al-pdf" href="/api/v1/threat/alerts/pdf?id=${encodeURIComponent(a.id)}" data-pdf download>Download PDF</a>`;
     if (a.link) {
       const made = a.link_made ? ' title="Saved without a link: made the same way as your other alerts\' links"' : '';

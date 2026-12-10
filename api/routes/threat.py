@@ -35,6 +35,8 @@ async def _alerts(db: AsyncSession, key: str | None = None) -> list[dict]:
         items = [x for x in (data if isinstance(data, list) else [data]) if isinstance(x, dict)]
         for i, item in enumerate(items):
             out.append(normalize(row.key if len(items) == 1 else f"{row.key}#{i}", item, row.created_at))
+    from api.core.cloud_names import rename
+    await rename(db, out)   # a host named only by its cloud ID shows the name people know
     return out
 
 
@@ -99,7 +101,12 @@ async def get_threat_alert(
     from api.core.threat_list import closed, mark, suppressed
     mark(found, await closed(db))
     alert = found[0]
-    alert["suppressed"] = (await suppressed(db)).get(alert["id"])
+    from api.core.alert_allow import accepted, active, apply_severity, rerated
+    from api.core.threat_list import by_rule
+    rules = await active(db)
+    hidden = (await accepted(db, found, rules)).get(alert["id"])   # judged at the tool's severity, as the list does
+    apply_severity(found, await rerated(db, found, rules))
+    alert["suppressed"] = (await suppressed(db)).get(alert["id"]) or by_rule(hidden)
     detail = await _detail(db, key) if alert.get("has_detail") else {}
     everything = await _alerts(db)
     related = await _related(db, alert, everything)
@@ -111,7 +118,7 @@ async def get_threat_alert(
             "steps": (steps := threat_graph.steps(alert, related, _console_links(alert, related, everything))),
             "graph": threat_graph.build(alert, detail),
             "ai": await _ai_read(db, alert, detail, steps),
-            "accepted_by": await _accepted_by(db, alert),
+            "accepted_by": await _accepted_by(db, alert, hidden),
             "ctem_device": await _ctem_device(db, alert.get("device_id")),
             **await _updates(db, alert, everything)}
 
@@ -130,11 +137,17 @@ def _console_links(alert: dict, related: list[dict], everything: list[dict]) -> 
     return out
 
 
-async def _accepted_by(db: AsyncSession, alert: dict) -> dict | None:
-    """The allow-list entry that accepts this alert, if one does (api/core/alert_allow.py)."""
-    from api.core.alert_allow import accepted, view
-    hit = (await accepted(db, [alert])).get(alert["id"])
+async def _accepted_by(db: AsyncSession, alert: dict, hidden=None) -> dict | None:
+    """The allow-list entry that accepts this alert, if one does (api/core/alert_allow.py). hidden: the accepting entry,
+    judged before any re-rating (as the list does); the severity entry only when one actually re-rated it."""
+    from api.core.alert_allow import view
+    hit = hidden or (alert.get("severity_rule") and await _rule(db, alert["severity_rule"]["id"]))
     return view(hit) if hit else None
+
+
+async def _rule(db: AsyncSession, rule_id: str):
+    from api.models.alert_allow import AlertAllow
+    return (await db.execute(select(AlertAllow).where(AlertAllow.id == rule_id))).scalar_one_or_none()
 
 
 async def _ai_read(db: AsyncSession, alert: dict, detail: dict, steps: list[dict]) -> dict:

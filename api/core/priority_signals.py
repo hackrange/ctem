@@ -27,6 +27,24 @@ _AUTO_VEC = "%/AV:N/AC:L/PR:N/UI:N/%"
 _TOTAL_VEC = "%/C:H/I:H/%"   # high confidentiality and integrity: agrees with CISA's ratings more often than also requiring A:H
 _AUTO_V4 = "%/AV:N/AC:L/AT:N/PR:N/UI:N/%"
 _TOTAL_V4 = "%/VC:H/VI:H/%"
+# A CVSS 3 base vector written without its "CVSS:3.x/" label (a web app scanner sends it that way): every base metric
+# present, including PR, UI and S, which CVSS 2 doesn't have. Read as CVSS 3; the stored text is left as it came.
+_BARE_V3 = re.compile(r"^AV:[NALP]/AC:[LH]/PR:[NLH]/UI:[NR]/S:[UC]/C:[NLH]/I:[NLH]/A:[NLH](/|$)")
+
+
+def is_v3(vec) -> bool:
+    v = str(vec or "")
+    return v.startswith("CVSS:3") or bool(_BARE_V3.match(v))
+
+
+def _v3_sql():
+    vec = Vulnerability.cvss_vector
+    return or_(vec.like("CVSS:3%"), and_(vec.like("AV:_/AC:_/PR:_/UI:_/S:_/C:_/I:_/A:_%"), ~vec.like("%(%")))
+
+
+def _slashed():
+    """The vector between slashes, so a pattern for its first metric matches a vector without a label too."""
+    return func.concat("/", Vulnerability.cvss_vector, "/")
 
 
 def _intel():
@@ -72,9 +90,9 @@ def exploitation_cond(level: str, cross: bool = False, own_poc=None):
 def _from_vector(col, value: str, like: str, v4_like: str | None = None):
     """Vulnerability ids CISA hasn't rated on this point whose CVSS 3 vector (or, with v4_like, CVSS 4 vector) says
     `value` (yes/total or no/partial)."""
-    vec = Vulnerability.cvss_vector
+    vec, wrapped = Vulnerability.cvss_vector, _slashed()
     yes = value in ("yes", "total")
-    says = and_(vec.like("CVSS:3%"), vec.like(like) if yes else ~vec.like(like))
+    says = and_(_v3_sql(), wrapped.like(like) if yes else ~wrapped.like(like))
     if v4_like:
         says = or_(says, and_(vec.like("CVSS:4%"), vec.like(v4_like) if yes else ~vec.like(v4_like)))
     return (select(Vulnerability.id).outerjoin(CveSsvc, CveSsvc.cve_id == Vulnerability.cve_id)
@@ -83,8 +101,7 @@ def _from_vector(col, value: str, like: str, v4_like: str | None = None):
 
 def _known_ids(col, v4: bool = False):
     """Vulnerability ids with a value on this point: CISA rated it, or it has a CVSS 3 (or, with v4, CVSS 4) vector."""
-    vec = or_(Vulnerability.cvss_vector.like("CVSS:3%"), Vulnerability.cvss_vector.like("CVSS:4%")) if v4 \
-        else Vulnerability.cvss_vector.like("CVSS:3%")
+    vec = or_(_v3_sql(), Vulnerability.cvss_vector.like("CVSS:4%")) if v4 else _v3_sql()
     return select(Vulnerability.id).outerjoin(CveSsvc, CveSsvc.cve_id == Vulnerability.cve_id).where(or_(col.isnot(None), vec))
 
 
@@ -193,8 +210,8 @@ async def refinements_for(db, vuln_ids: list, v4: bool = False) -> dict:
 def _vector_says(vec: str | None, v4: bool = False) -> tuple[str | None, str | None]:
     if not vec:
         return None, None
-    v = vec + "/"
-    if vec.startswith("CVSS:3"):
+    v = "/" + vec + "/"
+    if is_v3(vec):
         return ("Yes" if "/AV:N/AC:L/PR:N/UI:N/" in v else "No"), ("Total" if "/C:H/I:H/" in v else "Partial")
     if v4 and vec.startswith("CVSS:4"):
         return ("Yes" if "/AV:N/AC:L/AT:N/PR:N/UI:N/" in v else "No"), ("Total" if "/VC:H/VI:H/" in v else "Partial")
@@ -227,7 +244,7 @@ async def for_cve(db, cve: str, include_own: bool) -> dict | None:
     elif rows or (ssvc and ssvc.exploitation == "none"):
         out["exploitation"] = {"value": "None", "source": "CISA (SSVC)" if ssvc and ssvc.exploitation == "none"
                                else "your scanners and threat intelligence, which know no exploit"}
-    vec = next((r.cvss_vector for r in rows if r.cvss_vector and r.cvss_vector.startswith("CVSS:3")), None) or \
+    vec = next((r.cvss_vector for r in rows if r.cvss_vector and is_v3(r.cvss_vector)), None) or \
         next((r.cvss_vector for r in rows if r.cvss_vector and r.cvss_vector.startswith("CVSS:4")), None)
     v_auto, v_impact = _vector_says(vec, v4=True)
     vec_src = "the CVSS 4 vector" if vec and vec.startswith("CVSS:4") else "the CVSS vector"

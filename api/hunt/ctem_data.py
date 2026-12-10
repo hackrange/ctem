@@ -70,6 +70,7 @@ TABLES: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
          "failed_from": "IPs and places of the failed tries",
          "assessment": "open-ctem's check: mistyped by the person, or guessed by someone elsewhere (from where the tries came)",
          "people_from_ip": "different people with sign-in alerts from the same IP in 30 days (many = an office, VPN or proxy)",
+         "trusted_network": "true when the sign-in came from the company's own network (an admin listed it); an insider or a compromised VPN account can still use it, so it is context, not a clean bill",
          "detected_at": "when"},
         {"user": "like", "source_ip": "eq", "severity": "eq"},
     ),
@@ -208,6 +209,8 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
             col = {"source_ip": IdentityThreat.source_ip, "severity": IdentityThreat.severity}[k]
             stmt = stmt.where(_match(col, v, how[k]))
         # Read twice the limit: alerts about someone CTEM can't name are left out (masked, nobody can act on them)
+        from api.core.trusted_networks import load as trusted_networks
+        ours = await trusted_networks(db)
         rows = (await db.execute(stmt.order_by(IdentityThreat.detected_at.desc()).limit(limit * 2))).scalars().all()
         who = await itv.people(db, rows)
         shared = await _people_per_ip(db, {t.source_ip for t in rows if t.source_ip})
@@ -216,7 +219,7 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
             person = who.get(str(t.id))
             if itv.unresolved(t, person):
                 continue
-            w = itv.where(t)
+            w = itv.where(t, ours)
             if itv.harmless(w.get("assessment")):   # the person's own tries: not evidence of an attack
                 continue
             out.append({"source": t.source, "threat_type": t.threat_type.value, "severity": t.severity,
@@ -227,7 +230,7 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
                         "failed_from": "; ".join(f"{f['ip']}" + (f" ({f['location']})" if f.get("location") else "")
                                                  + (f" x{f['attempts']}" if f["attempts"] > 1 else "")
                                                  for f in w.get("failed_from") or []) or None,
-                        "people_from_ip": shared.get(t.source_ip), "detected_at": _iso(t.detected_at)})
+                        "people_from_ip": shared.get(t.source_ip), "trusted_network": w.get("trusted_network"), "detected_at": _iso(t.detected_at)})
         return out[:limit]
 
     stmt = select(AttackPath).where(AttackPath.is_active == True).limit(limit)  # noqa: E712
@@ -255,6 +258,13 @@ async def _alerts(db: AsyncSession, f: dict, limit: int, keep=None) -> list[dict
         except ValueError:
             continue
     gone = await accepted_keys(db, parsed)   # accepted alerts (the allow list) are not evidence of anything
+    from api.core.alert_allow import severity_keys
+    from api.core.cloud_names import is_cloud_id
+    from api.core.cloud_names import names as cloud_names
+    from api.core.threat_expected import expected_keys
+    rated = await severity_keys(db, parsed)   # an alert re-rated by an entry is read at that severity
+    gone |= await expected_keys(db, parsed, every_tool="source" not in f, rated=rated)   # nor is routine activity (an installer, a lone port scan)
+    cloud = await cloud_names(db, {a.get("hostname") or a.get("source_asset") for _, a in parsed if isinstance(a, dict)})
     from api.core.threat_list import closed, suppressed
     from api.core.threat_triage import CLOSED
     gone |= set(await closed(db)) | set(await suppressed(db))   # nor is what someone closed or suppressed
@@ -271,13 +281,15 @@ async def _alerts(db: AsyncSession, f: dict, limit: int, keep=None) -> list[dict
             continue
         a.pop("detail_enc", None)   # encrypted detail stays out of hunting and AI prompts
         host = a.get("hostname") or a.get("source_asset") or ", ".join(a.get("hosts") or [])
+        if is_cloud_id(host) and (known := cloud.get(host)):
+            host = f"{known[0]} ({host})"   # a host named only by its cloud ID: the name people know, with the ID kept
         blob = json.dumps(a).lower()
         if "hostname" in f and f["hostname"].lower().strip("*") not in str(host).lower():
             continue
         if "text" in f and f["text"].lower().strip("*") not in blob:
             continue
         details = {k: v for k, v in a.items() if k not in ("source", "severity", "hostname", "description", "raw", "id")}
-        out.append({"source": a.get("source"), "severity": a.get("severity"), "hostname": host,
+        out.append({"source": a.get("source"), "severity": rated.get(row.key) or a.get("severity"), "hostname": host,
                     "description": a.get("description"), "details": json.dumps(details)[:400],
                     "last_seen": _iso(row.updated_at), "alert_key": row.key})
         if len(out) >= limit:

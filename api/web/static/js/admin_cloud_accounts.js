@@ -60,7 +60,7 @@ window.CloudAccounts = (() => {
   function render(d) {
     levels = d.levels || levels;
     const box = el('div', 'panel');
-    box.style.cssText = 'padding:16px;max-width:820px;margin-top:16px';
+    box.style.cssText = 'padding:16px';
     box.appendChild(el('h2', 'panel__title', 'Cloud account classification'));
     box.appendChild(el('p', 'text-sm text-muted', 'Rate a cloud account High, Medium or Low. The Priority Calculator gives '
       + 'every Cloud resource in it that criticality, labeled your account classification. A criticality set on an asset '
