@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.models.base import Base, TimestampMixin, UUIDPrimaryKey
@@ -27,6 +27,9 @@ class AlertAllow(Base, UUIDPrimaryKey, TimestampMixin):
     action: Mapped[str] = mapped_column(String(10), default="accept", nullable=False)   # accept | suppress | severity
     set_severity: Mapped[str | None] = mapped_column(String(13))              # action severity: the severity to show
     max_seen: Mapped[str | None] = mapped_column(String(13))   # a severity entry that passed only as a raise: the worst it may lower
+    conditions: Mapped[list | None] = mapped_column(JSON)   # [{field, test, values}], all must hold (api/core/alert_conditions.py)
+    renewed_by: Mapped[str | None] = mapped_column(String(128))
+    renewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

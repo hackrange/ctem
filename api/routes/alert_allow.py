@@ -33,8 +33,18 @@ class AllowBody(BaseModel):
     remote_ip: Annotated[str, StringConstraints(strip_whitespace=True, max_length=45, pattern=r"^[0-9A-Fa-f:.]+$")] | None = None
     action: Literal["accept", "suppress", "severity"] = "accept"
     set_severity: Literal["critical", "high", "medium", "low", "informational"] | None = None
+    conditions: list[dict] | None = Field(default=None, max_length=10)
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000, pattern=r"^[^\x00-\x08\x0b-\x1f<>]+$")]
     expires_on: date
+
+    @field_validator("conditions")
+    @classmethod
+    def _conds(cls, v):
+        from api.core.alert_conditions import Invalid, clean
+        try:
+            return clean(v) or None
+        except Invalid as e:
+            raise ValueError(str(e)) from None
 
     @field_validator("remote_ip")
     @classmethod
@@ -82,9 +92,11 @@ def _until(d: date) -> datetime:
 
 
 def describe(r: AlertAllow) -> str:
+    from api.core.alert_conditions import describe as conds
     what = ", ".join(f"{k} {v}" for k, v in (("host", r.hostname), ("address", getattr(r, "remote_ip", None)),
                                               ("process", r.process), ("parent", r.parent),
                                               ("file", r.file), ("hash", r.sha256)) if v)
+    what = "; ".join(x for x in (what, conds(getattr(r, "conditions", None))) if x)
     act = getattr(r, "action", None) or "accept"
     return ", ".join(x for x in (what, act if act != "severity" else f"severity {r.set_severity}") if x)
 
@@ -98,7 +110,96 @@ async def _audit(me: User, action: str, r: AlertAllow, detail: str, db: AsyncSes
 async def list_allows(_: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     from api.core.alert_allow import view
     rows = (await db.execute(select(AlertAllow).order_by(AlertAllow.enabled.desc(), AlertAllow.expires_at.desc()))).scalars()
-    return {"allows": [view(r) for r in rows]}
+    now = datetime.now(timezone.utc)
+    out = []
+    for r in rows:
+        v = view(r)
+        v["describe"] = describe(r)
+        v.update(review(r, now))
+        out.append(v)
+    counts = {k: sum(1 for v in out if v["state"] == k) for k in ("active", "expiring", "expired", "off")}
+    counts["unused"] = sum(1 for v in out if v["unused"])
+    return {"allows": out, "counts": counts, "expiring_days": EXPIRING_DAYS, "unused_days": UNUSED_DAYS}
+
+
+EXPIRING_DAYS, UNUSED_DAYS = 14, 30
+
+
+def _utc(d):
+    return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def review(r: AlertAllow, now: datetime) -> dict:
+    """{state: active | expiring | expired | off, days_left, unused}: what a reviewer needs to act on. Unused: on for a
+    month and matched nothing in the last month, so it may be safe to remove."""
+    end, last, made = _utc(r.expires_at), _utc(r.last_hit_at), _utc(r.created_at)
+    left = (end - now).days if end else None
+    state = "off" if not r.enabled else "expired" if end and end <= now else \
+        "expiring" if left is not None and left < EXPIRING_DAYS else "active"
+    old = made is not None and (now - made).days >= UNUSED_DAYS
+    unused = state in ("active", "expiring") and old and (last is None or (now - last).days >= UNUSED_DAYS)
+    return {"state": state, "days_left": max(left, 0) if left is not None else None, "unused": unused}
+
+
+class PreviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Text
+    source: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{2,32}$")] | None = None
+    hostname: Annotated[str, StringConstraints(strip_whitespace=True, max_length=253, pattern=r"^[A-Za-z0-9._-]+$")] | None = None
+    process: Annotated[str, StringConstraints(strip_whitespace=True, max_length=260, pattern=r"^[^\x00-\x1f<>]+$")] | None = None
+    parent: Annotated[str, StringConstraints(strip_whitespace=True, max_length=260, pattern=r"^[^\x00-\x1f<>]+$")] | None = None
+    file: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400, pattern=r"^[^\x00-\x1f<>]+$")] | None = None
+    sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F]{64}$")] | None = None
+    remote_ip: Annotated[str, StringConstraints(strip_whitespace=True, max_length=45, pattern=r"^[0-9A-Fa-f:.]+$")] | None = None
+    conditions: list[dict] | None = Field(default=None, max_length=10)
+
+    _conds = field_validator("conditions")(AllowBody._conds.__func__)
+    _ip = field_validator("remote_ip")(AllowBody._ip.__func__)
+
+
+PREVIEW_DAYS, PREVIEW_ROWS, PREVIEW_CAP, PREVIEW_PER_HOUR = 30, 25, 500, 300
+_preview_counts: dict[str, list[float]] = {}
+
+
+async def _preview_ok(u: User) -> bool:
+    import time
+
+    from api.auth import local
+    key = f"alert_preview:{u.id}"
+    try:
+        r = local._redis()
+        try:
+            n = await r.incr(key)
+            if n == 1:
+                await r.expire(key, 3600)
+        finally:
+            await r.aclose()
+        return n <= PREVIEW_PER_HOUR
+    except Exception:  # noqa: BLE001 -- Redis down: count in this process
+        now = time.monotonic()
+        seen = [t for t in _preview_counts.get(key, []) if now - t < 3600] + [now]
+        _preview_counts[key] = seen
+        return len(seen) <= PREVIEW_PER_HOUR
+
+
+@router.post("/preview")
+async def preview(body: PreviewBody, _: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):  # noqa: B008
+    """Which alerts of the last 30 days a rule like this would cover, before it is saved: how many, and the newest."""
+    from api.core.alert_allow import _hits, keys
+    from api.routes.threat import _alerts
+    if not await _preview_ok(_):
+        raise HTTPException(429, detail="Too many previews this hour. Try again later.")
+    cut = (datetime.now(timezone.utc) - timedelta(days=PREVIEW_DAYS)).isoformat()[:10]
+    want = body.title.strip().lower()
+    recent = [a for a in await _alerts(db) if (a.get("detected_at") or "")[:10] >= cut and want in keys(a)]
+    recent = sorted(recent, key=lambda a: a.get("detected_at") or "", reverse=True)[:PREVIEW_CAP]   # caps detail decrypts
+    rule = AlertAllow(**body.model_dump(), action="suppress", reason="preview", created_by="preview", enabled=True,
+                      expires_at=datetime.now(timezone.utc) + timedelta(days=1))
+    hit = await _hits(db, recent, [rule], False)
+    rows = sorted((a for a in recent if a["id"] in hit), key=lambda a: a.get("detected_at") or "", reverse=True)
+    hosts = {(a.get("hostname") or "").lower() for a in rows} - {""}
+    return {"count": len(rows), "hosts": len(hosts), "days": PREVIEW_DAYS,
+            "alerts": [{k: a.get(k) for k in ("id", "title", "hostname", "severity", "detected_at", "source")} for a in rows[:PREVIEW_ROWS]]}
 
 
 @router.get("/suggest")
@@ -116,7 +217,11 @@ async def suggest(_: User = Depends(require("threat.alerts")), db: AsyncSession 
     from api.core.alert_allow import addresses, template
     t = template(a.get("title"), a.get("hostname"))
     ips = [x for x in addresses(a.get("title")) if x != a.get("hostname")][:5]
-    return {"keep": {ip: template(a.get("title"), a.get("hostname"), keep=ip) for ip in ips},"title": a.get("title"), "template": t if t != a.get("title") else None, "source": a.get("source"),
+    from api.core.alert_conditions import FIELDS, TESTS, facts
+    known = {k: v for k, v in facts(a, s).items() if v and k != "severity"}
+    return {"keep": {ip: template(a.get("title"), a.get("hostname"), keep=ip) for ip in ips},
+            "facts": known, "fields": {k: {"label": v[0], "tests": list(v[1])} for k, v in FIELDS.items()}, "tests": TESTS,
+            "title": a.get("title"), "template": t if t != a.get("title") else None, "source": a.get("source"),
             "hostname": a.get("hostname"), "addresses": ips,
             "severity": a.get("severity"), "process": s.get("process"),
             "parent": s.get("parent"), "file": s.get("file"), "sha256": s.get("sha256")}
@@ -146,7 +251,8 @@ async def _guard(body, me: User, db: AsyncSession, until: date | None = None) ->
     if not body.hostname and not admin:
         raise HTTPException(403, detail="A rule for a detection on more than one host needs an admin. Name the host, "
                                         "or close just this alert instead.")
-    if worst == "critical" and not (body.hostname and (body.process or body.file or body.sha256)):
+    from api.core.alert_conditions import narrows_process
+    if worst == "critical" and not (body.hostname and (body.process or body.file or body.sha256 or narrows_process(getattr(body, "conditions", None)))):
         raise HTTPException(422, detail="A critical detection can only be accepted for one host and one process, file or hash.")
     serious = worst in ("critical", "high") or (worst is None and not admin)
     if serious and (until or body.expires_on) > datetime.now(timezone.utc).date() + timedelta(days=SERIOUS_DAYS):
@@ -161,7 +267,7 @@ async def add_allow(body: AllowBody, me: User = Depends(require("threat.alerts")
     # a severity entry never lowers an alert worse than the ones it was checked against (none seen: only raises)
     r = AlertAllow(max_seen=(seen if seen in _RANK else body.set_severity) if body.action == "severity" else None, title=body.title, source=body.source, hostname=body.hostname, process=body.process, parent=body.parent, file=body.file,
                    sha256=body.sha256.lower() if body.sha256 else None, remote_ip=body.remote_ip, action=body.action,
-                   set_severity=body.set_severity, reason=body.reason, expires_at=_until(body.expires_on),
+                   set_severity=body.set_severity, conditions=body.conditions, reason=body.reason, expires_at=_until(body.expires_on),
                    enabled=True, created_by=me.username)
     db.add(r)
     await db.flush()
@@ -188,8 +294,11 @@ async def change_allow(allow_id: uuid.UUID, body: AllowPatch, me: User = Depends
         r.enabled = body.enabled
         changed.append("enabled" if body.enabled else "turned off")
     if body.expires_on is not None:
+        renewed = body.expires_on > r.expires_at.date()
         r.expires_at = _until(body.expires_on)
-        changed.append(f"until {body.expires_on}")
+        changed.append(f"{'renewed ' if renewed else ''}until {body.expires_on}")
+        if renewed:
+            r.renewed_by, r.renewed_at = me.username, datetime.now(timezone.utc)
     if body.reason is not None:
         r.reason = body.reason
         changed.append("reason")
@@ -203,7 +312,7 @@ async def remove_allow(allow_id: uuid.UUID, me: User = Depends(require("threat.a
     r = (await db.execute(select(AlertAllow).where(AlertAllow.id == str(allow_id)))).scalar_one_or_none()
     if r is None:
         raise HTTPException(404)
-    await _audit(me, "alert_allow.delete", r, f"Removed accepted alert '{r.title}'", db)
+    await _audit(me, "alert_allow.delete", r, f"Removed alert rule ({getattr(r, 'action', None) or 'accept'}) '{r.title}'", db)
     await db.delete(r)
     await db.commit()
     return {"ok": True}

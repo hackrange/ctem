@@ -460,6 +460,10 @@ async def run(db, alert_id: str, item: dict, detail: dict | None = None) -> dict
     found = checks(got.get("endpoint", []))
     fresh = await new_software(db, s["host"], s["when"])
     spread = (got.get("spread") or [{}])[0] if got.get("spread") else None
+    from api.core import authorized_scanners as scan
+    from api.core.threat_view import normalize
+    if (hit := scan.from_scanner(normalize(alert_id.partition("#")[0], item), await scan.load(db))):   # context only: the verdict still comes from the evidence
+        notes.append(f"This alert came from your authorized scanner ({hit['label']}). Confirm the scan was planned.")
     web = [{"site": r.get("site"), "count": r.get("count"), "first": _ts(r.get("first")), "last": _ts(r.get("last")),
             "action": r.get("action"), "category": r.get("category"),
             "threat": None if str(r.get("threat") or "None") in ("None", "NA") else r.get("threat")} for r in got.get("web", [])]

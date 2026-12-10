@@ -100,6 +100,58 @@
       ${d.total > d.assets.length ? `<p class="text-sm text-muted">Showing the first ${esc(n(d.assets.length))}. Download CSV has all ${esc(n(d.total))}.</p>` : ''}`;
   }
 
+  // Get more info (AI on only): the AI's profile with privacy and data risks first, beside what CTEM knows. The AI is
+  // given the title, vendor and versions only; the server says so and keeps one profile per title.
+  const RISK = { high: 'chip--critical', medium: 'chip--medium', low: 'chip--low', unknown: 'chip--info' };
+  const ul = xs => (xs && xs.length ? `<ul style="margin:2px 0 6px 18px">${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="text-sm text-muted" style="margin:2px 0 6px">Unknown.</p>');
+  function profile(d, p) {
+    const pr = p.privacy || {};
+    const total = d.versions.reduce((s, v) => s + v.assets, 0);
+    return `<div class="panel" style="padding:12px;margin:8px 0">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <h3 style="font-size:15px;margin:0">About ${esc(d.title)}</h3>
+        <span class="text-sm text-muted">Written by AI on ${esc(new Date(p.at).toLocaleDateString())} from the name, vendor and version only. Check before acting.
+          <button type="button" class="btn btn--ghost btn--sm" id="sw-info-again">Refresh</button></span></div>
+      <div style="border-left:4px solid var(--severity-high);padding:6px 10px;margin:8px 0;background:var(--bg-subtle, transparent)">
+        <b>Privacy and data risks</b> <span class="chip ${RISK[pr.risk] || 'chip--info'}">${esc((pr.risk || 'unknown').replace(/^./, c => c.toUpperCase()))} risk</span>
+        <p class="text-sm" style="margin:4px 0">${esc(pr.summary || '')}</p>
+        <div class="text-sm"><b>Maker:</b> ${esc(pr.maker || 'Unknown')}</div>
+        <div class="text-sm"><b>Laws that can reach its data:</b> ${esc(pr.jurisdiction || 'Unknown')}</div>
+        <div class="text-sm" style="margin-top:4px"><b>What it sends out</b></div>${ul(pr.data_sent)}
+        <div class="text-sm"><b>Known security and privacy issues</b></div>${ul(pr.known_issues)}
+        <div class="text-sm"><b>If you keep it</b></div>${ul(pr.controls)}
+        <div class="text-sm"><b>Safer choices</b></div>${ul(p.alternatives)}</div>
+      <div class="sw-cols">
+        <div class="text-sm"><b>What it is</b><p style="margin:2px 0 6px">${esc(p.what_it_is)}</p>
+          <b>What's in it</b>${ul(p.contents)}<b>Key points</b>${ul(p.key_points)}</div>
+        <div class="text-sm" style="border-left:1px solid var(--border);padding-left:10px"><b>In your environment</b> <span class="text-muted">(from CTEM, not sent to the AI)</span>
+          <ul style="margin:2px 0 6px 18px"><li>On ${esc(n(total))} computer${total === 1 ? '' : 's'} you can see, ${esc(n(d.versions.length))} version${d.versions.length === 1 ? '' : 's'}</li>
+          <li>${d.decided_by ? `${esc(LABEL[d.status])} by ${esc(d.decided_by)} on ${esc(new Date(d.decided_at).toLocaleDateString())}` : 'Not reviewed yet'}</li></ul></div></div></div>`;
+  }
+  async function info(id, d) {
+    const box = $('sw-info');
+    let got;
+    try { got = await get(`${API}/${encodeURIComponent(id)}/info`); } catch (e) { return; }
+    if (picked !== id || !got.available) return;
+    const ask = async () => {
+      box.innerHTML = '<p class="text-sm text-muted">Asking the AI about this software. This can take up to a minute...</p>';
+      let r;
+      try {
+        const res = await fetch(`${API}/${encodeURIComponent(id)}/info`, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        r = res.ok ? await res.json() : { error: 'The server refused that.' };
+      } catch (e) { r = { error: 'Could not reach the server.' }; }
+      if (picked !== id) return;
+      show(r.info, r.error);
+    };
+    const show = (p, err) => {
+      box.innerHTML = p ? profile(d, p) : `<button type="button" class="btn btn--ghost btn--sm" id="sw-info-ask">Get more info</button>
+        <span class="text-sm text-muted">AI profile with privacy and data risks</span>${err ? `<p class="text-sm" style="color:var(--severity-critical)">${esc(err)}</p>` : ''}`;
+      const b = $('sw-info-again') || $('sw-info-ask');
+      if (b) b.addEventListener('click', ask);
+    };
+    show(got.info, null);
+  }
+
   async function detail(id) {
     picked = id;
     remember();
@@ -125,6 +177,7 @@
             ${d.status !== 'unreviewed' ? '<button type="button" class="btn btn--ghost btn--sm" data-decide="unreviewed">Clear</button>' : ''}` : ''}
           <button type="button" class="btn btn--ghost btn--sm" id="sw-close">Close</button></div></div>
       <p id="sw-msg" class="text-sm" role="status" style="min-height:1em;margin:6px 0 0"></p>
+      <div id="sw-info"></div>
       <div class="sw-cols">
         <div><h3 style="font-size:14px;margin:0 0 6px">Versions</h3>
           <div style="max-height:360px;overflow:auto"><table class="data-table"><thead><tr><th>Version</th><th>Assets</th></tr></thead><tbody>
@@ -132,6 +185,7 @@
           ${d.versions.map(v => `<tr data-ver="${esc(v.version)}" style="cursor:pointer"><td class="text-sm">${esc(v.version)}</td><td class="text-sm">${esc(n(v.assets))}</td></tr>`).join('')}
           </tbody></table></div></div>
         <div id="sw-assets"></div></div>`;
+    info(id, d);
     $('sw-close').onclick = () => { box.hidden = true; picked = ''; remember(); document.querySelectorAll('#sw-rows tr.is-picked').forEach(tr => tr.classList.remove('is-picked')); };
     box.querySelectorAll('[data-decide]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;

@@ -7,6 +7,19 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.83.0] - 2026-12-10
+
+### Added
+- Alert rules take conditions: rows of field, test and value that must all match. Fields are source and destination IP, source and destination host, user, process, parent process, command line, file, process hash and the tool's severity; tests are is, is one of, contains (command line and file) and is in network (a /16 or narrower). Values are read only from what the security tool recorded in its own fields (a firewall's source and destination, a SIEM notable's src, dest and user, an EDR alert's process detail), never from the description. A field the tool didn't record never matches. The form fills in what the alert recorded and offers the rest as one-click additions.
+- A match preview while making a rule: how many alerts in the last 30 days it would cover, on how many hosts, with the newest listed and linked.
+- Cyber Threats > Alert rules: every accept, suppress and severity rule in one list, with who made it and why, its conditions in words, hits and last hit, and its end date. Filter by Needs review (ending within 14 days, or on for a month and matching nothing in the last month), On, Ending soon, Not matching anything, Ended or Turned off, and by action. Renew, turn off, turn on or remove from the list.
+- Renewing a rule pushes out its end date under the same limits as making it (a high or critical detection at most 30 days, a rule on more than one host needs an admin); who renewed it and when is kept and audited.
+- Admin > Risk model > Authorized scanners (admins, audited): your vulnerability scanners and pentest hosts, each an internal address or a range of up to 16, and/or its host name, with a label. Network scan alerts whose source, as the firewall or segmentation tool recorded it, is a listed scanner, and a scanner's own outbound port scan alerts, leave Needs attention marked "Scanning or discovery from your authorized scanner (label)", and hunts skip them. Host names match exactly. Everything else from a scanner (account or group discovery, exploit attempts, a SIEM notable naming it as the source) stays in front of a person with the label. Alerts that fire on the scanner itself, and critical alerts, are never moved. Investigations say when an alert came from a listed scanner.
+- Software > a title > Get more info (when an AI integration is on): an AI-written profile with privacy and data risks first (a risk rating, the maker and where it is based, the laws that can reach its data, what it sends out, known security and privacy issues, settings that cut the risk, and safer choices), then what it is, what's in it and key points. The AI is given the title, vendor and version numbers only, never hosts, people or counts; what CTEM knows (computers, versions, the approval decision) is shown beside it and not sent. Kept per title with its date and marked as AI-written; Refresh asks again. Limited to 20 a person an hour, audited, for people who may read Software and only about titles on assets they may see.
+
+### Changed
+- The alert page's rule panel is now "Make a rule for alerts like this", with plain wording on what a rule covers and a link to Alert rules.
+
 ## [1.82.0] - 2026-12-10
 
 ### Added

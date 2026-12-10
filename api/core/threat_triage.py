@@ -82,7 +82,9 @@ async def rank(db, rows: list[dict], alerts: list[dict]) -> None:
     by_pattern = {}
     for x in await triage_rules(db):   # one look-up per row, not one regex run per rule
         by_pattern.setdefault((x.match.get("source"), str(x.match.get("pattern") or "").lower()), []).append(x)
+    from api.core import authorized_scanners as scan
     from api.core import threat_expected as te
+    scanners = await scan.load(db)
     members = {i for r in rows for i in (r.get("group_ids") or [r["id"]])}
     installs = await te.judgements(db, [a for a in alerts if a["id"] in members], alerts)   # every alert a row stands for
     on_host, by_id = {}, {a["id"]: a for a in alerts}
@@ -123,6 +125,12 @@ async def rank(db, rows: list[dict], alerts: list[dict]) -> None:
             others = [a for a in on_host.get((host, day), []) if a["id"] not in mine]
             each = [te.lone_scan(by_id[i], others) if i in by_id else None for i in mine]
             expected = each[0] if each and all(each) else None
+        if expected is None and rule is None and scanners:   # an authorized scanner: every alert in the row must be its scanning
+            vs = [scan.verdict(by_id.get(i, r), scanners) for i in mine]
+            if vs and all(v[0] for v in vs):
+                expected = vs[0][0]
+            elif (note := next((v[1] for v in vs if v[1]), None) or next((v[0] for v in vs if v[0]), None)):
+                signals.append(note if note.startswith("From your") else f"Partly from your authorized scanner: {note}")
         if rule is not None:
             t.update(verdict=rule.match["verdict"], by="rule", reason=rule.match["reason"], rule_id=str(rule.id), rule_name=rule.name)
         elif expected:

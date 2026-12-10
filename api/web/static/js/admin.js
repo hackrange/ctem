@@ -21,11 +21,12 @@ function switchTab(name) {
   if (name === 'risk' && window.RiskModel) RiskModel.load();
   if (name === 'risk' && window.CloudAccounts) CloudAccounts.load();
   if (name === 'risk' && window.TrustedNetworks) TrustedNetworks.load();
+  if (name === 'risk' && window.AuthorizedScanners) AuthorizedScanners.load();
   if (name === 'util' && window.AdminUtilization) AdminUtilization.load();
 }
 
 // The Risk tab's sections: one at a time, kept in the link (/admin#risk/cloud)
-const RISK_SECTIONS = ['model', 'cloud', 'trusted'];
+const RISK_SECTIONS = ['model', 'cloud', 'trusted', 'scanners'];
 function riskSection(name) {
   if (!RISK_SECTIONS.includes(name)) name = 'model';
   document.querySelectorAll('[data-risk]').forEach(b => {

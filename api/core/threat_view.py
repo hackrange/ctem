@@ -85,7 +85,22 @@ def normalize(key: str, item: dict, first_seen: datetime | None = None) -> dict:
         "aggregate_id": _s(item.get("aggregate_id"), 200),
         "user_key": _s(item.get("user_key"), 128),   # keyed hash of the alert's user, for tying alerts together
         "has_detail": bool(item.get("detail_enc")),
+        "ends": _ends(src, item),
     }
+
+
+def _ends(src: str, item: dict) -> dict | None:
+    """The source, destination and user the tool recorded in their own fields (rule conditions read these, never the
+    description): Guardicore's source and destination assets, a SIEM notable's src, dest and user."""
+    raw = item.get("raw") if isinstance(item.get("raw"), dict) else {}
+    if src == "guardicore":
+        out = {"source": item.get("source_asset"), "dest": item.get("destination_asset")}
+    elif raw:
+        out = {"source": raw.get("src") or raw.get("src_ip"), "dest": raw.get("dest") or raw.get("dest_ip"), "user": raw.get("user")}
+    else:
+        return None
+    out = {k: _s(v, 253) for k, v in out.items() if isinstance(v, str) and v.strip()}
+    return out or None
 
 
 def matches(a: dict, q: str) -> bool:

@@ -160,10 +160,12 @@
     <button type="button" class="tab-btn tab-btn--active" data-risk="model" aria-pressed="true">Risk model</button>
     <button type="button" class="tab-btn" data-risk="cloud" aria-pressed="false">Cloud accounts</button>
     <button type="button" class="tab-btn" data-risk="trusted" aria-pressed="false">Trusted networks</button>
+    <button type="button" class="tab-btn" data-risk="scanners" aria-pressed="false">Authorized scanners</button>
   </nav>
   <div id="pane-risk-model" data-risk-pane="model"></div>
   <div id="pane-cloud-accounts" data-risk-pane="cloud" hidden></div>
   <div id="pane-trusted-networks" data-risk-pane="trusted" hidden></div>
+  <div id="pane-authorized-scanners" data-risk-pane="scanners" hidden></div>
 </div>
 
 <!-- Utilization tab (rendered by admin_utilization.js) -->
@@ -424,7 +426,7 @@
 <script src="{{ static('js/user_access.js') }}"></script>
 <script src="{{ static('js/ai_usage.js') }}"></script>
 <script src="{{ static('js/curated_rules.js') }}"></script>
-<script src="{{ static('js/admin_tag_names.js') }}"></script><script src="{{ static('js/admin_tag_roles.js') }}"></script><script src="{{ static('js/admin_risk_model.js') }}"></script><script src="{{ static('js/admin_cloud_accounts.js') }}"></script><script src="{{ static('js/admin_trusted_networks.js') }}"></script>
+<script src="{{ static('js/admin_tag_names.js') }}"></script><script src="{{ static('js/admin_tag_roles.js') }}"></script><script src="{{ static('js/admin_risk_model.js') }}"></script><script src="{{ static('js/admin_cloud_accounts.js') }}"></script><script src="{{ static('js/admin_trusted_networks.js') }}"></script><script src="{{ static('js/admin_authorized_scanners.js') }}"></script>
 <script src="{{ static('vendor/echarts-6.1.0/echarts.min.js') }}"></script>
 <script src="{{ static('js/admin_utilization.js') }}"></script>
 {% endblock %}

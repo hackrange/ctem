@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% set active_nav = 'threat' %}
+
+{% block title %}Alert rules -- open-ctem{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div style="min-width:0">
+    <p class="text-sm"><a href="/threat" class="dt-link" style="color:var(--fg-muted)">&larr; Cyber Threats</a></p>
+    <h1 class="page-header__title">Alert rules</h1>
+    <p class="page-header__sub">Every rule that accepts, suppresses or changes the severity of alerts. Review what each one hides, renew the ones
+      still needed, and turn off the rest. Make a rule from an alert's page.</p>
+  </div>
+</div>
+<div class="panel" style="padding:0">
+  <div class="panel__header" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <select id="ar-state" class="filter-select" aria-label="Show">
+      <option value="review">Needs review</option><option value="live">On</option><option value="expiring">Ending soon</option>
+      <option value="unused">Not matching anything</option><option value="expired">Ended</option><option value="off">Turned off</option>
+      <option value="">All rules</option></select>
+    <select id="ar-action" class="filter-select" aria-label="Action">
+      <option value="">Any action</option><option value="suppress">Suppress</option><option value="accept">Accept</option><option value="severity">Change severity</option></select>
+    <input id="ar-q" type="search" class="search-bar" style="max-width:280px" placeholder="Detection, host, person or reason" aria-label="Search rules">
+    <span id="ar-counts" class="text-sm text-muted"></span>
+  </div>
+  <div id="ar-msg" class="panel__body text-sm" role="status" hidden></div>
+  <div style="overflow:auto"><table class="data-table" id="ar-table">
+    <thead><tr><th>Rule</th><th>Action</th><th>Matches</th><th>Made by</th><th>Ends</th><th></th></tr></thead>
+    <tbody id="ar-body"><tr><td colspan="6" class="text-sm text-muted">Loading...</td></tr></tbody></table></div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ static('js/threat_common.js') }}"></script>
+<script src="{{ static('js/threat_alert_rules.js') }}"></script>
+{% endblock %}

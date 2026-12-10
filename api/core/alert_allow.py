@@ -95,7 +95,8 @@ async def active(db: AsyncSession) -> list[AlertAllow]:
 
 
 def _needs_detail(r: AlertAllow) -> bool:
-    return bool(r.process or r.parent or r.file or r.sha256)
+    from api.core.alert_conditions import needs_detail
+    return bool(r.process or r.parent or r.file or r.sha256) or needs_detail(getattr(r, "conditions", None))
 
 
 def matches(r: AlertAllow, alert: dict, summary: dict | None = None) -> bool:
@@ -104,7 +105,8 @@ def matches(r: AlertAllow, alert: dict, summary: dict | None = None) -> bool:
         return False
     if r.title.strip().lower() not in keys(alert):
         return False
-    if alert.get("severity") == "critical" and not (r.hostname and (r.process or r.file or r.sha256)) \
+    from api.core.alert_conditions import narrows_process
+    if alert.get("severity") == "critical" and not (r.hostname and (r.process or r.file or r.sha256 or narrows_process(getattr(r, "conditions", None)))) \
             and not (action(r) == "severity" and r.set_severity == "critical"):
         return False   # an entry made while the detection looked milder never hides a critical one
     if r.hostname and not _host_matches(alert, r.hostname):
@@ -119,7 +121,10 @@ def matches(r: AlertAllow, alert: dict, summary: dict | None = None) -> bool:
         return False
     if r.file and r.file.lower() not in str(s.get("file") or "").lower():
         return False
-    return not (r.sha256 and (s.get("sha256") or "").lower() != r.sha256.lower())
+    if r.sha256 and (s.get("sha256") or "").lower() != r.sha256.lower():
+        return False
+    from api.core.alert_conditions import holds
+    return holds(getattr(r, "conditions", None), alert, summary)
 
 
 async def accepted(db: AsyncSession, alerts: list[dict], rules: list[AlertAllow] | None = None, count: bool = False) -> dict:
@@ -141,7 +146,8 @@ def _may_lower(r, alert: dict) -> bool:
     """Lowering a high or critical alert needs what an entry that hides one needs: a host, and for critical a process,
     file or hash too; and never below the severity the entry was checked against when made (r.max_seen)."""
     sev = alert.get("severity")
-    if sev == "critical" and not (r.hostname and (r.process or r.file or r.sha256)):
+    from api.core.alert_conditions import narrows_process
+    if sev == "critical" and not (r.hostname and (r.process or r.file or r.sha256 or narrows_process(getattr(r, "conditions", None)))):
         return False
     if sev == "high" and not r.hostname:
         return False
@@ -205,6 +211,8 @@ def view(r: AlertAllow) -> dict:
     return {"id": str(r.id), "source": r.source, "title": r.title, "hostname": r.hostname, "process": r.process,
             "parent": r.parent, "file": r.file,
             "sha256": r.sha256, "remote_ip": r.remote_ip, "action": action(r), "set_severity": r.set_severity,
+            "conditions": r.conditions or [], "renewed_by": r.renewed_by,
+            "renewed_at": r.renewed_at.isoformat() if r.renewed_at else None,
             "reason": r.reason, "expires_at": r.expires_at.isoformat() if r.expires_at else None,
             "enabled": r.enabled, "created_by": r.created_by, "hits": r.hits,
             "last_hit_at": r.last_hit_at.isoformat() if r.last_hit_at else None,

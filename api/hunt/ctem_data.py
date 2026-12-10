@@ -265,6 +265,9 @@ async def _alerts(db: AsyncSession, f: dict, limit: int, keep=None) -> list[dict
     rated = await severity_keys(db, parsed)   # an alert re-rated by an entry is read at that severity
     gone |= await expected_keys(db, parsed, every_tool="source" not in f, rated=rated)   # nor is routine activity (an installer, a lone port scan)
     cloud = await cloud_names(db, {a.get("hostname") or a.get("source_asset") for _, a in parsed if isinstance(a, dict)})
+    from api.core import authorized_scanners as scan
+    from api.core.threat_view import normalize
+    scanners = await scan.load(db)
     from api.core.threat_list import closed, suppressed
     from api.core.threat_triage import CLOSED
     gone |= set(await closed(db)) | set(await suppressed(db))   # nor is what someone closed or suppressed
@@ -289,9 +292,12 @@ async def _alerts(db: AsyncSession, f: dict, limit: int, keep=None) -> list[dict
         if "text" in f and f["text"].lower().strip("*") not in blob:
             continue
         details = {k: v for k, v in a.items() if k not in ("source", "severity", "hostname", "description", "raw", "id")}
-        out.append({"source": a.get("source"), "severity": rated.get(row.key) or a.get("severity"), "hostname": host,
-                    "description": a.get("description"), "details": json.dumps(details)[:400],
-                    "last_seen": _iso(row.updated_at), "alert_key": row.key})
+        item = {"source": a.get("source"), "severity": rated.get(row.key) or a.get("severity"), "hostname": host,
+                "description": a.get("description"), "details": json.dumps(details)[:400],
+                "last_seen": _iso(row.updated_at), "alert_key": row.key}
+        if scanners and (hit := scan.from_scanner(normalize(row.key, a), scanners)):   # context only: it stays evidence
+            item["authorized_scanner"] = f"from your authorized scanner ({hit['label']}); confirm it was its scan"
+        out.append(item)
         if len(out) >= limit:
             break
     return out

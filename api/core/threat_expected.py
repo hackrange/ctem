@@ -293,6 +293,9 @@ async def expected_keys(db, rows: list[tuple[str, dict]], every_tool: bool = Tru
     for a in alerts:
         on_host.setdefault(((a.get("hostname") or "").strip().lower(), (a.get("detected_at") or "")[:10]), []).append(a)
     out = set()
+    from api.core import authorized_scanners as scan
+    scanners = await scan.load(db)
+    out |= {a["id"] for a in alerts if scanners and scan.verdict(a, scanners)[0]}   # never critical (verdict says so)
     if every_tool:
         crit = {a["id"] for a in alerts if a.get("severity") == "critical"}
         out |= {k for k, j in (await judgements(db, alerts, alerts)).items() if j["expected"] and k not in crit}
