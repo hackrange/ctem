@@ -3,7 +3,8 @@ hours, with its private and public address and the person on it, extends its cur
 
 A span stays open while the same asset keeps the same address with the same person; a gap longer than GAP, or a
 change of person, starts a new span, so "who had this address at 14:00 GMT on 12 March" finds one answer. Loopback,
-link-local and unspecified addresses are skipped. Spans older than the retention (Admin > Data retention, default two years) are deleted."""
+link-local and unspecified addresses are skipped. Besides the address on the asset's record, any other address a tool
+reported in the same 3 hours is recorded too (api/core/ip_reports.py), labeled with that tool. Spans older than the retention (Admin > Data retention, default two years) are deleted."""
 from __future__ import annotations
 
 import ipaddress
@@ -14,6 +15,8 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core import vendor_names
+from api.core.ip_reports import TOOLS, clean_ip
+from api.core.ip_reports import fresh as reported
 
 log = logging.getLogger("open-ctem.ip_history")
 FRESH = timedelta(hours=3)        # an asset seen this recently is "on the network now"
@@ -51,6 +54,13 @@ def _address_how(d, ip: str, k: str, tools: list[str]) -> str:
     role = "its public (internet-facing) address" if ip == (d.public_ip or "").strip() else "its own (local) address"
     seen = f"; reported in the last 3 hours by the {' and the '.join(t if t == 'EDR' else t.lower() for t in tools)}" if tools else ""
     return f"{k.capitalize()} address: {role} on the asset's record, from {', '.join(feeds[:5]) or 'a connected tool'}{seen}"[:300]
+
+
+def _reported_how(k: str, by: list[str]) -> str:
+    """An address a tool reported that isn't the one on the asset's record (a second network adapter, a VPN)."""
+    tools = " and the ".join(f"{TOOLS[t] if TOOLS[t].isupper() else TOOLS[t].lower()} ({vendor_names.name(t)})" for t in sorted(by))
+    return (f"{k.capitalize()} address: reported in the last 3 hours by the {tools} as the address it last heard from "
+            f"the asset on; the asset's record shows another one (a second network adapter or a VPN)")[:300]
 
 
 def _person(d, assignment, names: dict) -> tuple:
@@ -107,21 +117,26 @@ async def record(db: AsyncSession, now: datetime | None = None) -> int:
     for d in devs:
         tools = [t for t, at in (("Scanner", _aw(d.last_seen)), ("EDR", _aw(d.edr_last_seen))) if at and at > cut]
         uid, person, person_how = _person(d, assigned.get(d.id), names)
-        for ip in {x.strip() for x in (d.ip, d.public_ip) if x}:
+        main = {x.strip() for x in (d.ip, d.public_ip) if x}
+        same = main | {clean_ip(x) for x in main}   # the record's own address, however it was spelled
+        extra = {ip: by for ip, by in reported(d, cut).items() if ip not in same}
+        for ip in sorted(main | set(extra)):
             k = kind(ip)
             if k is None:
                 continue
+            seen_by = sorted({TOOLS[t] for t in extra[ip]}) if ip in extra else tools
             h = search_hash(ip)
             row = open_rows.get((d.id, h, uid))
             if row is not None:
                 row.last_seen = now
-                row.sources = ", ".join(sorted(set(filter(None, (row.sources or "").split(", "))) | set(tools)))[:128]
+                row.sources = ", ".join(sorted(set(filter(None, (row.sources or "").split(", "))) | set(seen_by)))[:128]
                 if d.hostname and row.hostname != d.hostname:
                     row.hostname = d.hostname[:255]
             else:
                 db.add(IpSighting(ip=ip, ip_hash=h, net_hash=search_hash(net(ip)), kind=k, device_id=d.id, hostname=(d.hostname or "")[:255] or None,
-                                  user_id=uid, username=person, sources=", ".join(tools)[:128] or None,
-                                  address_how=_address_how(d, ip, k, tools), person_how=person_how, first_seen=now, last_seen=now))
+                                  user_id=uid, username=person, sources=", ".join(seen_by)[:128] or None,
+                                  address_how=_reported_how(k, extra[ip]) if ip in extra else _address_how(d, ip, k, tools),
+                                  person_how=person_how, first_seen=now, last_seen=now))
             n += 1
     await db.commit()
     return n

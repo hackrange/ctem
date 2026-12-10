@@ -50,6 +50,7 @@ class Device(Base, UUIDPrimaryKey, TimestampMixin):
     host_key: Mapped[str | None] = mapped_column(String(253), index=True)  # see api.core.device_match
     ip: Mapped[str | None] = mapped_column(EncryptedString)
     ip_hash: Mapped[str | None] = mapped_column(String(64), index=True)  # HMAC for search
+    ip_reports: Mapped[dict | None] = mapped_column(EncryptedJSON)   # each tool's last address for it (api/core/ip_reports.py)
     mac_address: Mapped[str | None] = mapped_column(String(17))
     serial_number: Mapped[str | None] = mapped_column(String(64), index=True)   # as a tool reported it (note_serial)
     os: Mapped[str | None] = mapped_column(String(128))

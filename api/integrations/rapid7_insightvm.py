@@ -12,6 +12,7 @@ from api.integrations.base import BaseConnector, load_sync_state, pulls, registe
 from api.integrations.rapid7_insightvm_console import ConsoleMixin
 from api.models.integration import Vendor
 from api.core import fixes
+from api.core.ip_reports import note_ip
 from api.integrations.rapid7_scan import _aware, mark, may_close, may_open
 
 log = logging.getLogger("open-ctem.rapid7-insightvm")
@@ -301,6 +302,7 @@ class InsightVMConnector(ConsoleMixin, BaseConnector):
                 dev.last_seen = seen
             if a.get("ip"):
                 dev.ip, dev.ip_hash = a["ip"], search_hash(a["ip"])
+            note_ip(dev, "rapid7_insightvm", a.get("ip"), seen)
             if "tags" in a and not second:  # absent means the API didn't say, not "no tags"
                 names, crit = r7_tags(a.get("tags"))
                 dev.criticality = crit

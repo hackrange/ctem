@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.integrations.base import BaseConnector, pulls, register
+from api.core.ip_reports import note_ip
 from api.integrations.tanium_gql import Gateway, sensor_args
 from api.models.integration import Vendor
 
@@ -178,6 +179,7 @@ class TaniumConnector(BaseConnector):
             dev.device_type = type_from_os(dev.os, dev.device_type)
             if dev.device_type in (DeviceType.workstation, DeviceType.unknown, None) and server_evidence(*facts(p)):
                 dev.device_type = DeviceType.server   # a Linux VM Tanium met first was typed workstation before 1.33.5
+            note_ip(dev, "tanium", p.get("ipAddress"), seen)
             if not dev.ip and _clean(p.get("ipAddress"), 45):
                 dev.ip, dev.ip_hash = p["ipAddress"], search_hash(p["ipAddress"])
             macs = [m for m in p.get("macAddresses") or [] if _clean(m, 17)]

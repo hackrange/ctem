@@ -231,6 +231,7 @@ class CrowdStrikeConnector(BaseConnector):
         while another sync wants them (api/core/db_retry.py)."""
         from api.core.device_match import add_source, find_device, note_serial, type_from_os
         from api.core.encryption import search_hash
+        from api.core.ip_reports import note_ip
         from sqlalchemy import inspect as sa_inspect
 
         from api.core.user_match import bare
@@ -279,6 +280,7 @@ class CrowdStrikeConnector(BaseConnector):
                 if isinstance(d.get("posture"), dict):
                     dev.edr_posture = d["posture"]
                 _where(dev, d)
+                note_ip(dev, "crowdstrike", d.get("local_ip"), seen or now)
                 user = (d.get("last_login_user") or "").strip()
                 if any(ord(ch) < 32 for ch in user):
                     user = ""

@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.84.1] - 2026-12-10
+
+### Fixed
+- **IP address history missed an address a device really used.** An asset keeps one address on its record, and the scanner's pick wins, so a laptop with two network adapters (home Wi-Fi and a VPN or tunnel) had only one of them recorded, and a lookup for the other (the one the EDR, firewall and proxy logs show) found nothing. Each asset now keeps the address its EDR (CrowdStrike Falcon), endpoint agent (Tanium) and scanner (Rapid7 InsightVM) last reported, with that tool's own contact time, and the hourly history records every one of them reported in the last 3 hours as its own span, labeled with the tool that saw it. The address on the asset's record doesn't change. Addresses are checked before they're kept (no loopback, link-local or malformed values) and stored encrypted. History from before the upgrade can't be filled in.
+
 ## [1.84.0] - 2026-12-10
 
 ### Added
