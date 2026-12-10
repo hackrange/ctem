@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import Literal
+
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,7 +80,9 @@ async def usage_report(
             "cost_percent": _pct(mtd["cost"], cost_cap), "token_percent": _pct(Decimal(mtd["tokens"]), token_cap),
             "resets": (now.replace(day=dim) + timedelta(days=1)).date().isoformat(),
         },
-        "settings": {k: settings.get(k) or "" for k in au.PRICE_KEYS + au.LIMIT_KEYS},
+        "settings": {**{k: settings.get(k) or "" for k in au.PRICE_KEYS + au.LIMIT_KEYS},
+                     "alert_triage": "on" if settings.get("alert_triage") == "on" else "off",
+                     "alert_triage_rows": settings.get("alert_triage_rows") or str(au.TRIAGE_ROWS)},
         "providers": await _providers(db, settings, now, dim, elapsed),
         "claude_prices": {"as_of": au.PRICE_TABLE_DATE, "models": [
             {"model": m, "input": _num(r.input), "output": _num(r.output), "cache_read": _num(r.cache_read),
@@ -126,6 +130,9 @@ class UsageSettings(BaseModel):
     monthly_token_limit: str = Field("", max_length=16)
     # Each AI provider's own prices and limits: {"gcr_ai": {"price_input": "1", "monthly_cost_limit": "20"}, ...}
     providers: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=10)
+    # Cyber Threats AI triage (api/core/threat_triage_ai.py): off until an admin turns it on, and how many rows a run judges
+    alert_triage: Literal["on", "off"] | None = None
+    alert_triage_rows: int | None = Field(None, ge=1, le=au.TRIAGE_ROWS_MAX)
 
 
 async def _providers(db, settings: dict, now, dim: int, elapsed: int) -> list[dict]:
@@ -160,7 +167,7 @@ async def save_settings(
     current_user: User = Depends(require("admin.settings")),
     db: AsyncSession = Depends(get_session),
 ):
-    values = body.model_dump(exclude={"providers"})
+    values = body.model_dump(exclude={"providers", "alert_triage", "alert_triage_rows"})
     for p, own in body.providers.items():   # flattened to ai.<provider>.<key>, checked like the overall ones
         if p not in au.AI_PROVIDERS:
             raise HTTPException(400, detail="Unknown AI provider")
@@ -177,6 +184,10 @@ async def save_settings(
     except ValueError as e:
         raise HTTPException(400, detail=str(e)) from None
 
+    if body.alert_triage is not None:   # set apart from the prices: checked by type, not the price parser
+        values["alert_triage"] = body.alert_triage
+    if body.alert_triage_rows is not None:
+        values["alert_triage_rows"] = str(body.alert_triage_rows)
     existing = {r.key: r for r in (await db.execute(
         select(AppSetting).where(AppSetting.key.in_([f"ai.{k}" for k in values])))).scalars()}
     changed = []

@@ -78,10 +78,12 @@ TABLES: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
 }
 
 
-def describe(counts: dict[str, int]) -> str:
-    """Plain description of the tables for the AI, with how full each one is."""
+def describe(counts: dict[str, int], only: set[str] | None = None) -> str:
+    """Plain description of the tables for the AI, with how full each one is (only: the tables this hunt may read)."""
     out = []
     for name, (what, fields, filters) in TABLES.items():
+        if only is not None and name not in only:
+            continue
         out.append(f'- {name} ({counts.get(name, 0)} rows): {what}\n'
                    f'    fields: {", ".join(f"{k} = {v}" for k, v in fields.items())}\n'
                    f'    filter on: {", ".join(f"{k} ({v})" for k, v in filters.items())}')
@@ -126,7 +128,8 @@ def _iso(v):
     return v.strftime("%Y-%m-%d %H:%M:%S") if isinstance(v, datetime) else v
 
 
-async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25) -> list[dict]:
+async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, keep=None) -> list[dict]:
+    """keep: for alerts, which sources' alerts this hunt may read (api/hunt/sources.py); None keeps them all."""
     f = validate(table, filters)
     limit = max(1, min(int(limit or 25), MAX_ROWS))
     how = TABLES[table][2]
@@ -172,7 +175,7 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25) -
                  "score": x.composite_score, "first_detected": _iso(x.first_detected)} for x in rows]
 
     if table == "alerts":
-        return await _alerts(db, f, limit)
+        return await _alerts(db, f, limit, keep)
 
     if table == "identity_threats":
         stmt = select(IdentityThreat)
@@ -216,7 +219,7 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25) -
     return out
 
 
-async def _alerts(db: AsyncSession, f: dict, limit: int) -> list[dict]:
+async def _alerts(db: AsyncSession, f: dict, limit: int, keep=None) -> list[dict]:
     stmt = select(AppSetting).where(AppSetting.key.like("threat_alert_%"))
     if "source" in f:
         stmt = stmt.where(AppSetting.value.ilike(f'%"source": "{f["source"].replace("%", "")}"%'))
@@ -237,7 +240,7 @@ async def _alerts(db: AsyncSession, f: dict, limit: int) -> list[dict]:
             a = json.loads(row.value or "{}")
         except ValueError:
             continue
-        if not isinstance(a, dict):
+        if not isinstance(a, dict) or (keep is not None and not keep(a.get("source"))):
             continue
         a.pop("detail_enc", None)   # encrypted detail stays out of hunting and AI prompts
         host = a.get("hostname") or a.get("source_asset") or ", ".join(a.get("hosts") or [])

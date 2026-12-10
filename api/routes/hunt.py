@@ -9,7 +9,9 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,9 +29,16 @@ _OWNER_TTL = 86400
 _TIME = "^(24h|7d|30d|all)$"
 
 
+# The Hunt page's source picker: Splunk live, each alert tool, open-ctem's own data (api/hunt/sources.py)
+HuntSource = Literal["splunk", "ctem", "crowdstrike", "sentinelone", "msdefender", "cortex_xdr", "guardicore", "fortinet",
+                     "paloalto_ngfw"]
+
+
 class HuntQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=1, max_length=2000)
     time_range: str = Field("7d", pattern=_TIME)
+    sources: list[HuntSource] | None = Field(None, min_length=1, max_length=9)   # left out: every source
 
 
 class HuntSearchRequest(BaseModel):
@@ -68,6 +77,7 @@ async def hunt_status(_: User = Depends(require("hunt.run")), db: AsyncSession =
         "ai": ai is not None,
         "splunk": bool(await _enabled(db, ["splunk"], live=True)),
         "tools": [_LABELS.get(t.vendor.value, t.vendor.value) for t in tools],
+        "tool_keys": [{"key": t.vendor.value, "label": _LABELS.get(t.vendor.value, t.vendor.value)} for t in tools],
         "tickets": {"api": tickets["api"], "email": tickets["email"]},
     }
 
@@ -76,7 +86,8 @@ async def hunt_status(_: User = Depends(require("hunt.run")), db: AsyncSession =
 async def hunt_query(body: HuntQueryRequest, current_user: User = Depends(require("hunt.run"))):
     """Ask a plain question; poll /result for the story."""
     from api.core.tasks import hunt_investigate
-    task = hunt_investigate.delay(body.query.strip(), body.time_range)
+    picked = sorted(set(body.sources)) if body.sources is not None else None
+    task = hunt_investigate.delay(body.query.strip(), body.time_range, picked)
     _remember_owner(task.id, str(current_user.id))
     return {"task_id": task.id}
 

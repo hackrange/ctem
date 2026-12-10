@@ -36,25 +36,37 @@ async function loadStatus() {
     const s = await api(`${API}/hunt/status`);
     huntStatus = s;
     const chip = (t, cls) => `<span class="chip ${cls}">${esc(t)}</span>`;
+    // Each source is a toggle, all on; the server only searches what is ticked (api/hunt/sources.py)
+    const pick = (key, label) => `<label class="chip chip--info hunt-pick"><input type="checkbox" data-src="${esc(key)}" checked> ${esc(label)}</label>`;
     $('hunt-sources').innerHTML = [
       s.ai ? chip('AI on', 'chip--low') : chip('AI off: keyword search only', 'chip--medium'),
-      s.splunk ? chip('Splunk', 'chip--info') : '',
-      ...(s.tools || []).map(t => chip(t, 'chip--info')),
-      chip('open-ctem data', 'chip--info'),
+      '<span class="text-muted">Search:</span>',
+      s.splunk ? pick('splunk', 'Splunk') : '',
+      ...(s.tool_keys || []).map(t => pick(t.key, t.label)),
+      pick('ctem', 'open-ctem data'),
     ].join('');
   } catch { $('hunt-sources').textContent = ''; }
+}
+
+// The ticked sources, or null when every one is ticked (the server's default)
+function pickedSources() {
+  const boxes = [...document.querySelectorAll('#hunt-sources [data-src]')];
+  const on = boxes.filter(b => b.checked).map(b => b.dataset.src);
+  return boxes.length && on.length === boxes.length ? null : on;
 }
 
 async function startHunt(question) {
   question = (question || $('hunt-query').value).trim();
   if (!question) return;
+  const sources = pickedSources();
+  if (sources && !sources.length) { status('Tick at least one source to search.', true); return; }
   $('hunt-query').value = question;
   busy(true);
   $('hunt-answer').innerHTML = '';
   status('Starting the hunt...');
   try {
     const { task_id } = await api(`${API}/hunt/query`, {
-      method: 'POST', body: JSON.stringify({ query: question, time_range: $('hunt-range').value }),
+      method: 'POST', body: JSON.stringify({ query: question, time_range: $('hunt-range').value, ...(sources ? { sources } : {}) }),
     });
     poll(task_id, Date.now());
   } catch (e) { status(e.message, true); busy(false); }

@@ -52,7 +52,9 @@
 {% block extra_scripts %}
 <style>
 .hunt-ask { margin-bottom: 20px; }
-.hunt-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.hunt-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; align-items: center; }
+.hunt-pick { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.hunt-pick:has(input:not(:checked)) { opacity: .55; text-decoration: line-through; }
 .hunt-ask__row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
 .hunt-examples { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
 .hunt-range { width: auto; }

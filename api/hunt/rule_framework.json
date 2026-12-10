@@ -45,12 +45,12 @@
   "required": ["name", "kind", "severity", "match"],
   "properties": {
    "name": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[^\\u0000-\\u001f<>]+$"},
-   "kind": {"enum": ["alert", "splunk"]},
+   "kind": {"enum": ["alert", "splunk", "triage"]},
    "severity": {"enum": ["critical", "high", "medium", "low"]},
    "description": {"type": "string", "maxLength": 600, "pattern": "^[^<>]*$"},
    "what_to_do": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
    "attack": {"type": "array", "maxItems": 10, "items": {"type": "string", "pattern": "^T\\d{4}(\\.\\d{3})?$"}},
-   "match": {"type": "object", "description": "See match_alert for kind alert and match_splunk for kind splunk."}
+   "match": {"type": "object", "description": "See match_alert for kind alert, match_splunk for kind splunk and match_triage for kind triage."}
   },
   "$defs": {
    "match_alert": {
@@ -81,7 +81,22 @@
     "required": ["spl"],
     "properties": {
      "spl": {"type": "string", "maxLength": 2000, "description": "A read-only search: starts with search, names its index (never index=* or a wildcard index), no collect, outputlookup, sendemail, script or other writing or external commands."},
-     "min_rows": {"type": "integer", "minimum": 1, "maximum": 100000}
+     "min_rows": {"type": "integer", "minimum": 1, "maximum": 100000},
+     "notable": {"enum": ["off", "hourly", "daily"], "description": "Also run this search on its own schedule (over the last hour or the last 24 hours) and raise each row it returns as an alert. Off by default; keep scheduled searches aggregated (stats) so each row is one finding."}
+    }
+   },
+   "match_triage": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["source", "pattern", "verdict", "reason"],
+    "description": "Gives every Cyber Threats alert with this exact detection pattern from this tool a verdict, at no AI cost. Write it only when the verdict holds for every such alert on any host.",
+    "properties": {
+     "source": {"enum": ["crowdstrike", "sentinelone", "msdefender", "cortex_xdr", "guardicore", "fortinet", "paloalto_ngfw", "splunk", "grip"]},
+     "pattern": {"type": "string", "minLength": 4, "maxLength": 300, "description": "The alert title, compared ignoring case and extra spaces, with <ip> for every address and <host> for the alert's own host name. Never a real host, user, address or id."},
+     "verdict": {"enum": ["escalate", "investigate", "benign"]},
+     "reason": {"type": "string", "minLength": 3, "maxLength": 300, "description": "One plain sentence, no < or >."},
+     "severity_any": {"type": "array", "minItems": 1, "items": {"enum": ["critical", "high", "medium", "low", "informational"]}},
+     "internet_facing": {"type": "boolean", "description": "Only alerts on internet-facing hosts (true) or internal ones (false)."}
     }
    },
    "word": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()/+:-]{1,58}[A-Za-z0-9)]$"},
@@ -105,7 +120,8 @@
   "command_none": "No fragment is in the normalized command line (benign installers, internal tooling).",
   "min_hosts": "The rule fires only when matching alerts come from at least this many hosts in the time range (spread or worm behavior). Default 1.",
   "min_alerts": "The rule fires only with at least this many matching alerts in the time range. Default 1.",
-  "spl": "For kind splunk: the read-only search that is run. It fires when it returns at least min_rows rows."
+  "spl": "For kind splunk: the read-only search that is run. It fires when it returns at least min_rows rows.",
+  "notable": "For kind splunk: off, hourly or daily. When set, the rule also runs by itself on that schedule and each row it returns becomes an alert, updated in place while the same finding keeps showing up."
  },
  "matching": [
   "Every condition that is set must hold (AND). Inside one list, any one entry is enough, except *_all lists (every entry) and *_none lists (no entry).",

@@ -32,6 +32,8 @@ def matches(r: AlertAllow, alert: dict, summary: dict | None = None) -> bool:
         return False
     if (alert.get("title") or "").strip().lower() != r.title.strip().lower():
         return False
+    if alert.get("severity") == "critical" and not (r.hostname and (r.process or r.file or r.sha256)):
+        return False   # an entry made while the detection looked milder never hides a critical one
     if r.hostname and (alert.get("hostname") or "").strip().lower() != r.hostname.strip().lower():
         return False
     s = summary or {}

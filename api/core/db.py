@@ -71,6 +71,7 @@ async def init_db() -> None:
     import api.models.alert_feed    # noqa: F401
     import api.models.alert_action  # noqa: F401
     import api.models.alert_allow   # noqa: F401
+    import api.models.alert_suppress   # noqa: F401 -- alerts suppressed for the whole team
     import api.models.posture_exception   # noqa: F401
     import api.models.finding_history     # noqa: F401
     import api.models.zscaler       # noqa: F401
@@ -334,6 +335,7 @@ def init_db_worker() -> None:
     import api.models.alert_feed    # noqa: F401
     import api.models.alert_action  # noqa: F401
     import api.models.alert_allow   # noqa: F401
+    import api.models.alert_suppress   # noqa: F401 -- alerts suppressed for the whole team
     import api.models.zscaler       # noqa: F401
     import api.models.hunt_data     # noqa: F401
     import api.models.cloud         # noqa: F401

@@ -1,7 +1,7 @@
 // Admin > AI Usage: month-to-date spend vs limits, daily chart, breakdowns, prices and limits form.
 (function () {
   const API = '/api/v1/admin/ai-usage';
-  const PURPOSES = { hunt: 'Threat hunt', threat_analysis: 'Alert analysis', threat_explain: 'Alert AI read', threat_rules: 'Threat rule drafting',
+  const PURPOSES = { hunt: 'Threat hunt', alert_triage: 'Alert triage (Cyber Threats)', threat_analysis: 'Alert analysis', threat_explain: 'Alert AI read', threat_rules: 'Threat rule drafting',
                      test: 'Connection test', general: 'Other' };
   let days = 30;
   let loaded = false;
@@ -121,6 +121,16 @@
           <p class="text-sm text-muted" style="margin-top:0">When a limit is reached, AI features stop until the 1st (UTC): hunts fall back to keyword searches and alert analysis is skipped. Blank means no limit; 0 turns AI off.</p>
           <div class="ai-form-grid">${field('monthly_cost_limit', 'Monthly cost limit (USD)', 'e.g. 50')}${field('monthly_token_limit', 'Monthly token limit', 'e.g. 5000000')}</div>
           ${(d.providers || []).map(providerCard).join('')}
+          <p class="text-sm" style="margin:16px 0 4px"><strong>Alert triage</strong></p>
+          <p class="text-sm text-muted" style="margin-top:0">Every 15 minutes the AI gives the highest-ranked open rows on Cyber Threats a verdict
+            (Escalate, Investigate or Likely benign, with a reason). It sees detection names and MITRE data only, judges each
+            pattern once, and stops at the limits above.</p>
+          <div class="ai-form-grid">
+            <label class="text-sm">Alert triage<select name="alert_triage" class="form-input" style="margin-top:4px">
+              <option value="off" ${s.alert_triage === 'on' ? '' : 'selected'}>Off</option><option value="on" ${s.alert_triage === 'on' ? 'selected' : ''}>On</option></select></label>
+            <label class="text-sm">Rows judged per run (1 to 50)<input name="alert_triage_rows" type="number" min="1" max="50" class="form-input" style="margin-top:4px"
+              value="${esc(s.alert_triage_rows || '20')}"></label>
+          </div>
           <p class="text-sm" style="margin:16px 0 4px"><strong>Shared custom prices</strong> <span class="text-muted">(USD per million tokens)</span></p>
           <p class="text-sm text-muted" style="margin-top:0">For custom and OpenAI-compatible providers and Amazon Bedrock that have no prices of their own above, and any model not in the Claude price list. Without them, Claude models use Anthropic list prices.</p>
           <div class="ai-form-grid">${field('price_input', 'Input', 'e.g. 3')}${field('price_output', 'Output', 'e.g. 15')}${field('price_cache_read', 'Cache read', 'optional')}${field('price_cache_write', 'Cache write', 'optional')}</div>
@@ -144,6 +154,7 @@
       const m = /^p:([a-z_]+):([a-z_]+)$/.exec(k);
       if (m) (body.providers[m[1]] = body.providers[m[1]] || {})[m[2]] = v; else body[k] = v;
     }
+    body.alert_triage_rows = body.alert_triage_rows ? Number(body.alert_triage_rows) : null;
     status.textContent = 'Saving...';
     try {
       const res = await fetch(`${API}/settings`, {

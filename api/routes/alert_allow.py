@@ -80,9 +80,35 @@ async def suggest(_: User = Depends(require("threat.alerts")), db: AsyncSession 
             "parent": s.get("parent"), "file": s.get("file"), "sha256": s.get("sha256")}
 
 
+SERIOUS_DAYS = 30   # the longest a high or critical detection can be accepted
+
+
+async def _guard(body, me: User, db: AsyncSession, until: date | None = None) -> None:
+    """Accepting hides every future alert that matches, so it's kept narrow: a cyber user names a host, a critical
+    detection is accepted only for one host and one process, file or hash, and a high or critical one (or one CTEM has
+    no alerts for yet, so its severity is unknown) for at most 30 days. body: the new entry or the stored one."""
+    from api.auth.role_grants import can
+    from api.core.threat_view import SEVERITY_RANK
+    from api.routes.threat import _alerts
+    title = body.title.strip().lower()
+    sevs = {a.get("severity") for a in await _alerts(db)
+            if (a.get("title") or "").strip().lower() == title and (not body.source or a.get("source") == body.source)}
+    worst = max(sevs, key=lambda x: SEVERITY_RANK.get(x or "", 0), default=None)
+    admin = can(me, "admin.settings")
+    if not body.hostname and not admin:
+        raise HTTPException(403, detail="Accepting a detection on more than one host needs an admin. Name the host, "
+                                        "or close just this alert instead.")
+    if worst == "critical" and not (body.hostname and (body.process or body.file or body.sha256)):
+        raise HTTPException(422, detail="A critical detection can only be accepted for one host and one process, file or hash.")
+    serious = worst in ("critical", "high") or (worst is None and not admin)
+    if serious and (until or body.expires_on) > datetime.now(timezone.utc).date() + timedelta(days=SERIOUS_DAYS):
+        raise HTTPException(422, detail=f"A high or critical detection can be accepted for at most {SERIOUS_DAYS} days.")
+
+
 @router.post("", status_code=201)
 async def add_allow(body: AllowBody, me: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     from api.core.alert_allow import view
+    await _guard(body, me, db)
     r = AlertAllow(title=body.title, source=body.source, hostname=body.hostname, process=body.process, parent=body.parent, file=body.file,
                    sha256=body.sha256.lower() if body.sha256 else None, reason=body.reason, expires_at=_until(body.expires_on),
                    enabled=True, created_by=me.username)
@@ -102,6 +128,8 @@ async def change_allow(allow_id: uuid.UUID, body: AllowPatch, me: User = Depends
     if r is None:
         raise HTTPException(404)
     changed = []
+    if body.expires_on is not None or body.enabled:   # extending or turning it back on meets the same limits as adding it
+        await _guard(r, me, db, until=body.expires_on or r.expires_at.date())
     if body.enabled is not None and body.enabled != r.enabled:
         r.enabled = body.enabled
         changed.append("enabled" if body.enabled else "turned off")

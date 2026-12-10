@@ -284,17 +284,17 @@ async def _ai_analyze(alert_ids: list[str], device_id: str | None) -> dict:
 
 
 @celery_app.task(name="api.core.tasks.hunt_investigate", bind=True, time_limit=600, soft_time_limit=540)
-def hunt_investigate(self, question: str, time_range: str) -> dict:
+def hunt_investigate(self, question: str, time_range: str, sources: list[str] | None = None) -> dict:
     def progress(stage: str):
         self.update_state(state="PROGRESS", meta={"stage": stage})
-    return asyncio.run(_hunt(question, time_range, progress))
+    return asyncio.run(_hunt(question, time_range, progress, sources))
 
 
-async def _hunt(question: str, time_range: str, progress) -> dict:
+async def _hunt(question: str, time_range: str, progress, sources: list[str] | None = None) -> dict:
     from api.core.db import session_scope
     from api.hunt.engine import investigate
     async with session_scope() as db:
-        return await investigate(db, question, time_range, progress)
+        return await investigate(db, question, time_range, progress, sources=sources)
 
 
 @celery_app.task(name="api.core.tasks.hunt_watch", time_limit=900)
@@ -496,4 +496,4 @@ async def _record_snapshots():
         await prune(db)      # installs no source has reported for 30 days
         from api.maintenance.renormalize_software import if_rules_changed
         await if_rules_changed(db)   # once after the software name rules change
-from api.core import self_heal, tasks_assets, tasks_db, tasks_feed, tasks_history, tasks_ip, tasks_location, tasks_merge, tasks_reap, tasks_sla, tasks_ssvc, tasks_priority, tasks_workers  # noqa: E402,F401 -- registers their jobs
+from api.core import self_heal, tasks_assets, tasks_db, tasks_feed, tasks_history, tasks_ip, tasks_location, tasks_merge, tasks_notables, tasks_reap, tasks_triage, tasks_sla, tasks_ssvc, tasks_priority, tasks_workers  # noqa: E402,F401 -- registers their jobs

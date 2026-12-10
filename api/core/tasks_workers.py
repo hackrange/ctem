@@ -12,7 +12,7 @@ from api.core.tasks import celery_app
 # so the app and every worker route the same way
 celery_app.conf.task_routes = {name: {"queue": "interactive"} for name in (
     "api.core.tasks.hunt_profile", "api.core.tasks.hunt_investigate", "api.core.tasks.hunt_run_search",
-    "api.core.tasks.analyze_threat_alerts", "api.core.tasks.worker_status")}
+    "api.core.tasks.analyze_threat_alerts", "api.core.tasks.worker_status", "api.core.tasks_triage.alert_investigate")}
 
 
 async def _saved() -> dict:

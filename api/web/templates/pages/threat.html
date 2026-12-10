@@ -7,12 +7,15 @@
 <div class="page-header">
   <div>
     <h1 class="page-header__title">Cyber Threats</h1>
-    <p class="page-header__sub">Alerts from your EDR, SIEM and firewalls, worst first</p>
+    <p class="page-header__sub">Alerts from your EDR, SIEM and firewalls. Repeats of one detection on one host and day show as one row</p>
   </div>
 </div>
 
+<style>#tt-bar[hidden], #tt-same[hidden] { display: none !important; }</style>
 <div class="panel" style="padding:0">
   <div class="panel__header" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <select id="filter-view" class="filter-select" aria-label="View">
+      <option value="attention">Needs attention</option><option value="all">All alerts</option><option value="suppressed">Suppressed</option></select>
     <div class="search-bar-wrap">
       <svg class="search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
       <input id="search-input" type="search" class="search-bar" placeholder="Alert, host, MITRE ID or tactic" aria-label="Search alerts">
@@ -29,9 +32,17 @@
     <select id="filter-source" class="filter-select" aria-label="Source"><option value="">All sources</option></select>
     <select id="filter-accepted" class="filter-select" aria-label="Accepted alerts">
       <option value="show">With accepted alerts</option><option value="hide">Without accepted alerts</option><option value="only">Accepted alerts only</option></select>
-    <label class="text-sm" style="display:flex;align-items:center;gap:6px;cursor:pointer" title="Alerts you hid are hidden for you only">
-      <input type="checkbox" id="show-hidden"> <span id="show-hidden-label">Show hidden</span></label>
+    <span id="tt-ai" class="text-sm text-muted"></span>
   </div>
+  <div id="tt-same" class="panel__body text-sm" hidden style="display:flex;gap:8px;align-items:center">
+    <span id="tt-same-text"></span><button type="button" class="btn btn--ghost btn--sm" id="tt-same-back">Back to the list</button></div>
+  <div id="tt-bar" class="panel__body" hidden style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
+    <span id="tt-count" class="text-sm"></span>
+    <button type="button" class="btn btn--sm" data-act="close">Close</button>
+    <button type="button" class="btn btn--sm" data-act="suppress" title="Hidden for the whole team; audited">Suppress</button>
+    <button type="button" class="btn btn--sm" data-act="unsuppress">Unsuppress</button>
+    <button type="button" class="btn btn--ghost btn--sm" data-act="clear">Clear</button>
+    <span id="tt-msg" class="text-sm" role="status"></span></div>
   <div id="threats-table"></div>
 </div>
 {% endblock %}
@@ -39,14 +50,17 @@
 {% block extra_scripts %}
 <script src="{{ static('js/data_table.js') }}"></script>
 <script src="{{ static('js/threat_common.js') }}"></script>
+<script src="{{ static('js/threat_triage_ui.js') }}"></script>
 <script>
 const R = DataTable.R;
 const $ = id => document.getElementById(id);
 const T = ThreatView;
+const TT = ThreatTriage;
+let same = null;   // a rolled-up row whose repeats are listed
 
 // Prefill from the URL so shared links land on the same view
 const initial = new URLSearchParams(location.search);
-const FILTERS = { q: 'search-input', severity: 'filter-severity', status: 'filter-status', source: 'filter-source' };
+const FILTERS = { q: 'search-input', severity: 'filter-severity', status: 'filter-status', source: 'filter-source', view: 'filter-view' };
 Object.entries(FILTERS).forEach(([k, id]) => { if (initial.get(k)) $(id).value = initial.get(k); });
 
 function fillOnce(id, items) {
@@ -63,38 +77,39 @@ const table = DataTable.create({
   defaultSort: 'severity',
   defaultOrder: 'desc',
   syncUrl: true,
-  emptyText: 'No alerts match these filters',
+  emptyText: 'Nothing here matches. All alerts lists every one',
   rowHref: a => T.href(a),
   onLoad: data => {
-    $('show-hidden-label').textContent = `Show hidden (${data.hidden_count || 0})`;
+    const c = data.counts || {};
+    [['attention', 'Needs attention'], ['all', 'All alerts'], ['suppressed', 'Suppressed']].forEach(([v, label], i) => {
+      $('filter-view').options[i].text = c[v] == null ? label : `${label} (${c[v]})`; });
+    $('tt-ai').textContent = data.ai_triage ? 'AI triage on' : '';
+    TT.loaded(data.alerts);
     fillOnce('filter-source', (data.sources || []).map(s => [s.code, s.code]));
     fillOnce('filter-status', (data.statuses || []).map(s => [s, T.statusLabel(s)]));
   },
   params: () => ({ q: $('search-input').value.trim(), severity: $('filter-severity').value,
-                   status: $('filter-status').value, source: $('filter-source').value, hidden: $('show-hidden').checked ? 'show' : 'hide',
-                   accepted: $('filter-accepted').value }),
+                   status: $('filter-status').value, source: $('filter-source').value, hidden: 'show',
+                   accepted: $('filter-accepted').value, view: $('filter-view').value, same: same ? same.id : '' }),
   columns: [
-    { label: 'Alert', sort: 'title', render: a => `<span style="display:inline-block;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom" title="${esc(a.title || '')}">${R.link(T.href(a), a.title || a.id)}</span>` },
+    { label: 'Select', head: '<input type="checkbox" id="tt-all" aria-label="Select every row on this page">', render: a => TT.box(a) },
+    { label: 'Alert', sort: 'title', render: a => `<span style="display:inline-block;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom" title="${esc(a.title || '')}">${R.link(T.href(a), a.title || a.id)}</span>${TT.repeats(a)}` },
     { label: 'Source', sort: 'source', render: a => T.sourceChip(a) },
     { label: 'Severity', sort: 'severity', firstOrder: 'desc', render: a => T.sevChip(a.severity) },
     { label: 'Device', sort: 'hostname', render: a => T.device(a) },
     { label: 'MITRE', sort: 'technique_id', render: a => T.mitre(a) },
     { label: 'Detected', sort: 'detected_at', firstOrder: 'desc', render: a => T.when(a) },
-    { label: 'Status', sort: 'status', render: a => T.statusChip(a.status) + (a.accepted ? ' <span class="chip chip--low" title="On the allow list: it raises no findings">Accepted</span>' : '') },
-    { label: '', render: a => `<button type="button" class="btn btn--ghost btn--sm" data-hide="${esc(a.id)}" data-hidden="${a.hidden ? '1' : ''}"
-        title="${a.hidden ? 'Show it again in your list' : 'Hide it from your list only'}">${a.hidden ? 'Unhide' : 'Hide'}</button>` },
+    { label: 'Status', sort: 'status', render: a => T.statusChip(a.status) + (a.accepted ? ' <span class="chip chip--low" title="On the allow list: it raises no findings">Accepted</span>' : '') + TT.suppressedNote(a) },
+    { label: 'Triage', render: a => TT.verdict(a) },
   ],
 });
-// Hide or unhide an alert for yourself (kept on your account; nobody else's list changes)
-$('threats-table').addEventListener('click', async e => {
-  const b = e.target.closest('[data-hide]');
-  if (!b) return;
-  b.disabled = true;
-  await fetch('/api/v1/me/hidden', { method: 'PUT', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-                                     body: JSON.stringify({ kind: 'alert', id: b.dataset.hide, hidden: !b.dataset.hidden }) }).catch(() => null);
-  table.reload(false);
+TT.wire(table, $('threats-table'), {
+  href: a => T.href(a),
+  showSame: a => { same = a; $('tt-same-text').textContent = `The ${a.group_count} repeats of ${a.title || 'this alert'} on ${a.hostname || 'this host'}`;
+                   $('tt-same').hidden = false; table.reload(); },
 });
-$('show-hidden').addEventListener('change', () => table.reload());
+$('tt-same-back').addEventListener('click', () => { same = null; $('tt-same').hidden = true; table.reload(); });
+$('filter-view').addEventListener('change', () => { same = null; $('tt-same').hidden = true; table.reload(); });
 $('filter-accepted').addEventListener('change', () => table.reload());
 
 let timer;

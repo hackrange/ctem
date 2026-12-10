@@ -76,7 +76,7 @@ def _vet(lookups: list, notes: list[str]) -> list[dict]:
     return ok
 
 
-async def _run(db: AsyncSession, splunk, lookups: list[dict], earliest: str) -> list[dict]:
+async def _run(db: AsyncSession, splunk, lookups: list[dict], earliest: str, scope=None) -> list[dict]:
     async def one_splunk(lk):
         try:
             if lk.get("window"):
@@ -99,7 +99,8 @@ async def _run(db: AsyncSession, splunk, lookups: list[dict], earliest: str) -> 
                 out.append(done[id(lk)])
             continue
         try:
-            cols, table = ctem_table(await ctem_data.lookup(db, lk["table"], lk["filters"], lk["limit"]))
+            keep = scope.alert_source if scope is not None and not scope.everything else None
+            cols, table = ctem_table(await ctem_data.lookup(db, lk["table"], lk["filters"], lk["limit"], keep=keep))
             out.append({**lk, "source_label": "open-ctem", "columns": cols, "rows": table, "count": len(table)})
         except Exception:
             await db.rollback()  # one bad lookup must not poison the rest of the session
@@ -110,21 +111,27 @@ async def _run(db: AsyncSession, splunk, lookups: list[dict], earliest: str) -> 
 
 
 async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
-                      progress: Callable[[str], None] = lambda s: None, always: list[dict] | None = None) -> dict:
-    """always: lookups that run every time, whatever plan is reused (the dashboard watch always reads the alerts)."""
+                      progress: Callable[[str], None] = lambda s: None, always: list[dict] | None = None,
+                      sources: list[str] | None = None) -> dict:
+    """always: lookups that run every time, whatever plan is reused (the dashboard watch always reads the alerts).
+    sources: the Hunt page's picks (api/hunt/sources.py); None searches everything."""
+    from api.hunt.sources import CTEM, SPLUNK, Scope
+    scope = Scope(sources)
     time_range = time_range if time_range in TIME_RANGES else "7d"
     earliest, label = TIME_RANGES[time_range], TIME_LABELS[time_range]
     notes: list[str] = []
 
     progress("Checking which tools are connected")
-    splunk_cfg = (await _enabled(db, ["splunk"], live=True) or [None])[0]
+    splunk_cfg = (await _enabled(db, ["splunk"], live=True) or [None])[0] if scope.has(SPLUNK) else None
     from api.integrations.base import get_connector
     splunk = get_connector("splunk", splunk_cfg.config) if splunk_cfg else None
-    tools = await _enabled(db, ALERT_VENDORS)
-    await _refresh_alert_tools(db, tools)
+    tools = [t for t in await _enabled(db, ALERT_VENDORS) if scope.has(t.vendor.value)]
+    await _refresh_alert_tools(db, tools)   # only the tools this hunt reads
     sources = (["Splunk (live search)"] if splunk else []) + \
               [f"{_LABELS.get(t.vendor.value, t.vendor.value)} alerts" for t in tools] + \
-              ["open-ctem devices, users, vulnerabilities and alerts"]
+              (["open-ctem devices, users, vulnerabilities and alerts"] if scope.has(CTEM) else [])
+    if not scope.everything:
+        notes.append("Searched only the sources picked: " + (", ".join(sources) or "none connected") + ".")
 
     schema = await load_schema(db)
     if splunk and schema is None:
@@ -132,7 +139,8 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         await refresh_schema(splunk, db)
         schema = await load_schema(db)
     splunk_map = describe(schema) if splunk else "(Splunk is not connected.)"
-    ctem_map = ctem_data.describe(await ctem_data.row_counts(db))
+    tables = None if scope.has(CTEM) else ({"alerts"} if scope.any_alerts() else set())
+    ctem_map = ctem_data.describe(await ctem_data.row_counts(db), tables) or "(No open-ctem data picked for this hunt.)"
     fp = memory.schema_print(schema)
     ai = await hunt_ai.get_ai(db)
     if ai is not None:
@@ -146,9 +154,10 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     base = {"question": question, "time_range": time_range, "sources": sources, "notes": notes}
     if ai is None:
         progress("Searching (AI is off, using keywords and the curated rules)")
-        results = await _run(db, splunk, _vet(fallback.plan(question, schema if splunk else None), notes), earliest)
+        planned = [lk for lk in _vet(fallback.plan(question, schema if splunk else None), notes) if scope.lookup_ok(lk)]
+        results = await _run(db, splunk, planned, earliest, scope)
         from api.hunt import curated
-        rule_issues, rule_lookups, _ = await curated.run(db, splunk, time_range, first_lookup=len(results) + 1)
+        rule_issues, rule_lookups, _ = await curated.run(db, splunk, time_range, first_lookup=len(results) + 1, scope=scope)
         if rule_issues:
             notes.append(f"{len(rule_issues)} Threat Curated Rule{'s' if len(rule_issues) != 1 else ''} matched.")
         from api.hunt import alert_detail
@@ -159,7 +168,7 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     saved = await memory.load_plan(db, question, fp)
     if saved:
         skipped = []
-        lookups = _vet(saved, skipped)
+        lookups = [lk for lk in _vet(saved, skipped) if scope.lookup_ok(lk)]
         if skipped or not lookups:
             saved = None  # a saved plan that no longer passes the rules gets re-planned
         else:
@@ -176,13 +185,14 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     if always:   # never part of the saved plan, so a reused plan can't drop them
         have = {(lk.get("table"), str(lk.get("filters"))) for lk in lookups}
         lookups = lookups + [lk for lk in _vet(always, notes) if (lk.get("table"), str(lk.get("filters"))) not in have]
-    progress("Searching every connected source")
-    results = await _run(db, splunk, lookups, earliest)
+    lookups = [lk for lk in lookups if scope.lookup_ok(lk)]   # the picker wins over any plan, saved or new
+    progress("Searching every connected source" if scope.everything else "Searching the sources picked")
+    results = await _run(db, splunk, lookups, earliest, scope)
     # Curated rules first: what they explain is already an issue, for free, and the AI isn't paid to see it again
     from api.hunt import curated
     progress("Running the Threat Curated Rules")
     rule_first = len(results) + 1
-    rule_issues, rule_lookups, explained = await curated.run(db, splunk, time_range, first_lookup=rule_first)
+    rule_issues, rule_lookups, explained = await curated.run(db, splunk, time_range, first_lookup=rule_first, scope=scope)
     if explained:
         for r in results:
             if r.get("table") == "alerts" and r.get("rows"):
@@ -193,10 +203,11 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
 
     if not saved:
         progress("Following the leads")
-        more = _vet(await hunt_ai.follow_leads(ai, question, splunk_map, ctem_map, evidence_brief(results)), notes)
+        more = [lk for lk in _vet(await hunt_ai.follow_leads(ai, question, splunk_map, ctem_map, evidence_brief(results)), notes)
+                if scope.lookup_ok(lk)]
         if more:
-            results += await _run(db, splunk, more, earliest)
-        if from_ai:  # keyword fallbacks are never saved as if the AI had chosen them; the "always" lookups aren't plan
+            results += await _run(db, splunk, more, earliest, scope)
+        if from_ai and scope.everything:   # a plan made for some sources would starve a later hunt over all of them  # keyword fallbacks are never saved as if the AI had chosen them; the "always" lookups aren't plan
             fixed = {(lk.get("table"), str(lk.get("filters"))) for lk in _vet(always or [], [])}
             await memory.save_plan(db, question, fp, [r for r in results if not r.get("error")
                                                       and (r.get("table"), str(r.get("filters"))) not in fixed])

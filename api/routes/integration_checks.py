@@ -34,6 +34,15 @@ def _validate_base_url(url: str) -> None:
 def _check_vendor_config(vendor: Vendor, config: dict) -> None:
     """Per-vendor checks before a config is stored. Bedrock and the clouds have no URL at all: the region
     (or cloud name) picks AWS's, Azure's or Oracle's own endpoint."""
+    if vendor == Vendor.splunk:
+        query = str(config.get("notable_query") or "").strip()
+        if query:   # blank keeps the built-in default; anything else must pass the read-only gate it runs behind
+            from api.hunt.spl_guard import NOTABLE_SPL_LEN, vet_spl
+            try:
+                vet_spl(query, max_len=NOTABLE_SPL_LEN)
+            except ValueError as exc:
+                raise HTTPException(400, f"The SPL Query can't run here: {exc}") from exc
+        return
     if vendor == Vendor.guardicore:
         url = str(config.get("base_url") or "")
         if (url and not url.startswith("https://")) or (not url and not config.get("host")):

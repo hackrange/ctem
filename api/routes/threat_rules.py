@@ -25,7 +25,7 @@ Technique = Field(default_factory=list, max_length=10)
 class RuleBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Text
-    kind: Literal["alert", "splunk"] = "alert"
+    kind: Literal["alert", "splunk", "triage"] = "alert"
     match: dict
     severity: Literal["critical", "high", "medium", "low"] = "high"
     description: str | None = Field(None, max_length=600, pattern=r"^[^\x00-\x08\x0b-\x1f<>]*$")
@@ -36,7 +36,7 @@ class RuleBody(BaseModel):
 
 class TryBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["alert", "splunk"] = "alert"
+    kind: Literal["alert", "splunk", "triage"] = "alert"
     match: dict
     days: Literal[7, 30, 90] = 30
 

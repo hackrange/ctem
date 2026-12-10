@@ -60,6 +60,7 @@ def aliases(provider: str) -> list[str]:
     return [provider, *[a for a, p in _ALIAS.items() if p == provider]]
 LIMIT_KEYS = ("monthly_cost_limit", "monthly_token_limit")
 _PREFIX = "ai."
+TRIAGE_ROWS, TRIAGE_ROWS_MAX = 20, 50   # Cyber Threats AI triage: rows judged per 15-minute run (ai.alert_triage_rows)
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,9 @@
   };
   const summary = r => {
     const m = r.match || {};
-    if (r.kind === 'splunk') return `Splunk: ${m.spl || ''}`;
+    if (r.kind === 'triage') return `Triage ${m.source || ''}: "${m.pattern || ''}"${m.severity_any ? ` (${m.severity_any.join(', ')})` : ''}`
+      + `${m.internet_facing === true ? ' on internet-facing hosts' : m.internet_facing === false ? ' on internal hosts' : ''} -> ${(m.verdict || '').toUpperCase()}: ${m.reason || ''}`;
+    if (r.kind === 'splunk') return `${m.notable ? `Runs ${m.notable}, each row an alert. ` : ''}Splunk: ${m.spl || ''}`;
     return [m.technique_ids && m.technique_ids.length && `MITRE ${m.technique_ids.join(', ')}`, m.title_any && m.title_any.length && `title has ${m.title_any.join(' or ')}`,
             m.title_all && m.title_all.length && `title has all of ${m.title_all.join(', ')}`, m.sources && m.sources.length && `from ${m.sources.join(', ')}`,
             m.title_none && m.title_none.length && `title has none of ${m.title_none.join(', ')}`,
@@ -28,7 +30,7 @@
   };
   // A trial on recent alerts, in words: how noisy the rule would be
   const trialText = t => !t ? '' : !t.supported ? t.note
-    : `Last ${t.days || 7} days: ${t.alerts} alert${t.alerts === 1 ? '' : 's'} on ${t.hosts} host${t.hosts === 1 ? '' : 's'}; ${t.would_fire ? 'it would fire' : 'it would not fire'}`
+    : `Last ${t.days || 7} days: ${t.alerts} alert${t.alerts === 1 ? '' : 's'} on ${t.hosts} host${t.hosts === 1 ? '' : 's'}; ${t.verdict ? (t.would_fire ? `it would mark them ${t.verdict}` : 'it would settle none') : t.would_fire ? 'it would fire' : 'it would not fire'}`
       + (t.titles && t.titles.length ? ` (${t.titles.map(x => `${x.title} x${x.alerts}`).join(', ')})` : '') + '.';
   async function load() {
     try { const d = await call('', 'GET'); rules = d.rules; aiOn = !!d.ai; } catch (e) { $('tr-body').innerHTML = `<p class="text-sm" style="padding:14px">${esc(e.message)}</p>`; return; }

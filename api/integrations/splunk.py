@@ -26,6 +26,26 @@ def new_ssl_mode(config: dict) -> str:
     return "http" if legacy_ssl_mode(config) == "http" else "https"
 
 
+async def _due(db: AsyncSession, key: str, hours: int) -> bool:
+    """True at most once per period (and records that it ran), so slow-changing work skips most syncs."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select
+    from api.models.settings import AppSetting
+    row = (await db.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    try:
+        last = datetime.fromisoformat(row.value) if row and row.value else None
+    except ValueError:
+        last = None
+    if last and last.tzinfo and now - last < timedelta(hours=hours):
+        return False
+    row = row or AppSetting(key=key, is_sensitive=False)
+    row.value = now.isoformat()
+    db.add(row)
+    await db.commit()
+    return True
+
+
 @register(Vendor.splunk)
 class SplunkConnector(BaseConnector):
 
@@ -53,27 +73,15 @@ class SplunkConnector(BaseConnector):
                                    "to accept a self-signed one") from None
             raise
         await self._cache_threats(alerts, db)
-        # Map what lives where first: the catalog is built from that map
-        from api.hunt.schema import refresh_schema
-        await refresh_schema(self, db)
-        await self._refresh_spl_catalog(db)
-        from api.integrations.splunk_hosts import record_hosts
-        await record_hosts(self, db)   # which hosts send logs, for the agent coverage widgets
+        # The map and the host list change slowly; a sync every few minutes mustn't re-read all of Splunk each time
+        if await _due(db, "splunk_schema_mapped_at", hours=24):
+            from api.hunt.schema import refresh_schema
+            await refresh_schema(self, db)   # map what lives where first: the catalog is built from that map
+            await self._refresh_spl_catalog(db)
+        if await _due(db, "splunk_hosts_checked_at", hours=1):
+            from api.integrations.splunk_hosts import record_hosts
+            await record_hosts(self, db)   # which hosts send logs, for the agent coverage widgets
         return len(alerts)
-
-    async def push_risk_context(self, payload: dict) -> None:
-        """Push device risk context into Splunk as a custom event via HEC."""
-        hec_url = self.config.get("hec_url")
-        hec_token = self.config.get("hec_token")
-        if not hec_url or not hec_token:
-            log.warning("Splunk HEC not configured -- cannot push")
-            return
-        async with safe_client(verify=self._verify) as client:
-            await client.post(
-                hec_url,
-                headers={"Authorization": f"Splunk {hec_token}"},
-                json={"sourcetype": "open-ctem:risk", "event": payload},
-            )
 
     async def run_search(self, spl: str, earliest: str = "-7d", latest: str = "now",
                          max_rows: int = 200) -> list[dict]:
@@ -98,21 +106,25 @@ class SplunkConnector(BaseConnector):
 
     async def _fetch_notable_events(self) -> list[dict]:
         """Run the configured SPL query with a rolling lookback window."""
-        lookback = int(self.config.get("lookback_minutes", 5))
-        max_events = int(self.config.get("max_events", 500))
+        lookback = max(1, min(int(self.config.get("lookback_minutes", 5)), 1440))
+        max_events = max(1, min(int(self.config.get("max_events", 500)), 5000))
         query = self.config.get(
             "notable_query",
             "search index=wineventlog OR index=crowdstrike OR index=guardicore | table _time, host, source, _raw",
         )
-        # Ensure the query starts with 'search' for the REST API
-        if not query.lstrip().lower().startswith("search"):
-            query = f"search {query}"
+        # Same read-only gate as every hunt search, with room for one query that covers every source
+        from api.hunt.spl_guard import NOTABLE_SPL_LEN, vet_spl
+        try:
+            query = vet_spl(query, max_rows=max_events, max_len=NOTABLE_SPL_LEN)
+        except ValueError as exc:
+            raise RuntimeError(f"The SPL Query can't run: {exc}") from None
 
         job_params: dict = {
             "search": query,
             "output_mode": "json",
             "exec_mode": "oneshot",
             "count": max_events,
+            "max_time": 55,   # Splunk stops the search when CTEM stops waiting for it
         }
         # Inject lookback as job-level time range only when the SPL has no inline earliest=
         if "earliest=" not in query and "earliest_time=" not in query:

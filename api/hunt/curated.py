@@ -38,6 +38,7 @@ COMMAND_KEYS = (("command_any", 15), ("command_all", 5), ("command_none", 15))
 DETAIL_KEYS = (*IMAGE_KEYS, *(k for k, _ in COMMAND_KEYS))
 MAX_DETAIL = 2000   # alerts one rule may open the detail of, per run
 DAYS = {"24h": 1, "7d": 7, "30d": 30, "all": 3650}
+NOTABLE = ("off", "hourly", "daily")   # a Splunk rule can also run on its own schedule and raise alerts (splunk_notables.py)
 MAX_ISSUES = 20
 _SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}
 _CONF_RANK = {"high": 0, "medium": 1, "low": 2}
@@ -70,6 +71,39 @@ def _fragments(v, n: int, names: set[str]) -> list[str]:
             raise ValueError("a command line word must be generic: no address, mailbox, id, host or user in it")
         if f not in out:
             out.append(f)
+    return out
+
+
+TRIAGE_VERDICTS = ("escalate", "investigate", "benign")
+_REASON = re.compile(r"^[^\x00-\x1f<>]{3,300}$")
+
+
+def _triage(match: dict, names: set[str]) -> dict:
+    """A triage rule: one source's exact detection pattern (api/core/threat_group.pattern) and the verdict it always gets."""
+    src = str(match.get("source") or "").strip().lower()
+    if src not in (*SOURCES, "splunk"):
+        raise ValueError("a triage rule names the one tool whose alerts it judges")
+    pat = " ".join(str(match.get("pattern") or "").split())
+    bare = pat
+    for ph in ("<ip>", "<host>", "<name>", "<path>", "<id>"):
+        bare = bare.replace(ph, "")
+    if not 4 <= len(pat) <= 300 or "<" in bare or ">" in bare:
+        raise ValueError("the pattern is the alert title, 4 to 300 characters, with <ip> and <host> for addresses and host names")
+    if _PERSONAL.search(bare) or any(len(n) >= 3 and re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", bare, re.I) for n in names):
+        raise ValueError("a triage rule must be generic: put <ip> and <host> where an address or host name was")
+    verdict, reason = match.get("verdict"), " ".join(str(match.get("reason") or "").split())
+    if verdict not in TRIAGE_VERDICTS or not _REASON.match(reason):
+        raise ValueError("a triage rule gives a verdict (escalate, investigate or benign) and a reason of 3 to 300 characters")
+    out = {"source": src, "pattern": pat, "verdict": verdict, "reason": reason}
+    sevs = match.get("severity_any")
+    if sevs is not None:
+        if not isinstance(sevs, list) or not sevs or any(x not in (*SEVERITIES, "informational") for x in sevs):
+            raise ValueError("severity_any lists critical, high, medium, low or informational")
+        out["severity_any"] = sorted(set(sevs))
+    if "internet_facing" in match:   # refused, never guessed: a dropped condition would widen the rule
+        if not isinstance(match["internet_facing"], bool):
+            raise ValueError("internet_facing is true or false")
+        out["internet_facing"] = match["internet_facing"]
     return out
 
 
@@ -109,19 +143,28 @@ def validate(kind: str, match: dict, names: set[str] | None = None) -> dict:
             extra[k] = _fragments(match.get(k), n, names)
         out.update({k: v for k, v in extra.items() if v})
         return out
+    if kind == "triage":
+        return _triage(match, names)
     if kind == "splunk":
         from api.hunt.spl_guard import vet_spl
         spl = str(match.get("spl") or "").strip()
         if not spl or _PERSONAL.search(spl) or any(n and re.search(rf"\b{re.escape(n)}\b", spl, re.I) for n in names):
             raise ValueError("a Splunk rule must be generic: no host, user, account or address in it")
         vet_spl(spl)   # read-only, bounded, or it raises
-        return {"spl": spl[:2000], "min_rows": min(max(int(match.get("min_rows") or 1), 1), 100000)}
+        out = {"spl": spl[:2000], "min_rows": min(max(int(match.get("min_rows") or 1), 1), 100000)}
+        notable = str(match.get("notable") or "off").lower()
+        if notable not in NOTABLE:
+            raise ValueError("notable is off, hourly or daily")
+        if notable != "off":   # left out when off, so existing rules keep the fingerprint they always had
+            out["notable"] = notable
+        return out
     raise ValueError("a rule is an alert pattern or a Splunk search")
 
 
 def fingerprint(kind: str, match: dict) -> str:
-    """Same pattern, same rule: order and case don't make a new one."""
-    norm = {k: (sorted(x.lower() for x in v) if isinstance(v, list) else v) for k, v in match.items()}
+    """Same pattern, same rule: order and case don't make a new one, and neither does when it raises notables."""
+    norm = {k: (sorted(x.lower() for x in v) if isinstance(v, list) else v.lower() if k == "pattern" else v)
+            for k, v in match.items() if k not in ("notable", "verdict", "reason")}   # same conditions, same rule
     return hashlib.sha256(json.dumps([kind, norm], sort_keys=True).encode()).hexdigest()
 
 
@@ -244,8 +287,9 @@ def _issue(rule, hits: list[dict], lookup_no: int) -> dict:
     }
 
 
-async def run(db, splunk, time_range: str, first_lookup: int) -> tuple[list[dict], list[dict], set[str]]:
-    """Every enabled rule over the time range. Returns (issues, their evidence as lookups, alert ids they explain)."""
+async def run(db, splunk, time_range: str, first_lookup: int, scope=None) -> tuple[list[dict], list[dict], set[str]]:
+    """Every enabled rule over the time range. Returns (issues, their evidence as lookups, alert ids they explain).
+    scope: the hunt's source picks; alert rules see only picked tools' alerts, Splunk rules need Splunk picked."""
     from api.hunt import curated_pack
     from api.models.threat_rule import ThreatRule
     from api.routes.threat import _alerts
@@ -256,6 +300,8 @@ async def run(db, splunk, time_range: str, first_lookup: int) -> tuple[list[dict
     since_at = datetime.now(timezone.utc) - timedelta(days=DAYS.get(time_range, 7))
     since = since_at.isoformat()
     every = await _alerts(db) if any(r.kind == "alert" for r in rules) else []   # the history context weighs hits against
+    if scope is not None and not scope.everything:
+        every = [a for a in every if scope.alert_source(a.get("source"))]
     alerts = [a for a in every if (a.get("detected_at") or "") >= since]
     if alerts:   # accepted alerts (the allow list) never raise a finding
         from api.core.alert_allow import accepted
@@ -332,6 +378,8 @@ async def learn(db, issues: list[dict], question: str, lookups: list[dict] | Non
         if not isinstance(draft, dict) or i.get("from_rule") or not worth_showing(i, lookups):
             continue
         kind = str(draft.get("kind") or "alert")
+        if kind not in ("alert", "splunk"):
+            continue   # triage verdicts come from people or alert triage, never a hunt's draft
         names = names if names is not None else await known_names(db)
         # Never the hosts, people or addresses of the very finding it came from (they may not be in CTEM yet)
         inv = i.get("involved") or {}

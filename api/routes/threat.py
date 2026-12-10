@@ -24,7 +24,8 @@ async def _alerts(db: AsyncSession, key: str | None = None) -> list[dict]:
     from api.models.settings import AppSetting
 
     stmt = select(AppSetting).where(AppSetting.key == key) if key else \
-        select(AppSetting).where(AppSetting.key.like("threat\\_alert\\_%", escape="\\")).limit(20000)
+        select(AppSetting).where(AppSetting.key.like("threat\\_alert\\_%", escape="\\")) \
+        .order_by(AppSetting.updated_at.desc()).limit(20000)   # past the cap, the oldest go, never at random
     out = []
     for row in (await db.execute(stmt)).scalars():
         try:
@@ -64,40 +65,24 @@ async def list_threat_alerts(
     offset: int = Query(0, ge=0),
     hidden: str = Query("hide", pattern="^(hide|show|only)$", description="Alerts you hid for yourself: hide, show or only"),
     accepted: str = Query("show", pattern="^(hide|show|only)$", description="Alerts on the allow list: hide, show or only"),
+    view: str = Query("all", pattern="^(attention|all|suppressed)$", description="Needs attention, all alerts or suppressed ones"),
+    group: str = Query("on", pattern="^(on|off)$", description="Roll up repeats of one detection on one host and day"),
+    same: str | None = Query(None, pattern=r"^threat_alert_[^#\s]{1,280}(#\d{1,4})?$", description="Just the alerts rolled up with this one"),
 ):
     """Threat alerts from connected EDR, SIEM and firewall tools; worst first by default."""
     from api.core import hidden as mine
-    from api.core.threat_view import SORTS, matches, sort_key
+    from api.core.threat_list import build
 
-    alerts = await _alerts(db)
     gone = (await mine.load(db, str(me.id)))["alert"]
-    for a in alerts:
-        a["hidden"] = a["id"] in gone
-    hidden_count = sum(a["hidden"] for a in alerts)
-    if hidden != "show":
-        alerts = [a for a in alerts if a["hidden"] == (hidden == "only")]
-    from api.core.alert_allow import accepted as allow_list
-    ok = await allow_list(db, alerts)
-    for a in alerts:
-        a["accepted"] = a["id"] in ok
-    if accepted != "show":
-        alerts = [a for a in alerts if a["accepted"] == (accepted == "only")]
-    sources = sorted({(a["source"], a["source_code"]) for a in alerts if a["source"]}, key=lambda s: s[1])
-    statuses = sorted({a["status"] for a in alerts if a["status"]})
-    if source:
-        s = source.strip().lower()
-        alerts = [a for a in alerts if s in ((a["source"] or ""), a["source_code"].lower())]
-    if severity:
-        alerts = [a for a in alerts if (a["severity"] or "") == severity.strip().lower()]
-    if status:
-        alerts = [a for a in alerts if (a["status"] or "") == status.strip().lower()]
-    if q and q.strip():
-        alerts = [a for a in alerts if matches(a, q.strip())]
-    alerts.sort(key=sort_key(sort if sort in SORTS else "severity"), reverse=order == "desc")
-    page = alerts[offset:offset + limit]
+    out = await build(db, view=view, q=q, source=source, severity=severity, status=status, sort=sort, order=order,
+                      accepted=accepted, group=group == "on", same=same, hide=gone, hidden=hidden)
+    rows = out["rows"]
+    page = rows[offset:offset + limit]
     await _link_devices(db, page)
-    return {"alerts": page, "total": len(alerts), "limit": limit, "offset": offset, "hidden_count": hidden_count,
-            "sources": [{"source": s, "code": c} for s, c in sources], "statuses": statuses}
+    from api.core.ai_usage import load_settings
+    triage_on = (await load_settings(db)).get("alert_triage") == "on"
+    return {"alerts": page, "total": len(rows), "limit": limit, "offset": offset, "hidden_count": out["hidden_count"],
+            "counts": out["counts"], "ai_triage": triage_on, "sources": out["sources"], "statuses": out["statuses"]}
 
 
 @router.get("/alerts/detail")
@@ -111,7 +96,10 @@ async def get_threat_alert(
     if not found:
         raise HTTPException(404, detail="Alert not found")
     await _link_devices(db, found)
+    from api.core.threat_list import closed, mark, suppressed
+    mark(found, await closed(db))
     alert = found[0]
+    alert["suppressed"] = (await suppressed(db)).get(alert["id"])
     detail = await _detail(db, key) if alert.get("has_detail") else {}
     everything = await _alerts(db)
     related = await _related(db, alert, everything)

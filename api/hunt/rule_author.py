@@ -68,6 +68,9 @@ async def trial(db, kind: str, match: dict, days: int = TRY_DAYS, alerts: list[d
     """How much a (cleaned) match would have caught in the last `days` days of alerts: the false positive check."""
     from api.hunt.curated import matching
     from api.routes.threat import _alerts
+    if kind == "triage":
+        from api.core.threat_triage import trial as triage_trial
+        return await triage_trial(db, match, days)
     if kind != "alert":
         return {"supported": False, "note": "Splunk rules are tried on the next hunt; test them on the Hunt page."}
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
@@ -94,10 +97,11 @@ async def check(db, raw, names: set[str], alerts: list[dict] | None = None, cach
     sev = str(raw.get("severity") or "high").lower()
     if not name:
         return {"error": "a rule needs a name"}
-    if kind not in ("alert", "splunk") or sev not in curated.SEVERITIES:
-        return {"error": "kind is alert or splunk, severity critical, high, medium or low", "name": name}
+    if kind not in ("alert", "splunk", "triage") or sev not in curated.SEVERITIES:
+        return {"error": "kind is alert, splunk or triage, severity critical, high, medium or low", "name": name}
     if set(raw.get("match") or {}) - {*curated.DETAIL_KEYS, "sources", "technique_ids", "tactic_ids", "title_any", "title_all",
-                                      "title_none", "min_hosts", "min_alerts", "spl", "min_rows"}:
+                                      "title_none", "min_hosts", "min_alerts", "spl", "min_rows", "notable", "source", "pattern", "verdict",
+                                      "reason", "severity_any", "internet_facing"}:
         return {"error": "the match has fields this framework doesn't have", "name": name}
     if any(w in name.lower() for w in names if len(w) >= 5):
         return {"error": "the name must be generic: no host or user in it", "name": name}

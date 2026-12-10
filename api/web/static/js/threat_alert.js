@@ -176,6 +176,8 @@
     related(a);
     if (window.AlertUpdate) window.AlertUpdate.render(a);
     if (window.AlertAI) window.AlertAI.render(a);
+    if (window.AlertInvestigate) window.AlertInvestigate.render(a);
+    if (window.AlertClose) window.AlertClose.render(a);
     if (window.AlertAllow) window.AlertAllow.render(a);
     if (window.ThreatGraph) window.ThreatGraph.render(a, T);
   }

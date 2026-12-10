@@ -44,12 +44,15 @@
   <form id="tr-form" style="padding:14px;display:grid;gap:10px">
     <label class="text-sm">Name <input id="tr-name" class="input" maxlength="120" required style="width:100%"></label>
     <div style="display:flex;gap:12px;flex-wrap:wrap">
-      <label class="text-sm">Kind <select id="tr-kind" class="filter-select"><option value="alert">Alert pattern</option><option value="splunk">Splunk search</option></select></label>
+      <label class="text-sm">Kind <select id="tr-kind" class="filter-select"><option value="alert">Alert pattern</option><option value="splunk">Splunk search</option><option value="triage">Alert triage</option></select></label>
       <label class="text-sm">Severity <select id="tr-sev" class="filter-select"><option>critical</option><option selected>high</option><option>medium</option><option>low</option></select></label>
       <label class="text-sm"><input type="checkbox" id="tr-enabled" checked> Enabled</label>
     </div>
     <label class="text-sm">Match (JSON). Alert: <span class="text-mono">{"technique_ids":["T1059"],"ancestor_any":["explorer.exe"],"process_any":["powershell.exe"],"command_any":["iex","http"]}</span>;
-      Splunk: <span class="text-mono">{"spl":"search index=... | stats count by host"}</span>. Also title_none, process_none, parent_any, command_all, command_none,
+      Splunk: <span class="text-mono">{"spl":"search index=... | stats count by host","notable":"daily"}</span>
+      (notable hourly or daily also runs the search on its own and turns each row into an alert; leave it out to run only in hunts).
+      Alert triage: <span class="text-mono">{"source":"guardicore","pattern":"Connection from a Known Phishing address &lt;ip&gt; to &lt;host&gt;","internet_facing":true,"verdict":"benign","reason":"Internet scanning of a public host"}</span>
+      settles Cyber Threats rows with this exact pattern for free (optional severity_any; internet_facing true or false). Also title_none, process_none, parent_any, command_all, command_none,
       min_hosts, min_alerts (see the Rule framework). Never a host, user or address: rules must be generic.
       <textarea id="tr-match" class="input text-mono" rows="5" style="width:100%"></textarea></label>
     <label class="text-sm">Why it matters <textarea id="tr-desc" class="input" rows="2" maxlength="600" style="width:100%"></textarea></label>

@@ -20,6 +20,16 @@
   <div class="panel__body" id="al-story"></div>
 </div>
 
+<div class="panel" id="al-inv-panel" style="margin-bottom:16px;display:none">
+  <div class="panel__header"><span class="panel__title">Investigation</span></div>
+  <div class="panel__body" id="al-inv"></div>
+</div>
+
+<div class="panel" id="al-close-panel" style="margin-bottom:16px;display:none">
+  <div class="panel__header"><span class="panel__title">Close</span></div>
+  <div class="panel__body" id="al-close"></div>
+</div>
+
 <div class="panel agp-ai" id="al-ai-panel" style="margin-bottom:16px;display:none">
   <div class="panel__header"><span class="panel__title">AI read</span></div>
   <div class="panel__body" id="al-ai"></div>
@@ -53,10 +63,16 @@
   <div class="panel__body" id="al-update"></div>
 </div>
 
-<div class="panel" id="al-allow-panel" style="margin-top:16px;display:none">
-  <div class="panel__header"><span class="panel__title">Accept as expected (allow list)</span></div>
-  <div class="panel__body" id="al-allow"></div>
-</div>
+<details class="panel" id="al-allow-panel" style="margin-top:16px;display:none">
+  <summary class="panel__header" style="cursor:pointer"><span class="panel__title">Accept as expected (allow list)</span>
+    <span class="text-sm text-muted">use sparingly</span></summary>
+  <div class="panel__body">
+    <p class="text-sm" style="margin:0 0 8px;color:var(--severity-high)">This hides every future alert that matches, not just this one,
+      from hunts, hourly checks and SIEM findings. Accepting the wrong detection can hide a real attack. To deal with this alert only, use Close above.
+      Accepting it on more than one host needs an admin; a high or critical detection is accepted for at most 30 days.</p>
+    <div id="al-allow"></div>
+  </div>
+</details>
 
 <div class="panel" id="al-desc-panel" style="margin-top:16px;display:none">
   <div class="panel__header"><span class="panel__title">Description</span></div>
@@ -96,6 +112,8 @@
 <script src="{{ static('js/threat_common.js') }}"></script>
 <script src="{{ static('js/threat_alert_update.js') }}"></script>
 <script src="{{ static('js/threat_alert_ai.js') }}"></script>
+<script src="{{ static('js/threat_alert_investigate.js') }}"></script>
+<script src="{{ static('js/threat_alert_close.js') }}"></script>
 <script src="{{ static('js/threat_alert_allow.js') }}"></script>
 <script src="{{ static('js/attack_map.js') }}"></script>
 <script src="{{ static('js/threat_graph.js') }}"></script>
