@@ -17,11 +17,23 @@ async def suppressed(db) -> dict:
 
 
 async def closed(db) -> dict:
-    """Alert key -> who closed it in CTEM, when, as what and why."""
+    """Alert key -> who closed it in CTEM, when, as what and why; an EDR close still on its way counts at once."""
+    from api.models.alert_action import AlertAction
     from api.models.alert_suppress import AlertClose
     rows = (await db.execute(select(AlertClose))).scalars()
-    return {r.alert_key: {"by": r.created_by, "at": r.created_at.isoformat() if r.created_at else None,
-                          "classification": r.classification, "reason": r.reason} for r in rows}
+    out = {r.alert_key: {"by": r.created_by, "at": r.created_at.isoformat() if r.created_at else None,
+                         "classification": r.classification, "reason": r.reason} for r in rows}
+    waiting = (await db.execute(select(AlertAction).where(AlertAction.state.in_(("queued", "sent")))
+                                .order_by(AlertAction.created_at))).scalars()
+    last = {}
+    for a in waiting:   # the newest pending change wins: close then reopen leaves it open
+        if (a.params or {}).get("status"):
+            last[a.alert_key] = a
+    for key, a in last.items():
+        if a.params["status"] == "closed" and key not in out:
+            out[key] = {"by": a.requested_by_name, "at": a.created_at.isoformat() if a.created_at else None,
+                        "classification": a.params.get("classification"), "reason": None, "pending": True}
+    return out
 
 
 def mark(alerts: list[dict], shut: dict) -> None:

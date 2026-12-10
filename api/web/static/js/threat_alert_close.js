@@ -18,12 +18,12 @@
     const c = a.closed;
     if (c || a.status === 'closed') {
       body.innerHTML = `<p class="text-sm" style="margin:0 0 8px"><span class="chip chip--low">Closed</span>
-        ${c ? `by ${esc(c.by)} ${esc(String(c.at || '').slice(0, 10))}${c.classification ? ` as ${esc(c.classification.replace('_', ' '))}` : ''}${c.reason ? `: ${esc(c.reason)}` : ''}`
+        ${c ? `by ${esc(c.by)} ${esc(String(c.at || '').slice(0, 10))}${c.classification ? ` as ${esc(c.classification.replace('_', ' '))}` : ''}${c.reason ? `: ${esc(c.reason)}` : ''}${c.pending ? '. Waiting to reach CrowdStrike (a few minutes through the shipper)' : ''}`
             : esc(`in ${cs ? 'CrowdStrike' : 'the tool'}`)}</p>
         <button type="button" class="btn btn--ghost btn--sm" id="al-reopen">Reopen</button> <span id="al-close-msg" class="text-sm"></span>`;
       $('al-reopen').addEventListener('click', async () => {
         try {
-          if (cs && !c) await post('/api/v1/threat/alerts/update', { ids: [a.id], status: 'reopened' });
+          if (cs && (!c || c.pending)) await post('/api/v1/threat/alerts/update', { ids: [a.id], status: 'reopened' });
           else await post('/api/v1/threat/alerts/close', { ids: [a.id], closed: false });
           location.reload();
         } catch (err) { $('al-close-msg').textContent = err.message; }

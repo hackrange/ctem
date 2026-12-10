@@ -32,7 +32,7 @@
 .agp-node .agp-sub { font-size: 10.5px; fill: var(--text-muted); }
 .agp-edge path { fill: none; }
 .agp-pill rect { fill: var(--surface); }
-.agp-pill text { font-size: 10.5px; }
+.agp-pill text { font-size: 10.5px; fill: var(--text, currentColor); }
 .agp-dim { opacity: .18; }
 .agp--pentest { height: 430px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 8px 14px 14px; }
 .agp--pentest .agp__mapbox, .agp--hunt .agp__mapbox { position: relative; min-height: 0; }

@@ -6,7 +6,7 @@ module decides what that means. Secrets and contact PII are simply not listed.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import String, cast, func, or_, select
@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from api.core.encryption import search_hash
-from api.models.device import Device
+from api.models.device import NON_HOST_TYPES, Device
 from api.models.identity import IdentityThreat
 from api.models.risk import AttackPath
 from api.models.settings import AppSetting
@@ -31,7 +31,8 @@ TABLES: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
         "Every computer and server open-ctem knows about (from AD, EDR, scanners)",
         {"hostname": "computer name", "ip": "current IP", "os": "operating system",
          "device_type": "workstation/server/...", "last_login_user": "last person signed in",
-         "ad_joined": "joined to Active Directory", "edr_active": "endpoint protection running",
+         "ad_joined": "joined to Active Directory",
+         "edr_active": "endpoint protection running (computers and servers only; not applicable to code repositories, websites and cloud resources)",
          "edr_vendor": "which EDR", "is_internet_exposed": "reachable from the internet",
          "risk_grade": "A (good) to F (bad)", "risk_score": "0-100", "last_seen": "last check-in"},
         {"hostname": "like", "ip": "hash", "os": "like", "device_type": "eq",
@@ -66,7 +67,9 @@ TABLES: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
          "apps_opened_after": "apps the person reached right after the sign-in", "source_ip": "IP it succeeded from",
          "location": "city, region, country of that IP", "device": "browser and OS", "failed_attempts": "failed tries first",
          "failed_from": "IPs and places of the failed tries",
-         "assessment": "mistyped by the person, or guessed by someone elsewhere (from where the tries came)", "detected_at": "when"},
+         "assessment": "open-ctem's check: mistyped by the person, or guessed by someone elsewhere (from where the tries came)",
+         "people_from_ip": "different people with sign-in alerts from the same IP in 30 days (many = an office, VPN or proxy)",
+         "detected_at": "when"},
         {"user": "like", "source_ip": "eq", "severity": "eq"},
     ),
     "attack_paths": (
@@ -124,6 +127,17 @@ def _match(col, value: str, how: str):
     return func.lower(text) == value.lower()
 
 
+async def _people_per_ip(db: AsyncSession, ips: set[str]) -> dict[str, int]:
+    """How many different people had sign-in alerts from each IP lately: one address many share is a company network."""
+    if not ips:
+        return {}
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    q = (select(IdentityThreat.source_ip, func.count(func.distinct(IdentityThreat.user_email_hash)))
+         .where(IdentityThreat.source_ip.in_(ips), IdentityThreat.detected_at >= since, IdentityThreat.user_email_hash.isnot(None))
+         .group_by(IdentityThreat.source_ip))
+    return {ip: n for ip, n in (await db.execute(q)).all()}
+
+
 def _iso(v):
     return v.strftime("%Y-%m-%d %H:%M:%S") if isinstance(v, datetime) else v
 
@@ -139,6 +153,8 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
         for k, v in f.items():
             if k == "ip":
                 stmt = stmt.where(Device.ip_hash == search_hash(v))
+            elif k == "edr_active":   # EDR runs on computers and servers, never on a repository or a website
+                stmt = stmt.where(Device.edr_active == v, or_(Device.device_type.is_(None), Device.device_type.notin_(NON_HOST_TYPES)))
             elif how[k] == "bool":
                 stmt = stmt.where(getattr(Device, k) == v)
             else:
@@ -147,7 +163,8 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
         return [{"hostname": d.hostname, "ip": d.ip, "os": d.os,
                  "device_type": d.device_type.value if d.device_type else None,
                  "last_login_user": d.last_login_user, "ad_joined": d.ad_joined,
-                 "edr_active": d.edr_active, "edr_vendor": d.edr_vendor,
+                 **({"edr_active": "not applicable"} if d.device_type in NON_HOST_TYPES else
+                    {"edr_active": d.edr_active, "edr_vendor": d.edr_vendor}),
                  "is_internet_exposed": d.is_internet_exposed,
                  "risk_grade": d.risk_grade.value if d.risk_grade else None,
                  "risk_score": d.risk_score, "last_seen": _iso(d.last_seen)} for d in rows]
@@ -190,6 +207,7 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
         from api.core import identity_threat_view as itv
         rows = (await db.execute(stmt.order_by(IdentityThreat.detected_at.desc()).limit(limit * 2))).scalars().all()
         who = await itv.people(db, rows)
+        shared = await _people_per_ip(db, {t.source_ip for t in rows if t.source_ip})
         out = []
         for t in rows:
             person = who.get(str(t.id))
@@ -204,7 +222,7 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
                         "failed_from": "; ".join(f"{f['ip']}" + (f" ({f['location']})" if f.get("location") else "")
                                                  + (f" x{f['attempts']}" if f["attempts"] > 1 else "")
                                                  for f in w.get("failed_from") or []) or None,
-                        "detected_at": _iso(t.detected_at)})
+                        "people_from_ip": shared.get(t.source_ip), "detected_at": _iso(t.detected_at)})
         return out[:limit]
 
     stmt = select(AttackPath).where(AttackPath.is_active == True).limit(limit)  # noqa: E712
@@ -232,6 +250,10 @@ async def _alerts(db: AsyncSession, f: dict, limit: int, keep=None) -> list[dict
         except ValueError:
             continue
     gone = await accepted_keys(db, parsed)   # accepted alerts (the allow list) are not evidence of anything
+    from api.core.threat_list import closed, suppressed
+    from api.core.threat_triage import CLOSED
+    gone |= set(await closed(db)) | set(await suppressed(db))   # nor is what someone closed or suppressed
+    gone |= {k for k, a in parsed if isinstance(a, dict) and str(a.get("status") or "").lower() in CLOSED}
     out = []
     for row in rows:
         if row.key in gone:

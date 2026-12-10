@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.79.1] - 2026-12-10
+
+### Fixed
+- **Attack map arrow labels are readable in dark mode.** Words on the arrows (such as "by") were drawn black on the dark background; they now use the theme's text color.
+- **Closed and suppressed alerts no longer feed hunts or the Watch.** Like accepted alerts, an alert someone closed (in CTEM or in the EDR, including a close still on its way) or suppressed is left out of the evidence, so a finding built on alerts that were dealt with drops off at the next Watch run instead of coming back.
+- **A closed CrowdStrike alert leaves Needs attention at once.** Through a shipper, a close reaches CrowdStrike at the shipper's next check-in (a few minutes), and until then the alert still showed as open, so people closed it again. It now counts as closed as soon as someone closes it, the alert page says it's on its way, and Reopen before it arrives cancels it; a close CrowdStrike refuses leaves the alert open.
+- **Scrolling over an attack map scrolls the page.** On Threat Hunt, the alert page and pentest paths the map used to zoom on every mouse-wheel turn; it now zooms with the +/- buttons, Ctrl+scroll (Cmd+scroll on a Mac) or a trackpad pinch.
+- **Threat Hunt no longer reports a missing EDR on code repositories, websites or cloud resources.** EDR runs only on computers and servers, so the hunt's device lookup shows EDR as not applicable for those, and asking for devices without EDR lists only machines that could run it. A hunt over open-ctem data had reported internet-facing repositories "with no EDR" as easy targets.
+- **Threat Hunt weighs a sign-in alert the way open-ctem already judged it.** Each sign-in alert the hunt reads now says how many different people had sign-in alerts from the same IP in the last 30 days, and the write-up treats open-ctem's own check (the person mistyping, their phone, or tries from somewhere else) as the verdict unless other evidence contradicts it. An address many people share is read as an office, VPN or proxy, not an attacker, so routine mistyped passwords behind one company address are no longer written up as account takeovers.
+
 ## [1.79.0] - 2026-12-09
 
 ### Added

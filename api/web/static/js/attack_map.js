@@ -1,5 +1,5 @@
 // An interactive attack map (laid out on the server by api/core/attack_map.py): click a box to follow its path (what
-// led to it, and what it led to next) and read its details; drag to pan; wheel or +/- to zoom. Used by the alert page and
+// led to it, and what it led to next) and read its details; drag to pan; +/-, Ctrl+wheel or a pinch to zoom. Used by the alert page and
 // Threat Hunt findings. AttackMap.mount(el) fills `el` and returns { draw(graph), follow(id), clear() }.
 // Everything shown goes through esc().
 window.AttackMap = (() => {
@@ -231,6 +231,7 @@ window.AttackMap = (() => {
       if (n && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); follow(n.dataset.id); }
     });
     svg.addEventListener('wheel', e => {
+      if (!e.ctrlKey && !e.metaKey) return;   // a plain scroll scrolls the page; Ctrl or a pinch zooms
       e.preventDefault();
       const r = svg.getBoundingClientRect();
       zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, view.x + ((e.clientX - r.left) / r.width) * view.w, view.y + ((e.clientY - r.top) / r.height) * view.h);

@@ -69,7 +69,7 @@
         if (!r.ok) { msg.textContent = typeof r.data.detail === 'string' ? r.data.detail : 'Could not close them'; break; }
         done += r.data.changed || 0;
       }
-      if (done) msg.textContent = `Closed ${done}`;
+      if (done) msg.textContent = `Closed ${done}${cs.length ? '; CrowdStrike gets the change within a few minutes' : ''}`;
     } else {
       const on = kind === 'suppress';
       const reason = on ? prompt(`Suppress ${all.length} alert(s) for the whole team? A reason (optional):`, '') : null;
