@@ -7,7 +7,7 @@ from celery.schedules import crontab
 
 from api.core.tasks import celery_app
 
-celery_app.conf.beat_schedule["infer-locations"] = {"task": "api.core.tasks_location.infer_locations", "schedule": 3600.0}
+celery_app.conf.beat_schedule["infer-locations"] = {"task": "api.core.tasks_location.infer_locations", "schedule": crontab(minute=55)}
 # At a fixed time: a 24-hour timer would restart with every deploy and might never fire
 celery_app.conf.beat_schedule["prune-stale-hosts"] = {"task": "api.core.tasks_location.prune_stale_hosts",
                                                       "schedule": crontab(hour=3, minute=30)}

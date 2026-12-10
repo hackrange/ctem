@@ -64,6 +64,14 @@ def _phone(s: dict) -> bool:
     return any(p in str(s.get("os") or "").lower() for p in _PHONE)
 
 
+HARMLESS = ("Likely the person mistyping", "Probably the person")   # what assess() says when the tries look like theirs
+
+
+def harmless(assessment: str | None) -> bool:
+    """open-ctem judged the failed tries the person's own: mistyped here, from their city, or a phone with an old password."""
+    return str(assessment or "").startswith(HARMLESS)
+
+
 def assess(bad: list[dict], win: dict) -> str:
     """Mistyped or guessed: compare where the failed tries came from with where the sign-in succeeded. A phone on
     mobile data shows another IP and a nearby city, so it isn't read as somewhere else; another country is."""

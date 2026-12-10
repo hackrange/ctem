@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.80.0  
+> Version: 1.80.1  
 > License: MIT
 
 ## Install
@@ -112,7 +112,7 @@ impact       = CVSS and asset criticality                                       
 | AES-256-GCM encryption | All PII and credentials encrypted per-record with unique nonce |
 | OIDC/PKCE + TOTP | Full SSO with break glass local auth and progressive lockout |
 | Cyber Threat module | Aggregates alerts from all tools into one list, worst first: search, severity/status/source filters, short source codes (CS, R7, S1, MDE...), click through to the alert, its device, its MITRE ATT&CK technique and the alert in Falcon; AI analysis (async, cached) |
-| Hunt module | Natural language AI queries across all telemetry sources; each finding as a clickable attack map and a PDF incident report with the logo. Toggles above the question pick which sources a hunt searches (Splunk live, each connected alert tool, open-ctem data), all on by default and enforced on the server. Cyber and admin can **Investigate** a Watch finding (the same read-only Splunk searches as an alert, around its first host, user and time) and **Close** it for the whole team with a classification (audited; it shows again if it drops off the Watch and comes back). A sign-in alert carries open-ctem's own verdict and how many people share its IP, and EDR gaps count only on computers and servers |
+| Hunt module | Natural language AI queries across all telemetry sources; each finding as a clickable attack map and a PDF incident report with the logo. Toggles above the question pick which sources a hunt searches (Splunk live, each connected alert tool, open-ctem data), all on by default and enforced on the server. Cyber and admin can **Investigate** a Watch finding (the same read-only Splunk searches as an alert, around its first host, user and time) and **Close** it for the whole team with a classification (audited; it shows again if it drops off the Watch and comes back). A sign-in alert open-ctem judged the person's own (mistyped, from their city or their phone) is left out of hunts and the Watch, the rest carry that verdict and how many people share the IP, and EDR gaps count only on computers and servers |
 | GRC / FairTPRM | Risk export and compliance evidence ingestion |
 | CMDB | Every device, server-side paged with search, type filter and sorting; full ServiceNow import set JSON export |
 | Full REST API | Interactive OpenAPI docs at `/api/docs` for signed-in admins (hidden from everyone else) |

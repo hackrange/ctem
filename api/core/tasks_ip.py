@@ -4,12 +4,14 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from celery.schedules import crontab
+
 from api.core.tasks import celery_app
 
 log = logging.getLogger("open-ctem.tasks")
 
 # Which asset and person held each address, hour by hour
-celery_app.conf.beat_schedule["record-ip-history"] = {"task": "api.core.tasks.record_ip_history", "schedule": 3600.0,
+celery_app.conf.beat_schedule["record-ip-history"] = {"task": "api.core.tasks.record_ip_history", "schedule": crontab(minute=35),
                                                       "options": {"expires": 3000}}
 
 

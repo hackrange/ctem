@@ -61,7 +61,8 @@ TABLES: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
         {"source": "eq", "hostname": "like", "text": "like"},
     ),
     "identity_threats": (
-        "Identity alerts from SaaS/identity tools (risky sign-ins, brute force, token theft), with the real person",
+        "Identity alerts from SaaS/identity tools (risky sign-ins, brute force, token theft), with the real person. "
+        "Sign-ins open-ctem judged the person's own (mistyped, their city or their phone) are left out; the Identity page lists them",
         {"source": "tool", "threat_type": "kind", "severity": "severity", "status": "open/closed",
          "user": "the person (name <email>)", "title": "alert", "target": "the sign-in or app attacked",
          "apps_opened_after": "apps the person reached right after the sign-in", "source_ip": "IP it succeeded from",
@@ -214,6 +215,8 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 25, k
             if itv.unresolved(t, person):
                 continue
             w = itv.where(t)
+            if itv.harmless(w.get("assessment")):   # the person's own tries: not evidence of an attack
+                continue
             out.append({"source": t.source, "threat_type": t.threat_type.value, "severity": t.severity,
                         "status": t.status.value, "user": itv.who(person) or t.user_display, "title": t.title,
                         "target": w.get("target"), "apps_opened_after": ", ".join(w.get("apps_after") or []) or None,

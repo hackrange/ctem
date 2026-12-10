@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.80.1] - 2026-12-10
+
+### Fixed
+- **Hourly and daily jobs run at fixed times.** The Watch, the daily risk rescore, snapshots, location inference, IP history and the duplicate-device merge ran on timers counted from when the scheduler started, and every deploy restarts it, so on a day with several deploys they kept being put off (the Watch, and the dashboard's serious findings with it, could go hours without a run). They now run at fixed minutes past the hour (the rescore at 04:15 UTC).
+- **Sign-in alerts open-ctem judged the person's own no longer reach hunts or the Watch.** A brute-force alert whose failed tries came from the IP the person then signed in from, from their city, or from their phone (most "success after failed tries" alerts from SaaS identity tools) is left out of the evidence. The write-up had been told to trust that verdict but still called a company address many people share an attacker's. The Identity page still lists every alert, and those from another part of the country or another country still count.
+
 ## [1.80.0] - 2026-12-10
 
 ### Added

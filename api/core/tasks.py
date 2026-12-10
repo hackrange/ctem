@@ -6,6 +6,7 @@ import json
 import logging
 
 from celery import Celery
+from celery.schedules import crontab
 from celery.signals import worker_process_init
 
 from api.core.config import get_settings
@@ -27,7 +28,7 @@ celery_app.conf.update(
         "recalculate-all-risk-scores": {
             # Full pass daily (offline-days and enrichment drift); syncs rescore what they change
             "task": "api.core.tasks.recalculate_all_risk_scores",
-            "schedule": 86400.0,
+            "schedule": crontab(hour=4, minute=15),   # a fixed time: a 24-hour timer restarts with every deploy
         },
         "enrich-threat-intel": {
             "task": "api.core.tasks.enrich_threat_intel",
@@ -35,7 +36,7 @@ celery_app.conf.update(
         },
         "hunt-watch": {
             "task": "api.core.tasks.hunt_watch",
-            "schedule": 3600.0,
+            "schedule": crontab(minute=25),
         },
         # Every control check runs once a day so GRC evidence history has no gaps. A fixed 24-hour timer restarts
         # with the scheduler (each deploy), so instead: every 15 minutes, run the checks whose newest result is
@@ -53,7 +54,7 @@ celery_app.conf.update(
         # Stale AD counts for dashboard trends (today's row is overwritten, so hourly keeps it current)
         "record-snapshots": {
             "task": "api.core.tasks.record_snapshots",
-            "schedule": 3600.0,
+            "schedule": crontab(minute=5),
         },
         "record-utilization": {
             "task": "api.core.tasks.record_utilization",

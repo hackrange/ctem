@@ -14,6 +14,8 @@ import logging
 import time
 from datetime import datetime, timezone
 
+from celery.schedules import crontab
+
 from api.core.tasks import celery_app
 
 log = logging.getLogger("open-ctem.tasks")
@@ -23,7 +25,7 @@ ACTOR = "open-ctem upgrade (merging duplicate devices)"
 WAIT_SECONDS = 20 * 60
 PAUSE_MINUTES = 120   # an ended worker can't leave syncing paused for longer than this
 
-celery_app.conf.beat_schedule["merge-duplicate-devices"] = {"task": "api.core.tasks_merge.merge_once", "schedule": 3600.0,
+celery_app.conf.beat_schedule["merge-duplicate-devices"] = {"task": "api.core.tasks_merge.merge_once", "schedule": crontab(minute=45),
                                                             "options": {"expires": 3000}}
 
 
