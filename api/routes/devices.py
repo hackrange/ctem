@@ -218,6 +218,8 @@ async def get_device(
     cloud = await for_device(db, device.id)   # instances, public IPs, attached firewalls and open ports
     base.update({
         "cloud": cloud,
+        "can_location": can(current_user, "devices.location"),   # the globe; the position itself comes from /location
+        "loc_city": device.loc_city, "loc_state": device.loc_state,   # the office or city open-ctem placed it in
         # a cloud resource (CSPM): its provider, account, region and type
         "cloud_where": await cloud_findings.where(db, device.id) if device.device_type.value == "cloud_resource" else None,
         # Every public address observed for the device, with where it was seen

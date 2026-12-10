@@ -23,6 +23,8 @@ async def _infer():
     from api.core.db import session_scope
     async with session_scope() as db:
         await location.recompute(db)
+        from api.core import office_anchors
+        await office_anchors.recompute(db)   # offices' points from their desktops' reported positions
 
 
 @celery_app.task(name="api.core.tasks_location.prune_stale_hosts", ignore_result=True)

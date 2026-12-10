@@ -134,21 +134,23 @@ class TaniumConnector(BaseConnector):
         return n
 
     async def _endpoints(self, gw: Gateway, db: AsyncSession, listed: set[str]) -> int:
-        enc, count = pulls(self.config, "disk_encryption"), 0
-        async for page in gw.pages("endpoints", _ENDPOINT % sensor_args(_SENSORS), _PAGE):
+        from api.integrations import tanium_location as tl
+        enc, count, loc = pulls(self.config, "disk_encryption"), 0, tl.on(self.config)
+        async for page in gw.pages("endpoints", _ENDPOINT % sensor_args(_SENSORS + ([tl.SENSOR] if loc else [])), _PAGE):
             page = [p for p in page if _clean(p.get("name"), 253)]
-            n, ids = await retry(db, lambda page=page: self._endpoint_page(db, page, enc))
+            n, ids = await retry(db, lambda page=page: self._endpoint_page(db, page, enc, loc))
             count += n
             listed.update(ids)
         return count
 
-    async def _endpoint_page(self, db: AsyncSession, page: list[dict], enc: bool) -> tuple[int, list[str]]:
+    async def _endpoint_page(self, db: AsyncSession, page: list[dict], enc: bool, loc: bool = False) -> tuple[int, list[str]]:
         from api.core.device_match import (_dns_name, add_source, find_devices, host_os, kind_from_inventory,
                                            note_serial, server_evidence, type_from_os)
         from api.core.encryption import search_hash
         from api.models.device import DeviceType
         count = 0
         from api.core.device_claim import claim_devices
+        from api.integrations import tanium_location as tl
 
         def facts(p):
             os_ = p.get("os") or {}
@@ -183,6 +185,8 @@ class TaniumConnector(BaseConnector):
             if seen and (dev.last_seen is None or seen > (dev.last_seen if dev.last_seen.tzinfo else dev.last_seen.replace(tzinfo=timezone.utc))):
                 dev.last_seen = seen
             dev.tanium = view(p, enc)
+            if loc and (pos := tl.position(_rows(_sensors(p).get(tl.SENSOR) or {}), p.get("isVirtual"), p.get("chassisType"))):
+                dev.position = pos   # the latest reading only; an old one stays until a new one comes
             last = dev.tanium["patch"]["last_installed"]
             dev.patch_last_installed = datetime.strptime(last, "%Y-%m-%d").date() if last else None
             count += 1

@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.81.0] - 2026-12-10
+
+### Added
+- **Device location.** A globe in an asset's info grid opens a map of where the device was last reported, with the nearest town and state, the distance to the nearest office and when it was read. Positions come from the Windows location service through Tanium's GPS Location sensor, with the Tanium card's new **Pull device location** on (off by default): only ready, allowed readings, never virtual machines, rounded to about 100 m, encrypted, latest only. The map outlines (Natural Earth, public domain) and towns (GeoNames, CC BY 4.0) ship with open-ctem and offices are learned from their desktops' positions, so no map service or geocoder ever sees a position. Without a position it shows the device's last public address, marked low confidence. Only admins, cyber and inventory (new permission `devices.location`) see it, and every look is audited.
+- **Location in the asset info grid:** the office or city open-ctem placed the device in.
+
 ## [1.80.1] - 2026-12-10
 
 ### Fixed

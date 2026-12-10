@@ -94,6 +94,7 @@ class Device(Base, UUIDPrimaryKey, TimestampMixin):
     loc_confidence: Mapped[str | None] = mapped_column(String(8))               # high, medium, low
     loc_evidence: Mapped[list | None] = mapped_column(EncryptedJSON)
     loc_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    position: Mapped[dict | None] = mapped_column(EncryptedJSON)   # reported lat/lon to ~100 m (api/integrations/tanium_location.py)
     # The shipper's network probe (ping and a TCP connect to common ports): when it last answered, and on what
     probed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     alive_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)

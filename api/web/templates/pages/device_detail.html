@@ -94,6 +94,7 @@
 <script src="{{ static('js/device_assign.js') }}"></script>
 <script src="{{ static('js/exception_modal.js') }}"></script>
 <script src="{{ static('js/asset_cloud.js') }}"></script>
+<script src="{{ static('js/asset_location.js') }}"></script>
 <script src="{{ static('js/asset_detail.js') }}"></script>
 <script>
 const R = DataTable.R;
@@ -251,6 +252,7 @@ async function loadDevice() {
     info('Assigned to', assignedCell(d)),
     info('Inventory status', statusCell(d)),
     info('Scope', scopeCell(d)),
+    info('Location', (d.loc_city ? esc(d.loc_city + (d.loc_state ? ', ' + d.loc_state : '')) : txt(null)) + (d.can_location && window.AssetLocation ? ' ' + AssetLocation.button() : '')),
     info('Detected user (from sign-ins)', txt(d.detected_user) + (window.IdvBadge ? IdvBadge.html(d.detected_user_idv_at, true) : '') + (window.IdvSend ? IdvSend.button(d.detected_user_id, d.detected_user) : '')
       + upnLine(d.detected_user_upn, d.detected_user_title) + (d.detected_user_manager && window.Manager ? `<div class="text-sm">Manager: ${Manager.link(d.detected_user_manager)}</div>` : '')),
     info('Last login user', txt(d.last_login_user)),
@@ -279,6 +281,7 @@ async function loadDevice() {
   AssetTrend.mount(d.id, d.hostname);
   AssetSoftware.mount(d.id); AssetEdr.mount(d.id); AssetIdp.mount(d.id); AssetAi.mount(d.id); AssetTanium.mount(d.id); AssetZscaler.mount(d.id); AssetContext.mount(d.id);
   document.querySelectorAll('[data-fw-rules]').forEach(b => { b.onclick = () => firewallDialog(d.cloud || []); });
+  if (window.AssetLocation) AssetLocation.wire($('dev-info'), d.id);
   syncShipFields();
   if (!table) startFindings();  // reloading after an assignment shouldn't mount a second table
 }

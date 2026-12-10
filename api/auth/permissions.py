@@ -37,6 +37,8 @@ SECTIONS: dict[str, list[Perm]] = {
              (), admin_only=True),
         Perm("devices.scope", "Set a device's data scope", ("cyber",)),
         Perm("devices.people", "See people on a device: owner details, manager, EDR and sign-ins", ("cyber",)),
+        Perm("devices.location", "See where a device was last reported (the globe on its page); every look is audited",
+             ("cyber", "inventory")),
         Perm("software.manage", "Approve or flag software and set software exceptions", ("cyber",)),
         Perm("posture.exceptions", "Accept failing EDR posture checks", ("cyber",)),
     ],
