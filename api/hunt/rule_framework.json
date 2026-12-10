@@ -72,7 +72,11 @@
      "command_all": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/fragment"}},
      "command_none": {"type": "array", "maxItems": 15, "items": {"$ref": "#/$defs/fragment"}},
      "min_hosts": {"type": "integer", "minimum": 1, "maximum": 1000},
-     "min_alerts": {"type": "integer", "minimum": 1, "maximum": 10000}
+     "min_alerts": {"type": "integer", "minimum": 1, "maximum": 10000},
+     "unless": {"type": "object", "additionalProperties": false, "minProperties": 2, "properties": {
+      "process_any": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/image"}},
+      "files_written_any": {"type": "array", "maxItems": 10, "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9 ._()+-]{2,63}$"}},
+      "host_new_days": {"type": "integer", "minimum": 1, "maximum": 30}}}
     }
    },
    "match_splunk": {
@@ -120,6 +124,7 @@
   "command_none": "No fragment is in the normalized command line (benign installers, internal tooling).",
   "min_hosts": "The rule fires only when matching alerts come from at least this many hosts in the time range (spread or worm behavior). Default 1.",
   "min_alerts": "The rule fires only with at least this many matching alerts in the time range. Default 1.",
+  "unless": "An exception: a matching alert that meets every condition here doesn't count. process_any: the alerting process is one of these file names; files_written_any: a file the process wrote starts with one of these names; host_new_days: the host was first seen at most this many days before the alert. Two or more conditions, one of them a process or a file, so an exception stays narrow (for example a sensor-tamper alert from msiexec.exe writing a trusted agent's installer on a machine built that day).",
   "spl": "For kind splunk: the read-only search that is run. It fires when it returns at least min_rows rows.",
   "notable": "For kind splunk: off, hourly or daily. When set, the rule also runs by itself on that schedule and each row it returns becomes an alert, updated in place while the same finding keeps showing up."
  },

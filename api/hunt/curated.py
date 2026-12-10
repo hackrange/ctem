@@ -36,6 +36,8 @@ _NOT_GENERIC = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|[\w.+-]+@[\w-]+\.[a-z]{2
 IMAGE_KEYS = ("process_any", "process_none", "parent_any", "ancestor_any")
 COMMAND_KEYS = (("command_any", 15), ("command_all", 5), ("command_none", 15))
 DETAIL_KEYS = (*IMAGE_KEYS, *(k for k, _ in COMMAND_KEYS))
+_FILE = re.compile(r"^[a-z0-9][a-z0-9 ._()+-]{2,63}$")   # the start of a file name an installer writes, never a path
+UNLESS_KEYS = ("process_any", "files_written_any", "host_new_days")
 MAX_DETAIL = 2000   # alerts one rule may open the detail of, per run
 DAYS = {"24h": 1, "7d": 7, "30d": 30, "all": 3650}
 NOTABLE = ("off", "hourly", "daily")   # a Splunk rule can also run on its own schedule and raise alerts (splunk_notables.py)
@@ -142,6 +144,9 @@ def validate(kind: str, match: dict, names: set[str] | None = None) -> dict:
         for k, n in COMMAND_KEYS:
             extra[k] = _fragments(match.get(k), n, names)
         out.update({k: v for k, v in extra.items() if v})
+        unless = _unless(match.get("unless"), names, generic)
+        if unless:   # only when set, so a rule without one keeps its fingerprint
+            out["unless"] = unless
         return out
     if kind == "triage":
         return _triage(match, names)
@@ -166,6 +171,35 @@ def fingerprint(kind: str, match: dict) -> str:
     norm = {k: (sorted(x.lower() for x in v) if isinstance(v, list) else v.lower() if k == "pattern" else v)
             for k, v in match.items() if k not in ("notable", "verdict", "reason")}   # same conditions, same rule
     return hashlib.sha256(json.dumps([kind, norm], sort_keys=True).encode()).hexdigest()
+
+
+def _unless(u, names: set[str], generic) -> dict | None:
+    """A rule's exception: an alert meeting every condition named here doesn't count. Refused, never trimmed, if malformed."""
+    if not u:
+        return None
+    if not isinstance(u, dict) or set(u) - set(UNLESS_KEYS):
+        raise ValueError("unless takes process_any, files_written_any and host_new_days")
+    out = {}
+    for k, rx in (("process_any", _IMAGE), ("files_written_any", _FILE)):
+        vals = u.get(k) or []
+        if not isinstance(vals, list) or len(vals) > 10:
+            raise ValueError(f"unless {k} is a list of up to 10 names")
+        vals = [str(v).strip().lower() for v in vals]
+        if any(not rx.match(v) or not generic(v) or v in names for v in vals):
+            raise ValueError("an exception names processes and file names, like msiexec.exe: never a path, host or user")
+        if vals:
+            out[k] = list(dict.fromkeys(vals))
+    if u.get("host_new_days") not in (None, ""):
+        try:
+            days = int(u["host_new_days"])
+        except (TypeError, ValueError):
+            days = 0
+        if not 1 <= days <= 30:
+            raise ValueError("unless host_new_days is 1 to 30")
+        out["host_new_days"] = days
+    if len(out) < 2 or not ({"process_any", "files_written_any"} & set(out)):
+        raise ValueError("an exception needs two or more conditions, one a process or a file it wrote, so it stays narrow")
+    return out
 
 
 def alert_matches(m: dict, a: dict) -> bool:
@@ -219,13 +253,59 @@ async def _facts(db, alert: dict, cache: dict) -> tuple[str, str, str, str]:
     return cache[key]
 
 
+async def _written(db, alert: dict, cache: dict) -> list[str]:
+    key = "files:" + alert["id"].partition("#")[0]
+    if key not in cache:
+        from api.routes.threat import _detail
+        d = await _detail(db, alert["id"].partition("#")[0]) if alert.get("has_detail") else {}
+        cache[key] = [str(f.get("filename") or "").lower() for f in (d.get("files_written") or []) if isinstance(f, dict)]
+    return cache[key]
+
+
+async def _host_age(db, alert: dict, cache: dict) -> timedelta | None:
+    """How long CTEM had known the alert's host when the alert fired; None if it doesn't know the host or the time."""
+    from api.models.device import Device
+    from sqlalchemy import func
+    host = str(alert.get("hostname") or "").strip().lower()
+    try:
+        at = datetime.fromisoformat(str(alert.get("detected_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if not host:
+        return None
+    key = "host:" + host
+    if key not in cache:
+        cache[key] = (await db.execute(select(func.min(Device.created_at)).where(func.lower(Device.hostname) == host))).scalar()
+    first = cache[key]
+    if first is None:
+        return None
+    at = at.astimezone(timezone.utc).replace(tzinfo=None) if at.tzinfo else at
+    return max(at - first, timedelta(0))   # recorded just after its first alert still counts as new
+
+
+async def excepted(db, u: dict, alert: dict, cache: dict) -> bool:
+    """True when the alert meets every condition of the rule's exception; missing detail never counts as meeting one."""
+    if "process_any" in u and (await _facts(db, alert, cache))[0] not in u["process_any"]:
+        return False
+    if "files_written_any" in u and not any(f.startswith(p) for f in await _written(db, alert, cache) for p in u["files_written_any"]):
+        return False
+    if "host_new_days" in u:
+        age = await _host_age(db, alert, cache)
+        if age is None or age > timedelta(days=u["host_new_days"]):
+            return False
+    return True
+
+
 async def matching(db, m: dict, alerts: list[dict], cache: dict | None = None) -> list[dict]:
-    """The alerts this rule's match picks: title and technique first, then (only for those) process and command line."""
+    """The alerts this rule's match picks: title and technique first, then (only for those) process and command line,
+    less any its exception covers."""
     hits = [a for a in alerts if alert_matches(m, a)]
-    if not needs_detail(m):
-        return hits
     cache = {} if cache is None else cache
-    return [a for a in hits[:MAX_DETAIL] if detail_matches(m, await _facts(db, a, cache))]
+    if needs_detail(m):
+        hits = [a for a in hits[:MAX_DETAIL] if detail_matches(m, await _facts(db, a, cache))]
+    if m.get("unless"):
+        hits = [a for a in hits[:MAX_DETAIL] if not await excepted(db, m["unless"], a, cache)]
+    return hits
 
 
 async def known_names(db) -> set[str]:
@@ -303,10 +383,12 @@ async def run(db, splunk, time_range: str, first_lookup: int, scope=None) -> tup
     if scope is not None and not scope.everything:
         every = [a for a in every if scope.alert_source(a.get("source"))]
     alerts = [a for a in every if (a.get("detected_at") or "") >= since]
-    if alerts:   # accepted alerts (the allow list) never raise a finding
+    if alerts:   # accepted, closed and suppressed alerts never raise a finding
         from api.core.alert_allow import accepted
-        gone = await accepted(db, alerts, count=True)
-        alerts = [a for a in alerts if a["id"] not in gone]
+        from api.core.threat_list import closed, suppressed
+        from api.core.threat_triage import CLOSED
+        gone = set(await accepted(db, alerts, count=True)) | set(await closed(db)) | set(await suppressed(db))
+        alerts = [a for a in alerts if a["id"] not in gone and str(a.get("status") or "").lower() not in CLOSED]
     found_issues, now, opened = [], datetime.now(timezone.utc), {}
     for rule in rules:
         try:

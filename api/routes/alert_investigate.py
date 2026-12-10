@@ -15,7 +15,7 @@ from api.core.db import get_session
 from api.models.user import User
 
 router = APIRouter(prefix="/api/v1/threat/alerts", tags=["threat"])
-_ID = r"^threat_alert_[^#\s]{1,280}(#\d{1,4})?$"
+_ID = r"^(threat_alert_[^#\s]{1,280}(#\d{1,4})?|hunt_watch:[0-9a-f]{16})$"   # an alert, or a Watch finding
 MAX_RUNNING = 5   # investigations running at once, across everyone
 
 
@@ -42,7 +42,7 @@ async def start(body: StartBody, me: User = Depends(require("threat.alerts")), d
     from api.routes.admin import _audit
     item, _ = await store.stored_alert(db, body.id)
     if item is None:
-        raise HTTPException(404, detail="Alert not found")
+        raise HTTPException(404, detail="Alert not found" if body.id.startswith("threat_alert_") else "That finding is no longer on the Watch.")
     have = await store.load(db, body.id)
     if store.running(have):
         return {"status": "running"}
@@ -53,6 +53,6 @@ async def start(body: StartBody, me: User = Depends(require("threat.alerts")), d
         raise HTTPException(429, detail="Several investigations are running. Try again in a few minutes.")
     await store.save(db, body.id, {"status": "running", "started": datetime.now(timezone.utc).isoformat(), "by": me.username})
     await _audit(me, "threat.alert_investigate", "alert", body.id,
-                 f"Investigated alert {body.id.removeprefix('threat_alert_')[:120]} in Splunk", db)
+                 f"Investigated {'Watch finding' if body.id.startswith('hunt_watch:') else 'alert'} {body.id.removeprefix('threat_alert_')[:120]} in Splunk", db)
     alert_investigate.delay(body.id)
     return {"status": "running"}

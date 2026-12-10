@@ -1,5 +1,6 @@
-// Cyber Threats > alert: Investigate runs read-only Splunk searches around the alert and shows the facts, the checks
-// and a verdict with what to do. Every value is escaped; nothing here is sent to an AI.
+// Investigate runs read-only Splunk searches around an alert (or a Watch finding) and shows the facts, the checks and
+// a verdict with what to do. mount(el, id) fills any element; render(a) is the alert page. Every value is escaped; nothing
+// here is sent to an AI.
 (function () {
   const API = '/api/v1/threat/alerts/investigate';
   const $ = id => document.getElementById(id);
@@ -12,7 +13,6 @@
     category: 'Category', app: 'App', dest: 'Destination', dest_ip: 'Destination address', time: 'Time (UTC)',
   };
   const WHO = { user: 'User', host: 'Host', owner: 'Device owner', internal_ip: 'Internal address', public_ip: 'Public address', location: 'Location' };
-  let alertId = null, timer = null;
 
   const plain = v => { try { return decodeURIComponent(String(v)); } catch { return String(v); } };
   const dl = obj => Object.entries(obj).filter(([, v]) => v != null && v !== '')
@@ -45,42 +45,43 @@
         d.web.map(w => [w.site, w.count, w.first, w.last, w.action, w.category, w.threat])) : ''}
       ${(d.notes || []).map(n => `<p class="text-sm text-muted">${esc(n)}</p>`).join('')}
       <p class="text-sm text-muted" style="margin-top:12px">Searched ${esc((d.indexes || []).join(', '))} at ${esc(String(d.at || '').slice(0, 16).replace('T', ' '))} UTC.
-        <button type="button" class="btn btn--ghost btn--sm" id="al-inv-again">Run again</button></p>`;
+        <button type="button" class="btn btn--ghost btn--sm" data-inv-go>Run again</button></p>`;
   }
 
-  function show(d) {
-    const body = $('al-inv');
-    clearTimeout(timer);
-    if (d.status === 'running') {
-      body.innerHTML = '<p class="text-sm">Searching Splunk around this alert...</p>';
-      timer = setTimeout(poll, 3000);
-      return;
+  function mount(body, id, what = 'this alert') {
+    let timer = null;
+    const show = d => {
+      clearTimeout(timer);
+      if (!body.isConnected) return;   // the card was redrawn: stop polling
+      if (d.status === 'running') {
+        body.innerHTML = `<p class="text-sm">Searching Splunk around ${esc(what)}...</p>`;
+        timer = setTimeout(poll, 3000);
+        return;
+      }
+      if (d.status === 'done') body.innerHTML = result(d);
+      else body.innerHTML = `${d.error ? `<p class="text-sm">${esc(d.error)}</p>` : ''}<p class="text-sm text-muted">Searches Splunk, read-only, around ${esc(what)}:
+        who and where, what the tool saw, what ran on the host, and the sites that led there. Nothing is sent to an AI.</p>
+        <button type="button" class="btn btn--primary btn--sm" data-inv-go>Investigate in Splunk</button>`;
+      const go = body.querySelector('[data-inv-go]');
+      if (go) go.addEventListener('click', start);
+    };
+    async function poll() {
+      const r = await fetch(`${API}?id=${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' } }).catch(() => null);
+      show(r && r.ok ? await r.json() : { status: 'error', error: 'Could not read the investigation.' });
     }
-    if (d.status === 'done') body.innerHTML = result(d);
-    else body.innerHTML = `${d.error ? `<p class="text-sm">${esc(d.error)}</p>` : ''}<p class="text-sm text-muted">Searches Splunk, read-only, around this alert:
-      who and where, what the tool saw, what ran on the host, and the sites that led there. Nothing is sent to an AI.</p>
-      <button type="button" class="btn btn--primary btn--sm" id="al-inv-go">Investigate in Splunk</button>`;
-    const go = $('al-inv-go') || $('al-inv-again');
-    if (go) go.addEventListener('click', start);
-  }
-
-  async function poll() {
-    const r = await fetch(`${API}?id=${encodeURIComponent(alertId)}`, { headers: { Accept: 'application/json' } }).catch(() => null);
-    show(r && r.ok ? await r.json() : { status: 'error', error: 'Could not read the investigation.' });
-  }
-
-  async function start() {
-    const r = await fetch(API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                                 body: JSON.stringify({ id: alertId }) }).catch(() => null);
-    const d = r ? await r.json().catch(() => ({})) : {};
-    show(r && r.ok ? d : { status: 'error', error: typeof d.detail === 'string' ? d.detail : 'Could not start the investigation.' });
-  }
-
-  function render(a) {
-    alertId = a.id;
-    $('al-inv-panel').style.display = '';
+    async function start() {
+      const r = await fetch(API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                                   body: JSON.stringify({ id }) }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      show(r && r.ok ? d : { status: 'error', error: typeof d.detail === 'string' ? d.detail : 'Could not start the investigation.' });
+    }
     poll();
   }
 
-  window.AlertInvestigate = { render };
+  function render(a) {
+    $('al-inv-panel').style.display = '';
+    mount($('al-inv'), a.id);
+  }
+
+  window.AlertInvestigate = { render, mount };
 })();

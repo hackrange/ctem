@@ -13,6 +13,9 @@
   };
   const summary = r => {
     const m = r.match || {};
+    const unlessText = u => `except when ${[u.process_any && `the process is ${u.process_any.join(' or ')}`,
+      u.files_written_any && `it wrote ${u.files_written_any.map(f => `${f}...`).join(' or ')}`,
+      u.host_new_days && `the host is at most ${u.host_new_days} day${u.host_new_days === 1 ? '' : 's'} old`].filter(Boolean).join(' and ')}`;
     if (r.kind === 'triage') return `Triage ${m.source || ''}: "${m.pattern || ''}"${m.severity_any ? ` (${m.severity_any.join(', ')})` : ''}`
       + `${m.internet_facing === true ? ' on internet-facing hosts' : m.internet_facing === false ? ' on internal hosts' : ''} -> ${(m.verdict || '').toUpperCase()}: ${m.reason || ''}`;
     if (r.kind === 'splunk') return `${m.notable ? `Runs ${m.notable}, each row an alert. ` : ''}Splunk: ${m.spl || ''}`;
@@ -26,7 +29,7 @@
             m.command_any && m.command_any.length && `command has ${m.command_any.join(' or ')}`,
             m.command_all && m.command_all.length && `command has all of ${m.command_all.join(', ')}`,
             m.command_none && m.command_none.length && `command has none of ${m.command_none.join(', ')}`,
-            m.min_hosts > 1 && `on ${m.min_hosts}+ hosts`, m.min_alerts > 1 && `${m.min_alerts}+ alerts`].filter(Boolean).join('; ');
+            m.min_hosts > 1 && `on ${m.min_hosts}+ hosts`, m.min_alerts > 1 && `${m.min_alerts}+ alerts`, m.unless && unlessText(m.unless)].filter(Boolean).join('; ');
   };
   // A trial on recent alerts, in words: how noisy the rule would be
   const trialText = t => !t ? '' : !t.supported ? t.note

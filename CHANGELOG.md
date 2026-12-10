@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.80.0] - 2026-12-10
+
+### Added
+- **Investigate and Close on Watch findings.** On Threat Hunt > Watch, cyber and admin can run the same read-only Splunk searches as an alert's Investigate around a finding's first host, user and time (only values that pass their patterns are searched; internal addresses only), and close a finding for the whole team as a false positive, benign or a true positive with a note. Each close, reopen and investigation is in the Audit Log. A closed finding stays hidden while the Watch keeps seeing it; if it drops off and comes back later it shows again, marked as having been closed before. **Show closed findings** lists them with Reopen.
+- **Exceptions on Threat Curated Rules.** An alert rule can carry an `unless` block: an alert meeting every condition in it doesn't count. Conditions are the alerting process (`process_any`), the start of a file name that process wrote (`files_written_any`) and how new the host was when the alert fired (`host_new_days`, 1 to 30, from when open-ctem first saw it). An exception needs two or more conditions, one of them a process or a file, and a malformed one is refused rather than trimmed. Missing detail or a host open-ctem doesn't know never counts as meeting a condition. For example, a sensor-tamper rule can leave out Windows Installer writing a trusted agent's installer on a machine built that day, while an uninstall, an older machine or any other process still fires. The Threat Rules page shows the exception in the rule's summary, and the rule framework file describes it.
+
+### Fixed
+- **Closed and suppressed alerts no longer raise Threat Curated Rule findings.** 1.79.1 left them out of hunt lookups, but the rules themselves still matched them, so a Watch finding built on alerts someone had closed came back at the next run.
+- **Watch report, map and Suppress similar open the right finding.** They address a finding by its place in the stored Watch, which shifted when someone hid a finding; the Watch now sends each finding's own place.
+
 ## [1.79.1] - 2026-12-10
 
 ### Fixed

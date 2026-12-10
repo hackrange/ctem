@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.rbac import require
+from api.auth.role_grants import can
 from api.core.db import get_session
 from api.models.user import User
 
@@ -231,18 +232,27 @@ async def hunt_report_pdf(source: str, index: int, current_user: User = Depends(
 
 @router.get("/watch")
 async def hunt_watch(me: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session),
-                     show_hidden: bool = False):
+                     show_hidden: bool = False, show_closed: bool = False):
     """What the hourly background hunt found, already filtered down to what matters, less what you hid."""
     from api.core import hidden
     from api.hunt.watch import load_watch
     w = await load_watch(db) or {"ran_at": None, "note": "The first check has not run yet.", "result": {"issues": []}}
+    from api.hunt import watch_actions as wa
     gone = (await hidden.load(db, str(me.id)))["watch"]
+    shut = await wa.closures(db)
     issues = (w.get("result") or {}).get("issues") or []
-    for i in issues:
+    for n, i in enumerate(issues):
+        i["index"] = n   # its place in the stored Watch, which the report, map and suppress links address
         i["hidden"] = i.get("key") in gone
+        c = shut.get(i.get("key"))
+        i["closed"] = c if wa.still_closed(i, c) else None   # came back after it was closed: shows again
+        i["closed_before"] = c if c and not i["closed"] else None
     w["hidden_count"] = sum(i["hidden"] for i in issues)
+    w["closed_count"] = sum(bool(i["closed"]) for i in issues)
+    w["can_close"] = can(me, "threat.alerts")
     if not show_hidden:
-        w["result"]["issues"] = [i for i in issues if not i["hidden"]]
+        issues = [i for i in issues if not i["hidden"]]
+    w["result"]["issues"] = [i for i in issues if show_closed or not i["closed"]]
     return w
 
 

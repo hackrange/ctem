@@ -55,8 +55,12 @@ def running(got: dict | None) -> bool:
 
 
 async def stored_alert(db, alert_id: str) -> tuple[dict | None, dict]:
-    """The stored alert (one item of a list for ids ending #n) and its opened detail."""
+    """The stored alert (one item of a list for ids ending #n) and its opened detail; a Watch finding shaped as one."""
     from api.models.settings import AppSetting
+    if alert_id.startswith("hunt_watch:"):
+        from api.hunt import watch_actions as wa
+        found = await wa.issue(db, alert_id.removeprefix("hunt_watch:"))
+        return (wa.as_alert(found) if found else None), {}
     base, _, n = alert_id.partition("#")
     row = (await db.execute(select(AppSetting).where(AppSetting.key == base))).scalar_one_or_none()
     try:

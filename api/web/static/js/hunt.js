@@ -174,11 +174,11 @@ function issueCard(issue, lookups, idx) {
     ${issue.what_to_do && issue.what_to_do.length ? `<h4>What to do now</h4><ol class="steps">${issue.what_to_do.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
     ${evidence.length ? `<details class="hunt-details"><summary>Show the evidence (${evidence.length})</summary>${evidence.join('')}</details>` : ''}
     ${issue.splunk && issue.splunk.length ? `<details class="hunt-details"><summary>For Splunk hunting</summary>${issue.splunk.map(splBlock).join('')}</details>` : ''}
-    ${issueActions(idx)}
+    ${issueActions(idx, issue)}
   </div>`;
 }
 
-function issueActions(idx) {
+function issueActions(idx, issue) {
   if (!currentSource) return '';
   const t = huntStatus.tickets || {};
   const ticket = (method, label) => `<button type="button" class="btn btn--ghost btn--sm" data-ticket="${ref({ source: currentSource, issue: idx, method })}">${label}</button>`;
@@ -187,7 +187,7 @@ function issueActions(idx) {
     <a class="btn btn--ghost btn--sm" target="_blank" rel="noopener" href="${API}/hunt/report/${encodeURIComponent(currentSource)}/${idx}">Open as a page</a>
     ${t.api ? ticket('api', 'Create ServiceNow ticket') : ''}${t.email ? ticket('email', 'Email ServiceNow') : ''}
     <button type="button" class="btn btn--ghost btn--sm" data-suppress="${ref({ source: currentSource, issue: idx })}">Suppress similar&hellip;</button>
-    <span class="text-sm text-muted" data-ticket-msg></span></div>`;
+    <span class="text-sm text-muted" data-ticket-msg></span></div>${currentSource === 'watch' && window.WatchActions ? WatchActions.html(issue) : ''}`;
 }
 
 async function ticket(b) {
@@ -211,7 +211,7 @@ function render(r) {
       <p class="text-sm text-muted">Searched: ${esc((r.sources || []).join(', '))}</p></div>`;
     if (r.mode === 'ai') {
       html += (r.issues || []).length
-        ? r.issues.map((i, n) => issueCard(i, lookups, n)).join('')
+        ? r.issues.map((i, n) => issueCard(i, lookups, Number.isInteger(i.index) ? i.index : n)).join('')
         : '<div class="panel"><p class="hunt-summary">Nothing suspicious turned up for this question and time range.</p></div>';
     } else {
       html += '<div class="panel"><p class="text-sm">AI is off, so here is what matched your words. Turn on an AI integration to get a plain-English story.</p></div>';
@@ -268,9 +268,13 @@ $('hunt-query').addEventListener('keydown', e => {
 });
 async function showWatch() {
   try {
-    const w = await api(`${API}/hunt/watch`);
+    const closed = window.WatchActions && WatchActions.showClosed;
+    const w = await api(`${API}/hunt/watch${closed ? '?show_closed=true' : ''}`);
     currentSource = 'watch';
-    render({ mode: 'ai', ...(w.result || {}), notes: [`From the hourly background check (${w.ran_at ? new Date(w.ran_at).toLocaleString() : 'not run yet'}). Only serious findings are kept.`] });
+    if (window.WatchActions) WatchActions.canClose = !!w.can_close;
+    render({ mode: 'ai', ...(w.result || {}), notes: [`From the hourly background check (${w.ran_at ? new Date(w.ran_at).toLocaleString() : 'not run yet'}). Only serious findings are kept.`
+      + (w.closed_count ? ` ${w.closed_count} closed finding${w.closed_count === 1 ? ' is' : 's are'} ${closed ? 'shown' : 'hidden'}.` : '')] });
+    if (window.WatchActions) WatchActions.after(w.closed_count);
   } catch (e) { status(e.message, true); }
 }
 
