@@ -21,6 +21,9 @@ from api.models.device import Device
 from api.models.risk import RiskScoreHistory
 
 _VALUE = re.compile(r"^[A-Za-z0-9._@\\ -]{1,128}$")
+# A person as a tool shows them: "Rice, Jane", "Jane O'Neil", "Jane Doe <jdoe@acme.example>" (looked up, never searched as is)
+_SHOWN = re.compile(r"^[^\W\d_][\w .,'()-]{0,126}( <[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}>)?$")
+_EMAIL = re.compile(r"<([^<>@\s]+@[^<>\s]+)>$")
 _LABELS = {
     "4624": "Signed in", "4625": "Failed sign-in", "4634": "Signed out", "4648": "Signed in as someone else",
     "4672": "Used admin rights", "4688": "Started a program", "4698": "Scheduled task created",
@@ -45,6 +48,41 @@ def check(kind: str, value: str) -> str:
     if not _VALUE.match(value):
         raise ValueError("that name has characters we don't search on")
     return value
+
+
+def _norm(v: str | None) -> str:
+    return " ".join(str(v or "").replace(",", " ").lower().split())
+
+
+async def sign_in_name(db: AsyncSession, value: str) -> str:
+    """A user value as logs record it. A sign-in name stays as it is; a display name ("Rice, Jane") or "Name <email>" is
+    looked up in the directory and becomes that person's sign-in name. ValueError when nobody, or more than one
+    person, has that name: a guess could show someone else's activity."""
+    value = (value or "").strip()
+    if _VALUE.match(value) and "," not in value and " " not in value:
+        return value
+    if not _SHOWN.match(value):
+        raise ValueError("that name has characters we don't search on")
+    from api.core.accounts import directory_person
+    from api.models.user import User
+    if (m := _EMAIL.search(value)):
+        rows = (await db.execute(select(User.ad_username, User.username).where(
+            User.email_hash == search_hash(m.group(1).lower())).limit(2))).all()
+    else:
+        want = _norm(value)
+        people = (await db.execute(select(User.ad_username, User.username, User.display_name, User.first_name, User.last_name)
+                                   .where(directory_person(), User.is_active == True))).all()  # noqa: E712
+        rows = [(ad, un) for ad, un, shown, first, last in people
+                if want in {_norm(shown), _norm(f"{first or ''} {last or ''}"), _norm(f"{last or ''} {first or ''}")} - {""}]
+    names = {str(ad or un).split("\\")[-1] for ad, un in rows if (ad or un)}
+    if len(names) > 1:
+        raise ValueError(f"{len(names)} people in the directory have that name; open one from Directory > Users")
+    if not names:
+        raise ValueError("nobody in the directory has that name, so its sign-in name is unknown")
+    found = names.pop()
+    if not _VALUE.match(found):
+        raise ValueError("that person's sign-in name has characters we don't search on")
+    return found
 
 
 def _label(kind: str, schema: dict | None) -> str:

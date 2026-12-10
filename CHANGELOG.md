@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.83.1] - 2026-12-10
+
+### Fixed
+- Threat hunt > Who and what was involved: a person the hunt shows by display name ("Rice, Jane", "Jane Doe <jdoe@acme.example>") opened with "that name has characters we don't search on". CTEM now looks the name up in the directory and opens the profile by that person's sign-in name, showing both. When nobody, or more than one person, has that name it says so instead of guessing.
+
 ## [1.83.0] - 2026-12-10
 
 ### Added

@@ -116,18 +116,19 @@ class HuntProfileRequest(BaseModel):
 
 
 @router.post("/profile")
-async def hunt_profile(body: HuntProfileRequest, current_user: User = Depends(require("hunt.run"))):
-    """Everything known about one user, computer, or IP."""
+async def hunt_profile(body: HuntProfileRequest, current_user: User = Depends(require("hunt.run")),
+                       db: AsyncSession = Depends(get_session)):
+    """Everything known about one user, computer, or IP. A person shown by name is looked up by their sign-in name."""
     from api.core.tasks import hunt_profile as task_fn
-    from api.hunt.profile import check
+    from api.hunt.profile import check, sign_in_name
     try:
-        value = check(body.kind, body.value)
+        value = check(body.kind, await sign_in_name(db, body.value) if body.kind == "user" else body.value)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     around = {"first": body.first, "last": body.last or body.first} if body.first else None
     task = task_fn.delay(body.kind, value, body.time_range, around)
     _remember_owner(task.id, str(current_user.id))
-    return {"task_id": task.id}
+    return {"task_id": task.id, "value": value}
 
 
 @router.get("/result/{task_id}")

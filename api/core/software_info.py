@@ -47,7 +47,7 @@ def subject(title: str, vendor: str | None, versions: list[str]) -> dict:
 def _txt(v, cap: int) -> str | None:
     if not isinstance(v, str):
         return None
-    v = re.sub(r"[\x00-\x1f]+", " ", v).strip().replace("—", ", ").replace("–", "-")
+    v = re.sub(r"[\x00-\x1f]+", " ", v).strip().replace("\u2014", ", ").replace("\u2013", "-")
     return v[:cap] or None
 
 

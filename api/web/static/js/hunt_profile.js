@@ -43,9 +43,11 @@ async function openProfile(spec) {
   const body = document.getElementById('profile-body');
   body.innerHTML = '<p class="text-muted">Pulling together everything we know...</p>';
   try {
-    const { task_id } = await api(`${API}/hunt/profile`, { method: 'POST', body: JSON.stringify({
+    const { task_id, value } = await api(`${API}/hunt/profile`, { method: 'POST', body: JSON.stringify({
       kind: spec.kind, value: spec.value, time_range: document.getElementById('hunt-range').value,
       first: spec.first || null, last: spec.last || null }) });
+    if (value && value !== spec.value)   // a name the directory turned into a sign-in name: show both
+      document.getElementById('profile-title').textContent = `${KIND_NAME[spec.kind] || ''}: ${spec.value} (${value})`;
     pollProfile(task_id, Date.now(), spec);
   } catch (e) { body.textContent = e.message; }
 }
