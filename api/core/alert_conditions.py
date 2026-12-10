@@ -35,6 +35,8 @@ class Invalid(ValueError):
 
 
 def _ip(v):
+    if "%" in str(v or ""):
+        return None   # no IPv6 zone ids: they can hold any text
     try:
         return ipaddress.ip_address(str(v).strip())
     except ValueError:

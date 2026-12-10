@@ -172,10 +172,17 @@ def searches(s: dict, idx: list[str]) -> dict:
                       f"| sort - count | head 25", t - 900, t + 900)
     if s["host"]:
         par = " OR ".join(f"ParentBaseFileName={p}" for p in sorted({"explorer.exe", *BROWSERS}))
-        out["endpoint"] = (f"search {base} sourcetype={_q(EDR)} ComputerName={_q(s['host'])} ((event_simpleName=ProcessRollup2 ({par})) "
-                           f"OR event_simpleName IN (NewScriptWritten, NewExecutableWritten, PeFileWritten, AsepValueUpdate)) "
-                           f"| table _time event_simpleName ImageFileName ParentBaseFileName CommandLine TargetFileName RegObjectName "
-                           f"RegValueName RegStringValue UserName | head {MAX_ROWS}", t - 1800, t + 1800)
+        img = " OR ".join(f"ImageFileName={_q('*' + x)}" for x in sorted(SHELLS))
+        cols = ("| table _time event_simpleName ImageFileName ParentBaseFileName CommandLine TargetFileName RegObjectName "
+                f"RegValueName RegStringValue UserName | head {MAX_ROWS}")
+        # Two searches, each only what the checks read: a busy host writes hundreds of temp scripts an hour, which
+        # must never push a shell started from Explorer or a browser out of the rows
+        out["endpoint"] = (f"search {base} sourcetype={_q(EDR)} ComputerName={_q(s['host'])} event_simpleName=ProcessRollup2 "
+                           f"({par}) ({img}) {cols}", t - 1800, t + 1800)
+        out["writes"] = (f"search {base} sourcetype={_q(EDR)} ComputerName={_q(s['host'])} ((event_simpleName IN (NewScriptWritten, "
+                         f"NewExecutableWritten, PeFileWritten) (TargetFileName={_q('*Start Menu*Programs*Startup*')} OR "
+                         f"TargetFileName={_q('*Downloads*')})) OR (event_simpleName=AsepValueUpdate RegObjectName={_q('*CurrentVersion*Run*')})) "
+                         f"{cols}", t - 1800, t + 1800)
         out["telemetry"] = (f"search {base} sourcetype={_q(EDR)} ComputerName={_q(s['host'])} event_simpleName=ProcessRollup2 "
                             f"| stats count", t - 1800, t + 1800)
     if s.get("sha256") and s["host"]:   # a shadow copy alert: is the file a renamed system tool, and which drive is Windows on
@@ -244,7 +251,7 @@ def _ts(v) -> str | None:
         return str(v)[11:19] if v else None
 
 
-def checks(rows: list[dict]) -> dict:
+def checks(rows: list[dict], skip: str | None = None) -> dict:
     """The endpoint checks, each with the events that answer it."""
     found = {"run_dialog": [], "browser": [], "startup": [], "run_key": [], "run_key_routine": [], "downloads": []}
     for r in rows:
@@ -270,6 +277,9 @@ def checks(rows: list[dict]) -> dict:
                 value = str(r.get("RegStringValue") or "")
                 found["run_key_routine" if routine_run_value(value) else "run_key"].append(
                     {**line, "file": f"{key[-120:]} {r.get('RegValueName') or ''} = {value[:160]}", "value": value[:1000]})
+    if skip:   # a proven sign-in script: exactly its runs go, before the list is cut to 20, so nothing else is pushed out
+        from api.hunt.startup_script import without_runs
+        found["run_dialog"] = without_runs(found["run_dialog"], skip)
     return {k: v[:20] for k, v in found.items()}
 
 
@@ -431,7 +441,7 @@ async def run(db, alert_id: str, item: dict, detail: dict | None = None) -> dict
     async def one(name, spl, a, b):
         try:
             return name, await splunk.run_search(vet_spl(spl, max_rows=MAX_ROWS, max_len=4000), earliest=str(a), latest=str(b),
-                                                 max_rows=MAX_ROWS)
+                                                 max_rows=MAX_ROWS, strict=True)
         except Exception as exc:  # noqa: BLE001 -- one failed search leaves a note, never the whole investigation
             notes.append(f"The {name} search didn't finish ({type(exc).__name__}).")
             failed.add(name)
@@ -457,13 +467,19 @@ async def run(db, alert_id: str, item: dict, detail: dict | None = None) -> dict
     tele = got.get("telemetry")
     # None: not searched or the search failed, which is "can't tell", never "no events"
     telemetry = None if "telemetry" not in got or "telemetry" in failed else _n(tele[0].get("count")) if tele else 0
-    found = checks(got.get("endpoint", []))
+    if {"endpoint", "writes"} & failed or any(len(got.get(k) or []) >= MAX_ROWS for k in ("endpoint", "writes")):
+        telemetry = None   # the checks' own searches failed or were cut: "can't tell", never "nothing ran"
+    found = checks(got.get("endpoint", []) + got.get("writes", []))
+    from api.hunt import startup_script   # Explorer starting a Startup-folder script: sign-in, or a hidden foothold
+    startup, found = await startup_script.settle_host(db, s, idx, one, found, got, MAX_ROWS, checks, failed)
     fresh = await new_software(db, s["host"], s["when"])
     spread = (got.get("spread") or [{}])[0] if got.get("spread") else None
     from api.core import authorized_scanners as scan
     from api.core.threat_view import normalize
     if (hit := scan.from_scanner(normalize(alert_id.partition("#")[0], item), await scan.load(db))):   # context only: the verdict still comes from the evidence
         notes.append(f"This alert came from your authorized scanner ({hit['label']}). Confirm the scan was planned.")
+    from api.hunt import investigate_settle as settle, ips_events
+    ips = await ips_events.examine(db, item, s, idx, one) if not s["host"] else None   # a host alert keeps its own verdict
     web = [{"site": r.get("site"), "count": r.get("count"), "first": _ts(r.get("first")), "last": _ts(r.get("last")),
             "action": r.get("action"), "category": r.get("category"),
             "threat": None if str(r.get("threat") or "None") in ("None", "NA") else r.get("threat")} for r in got.get("web", [])]
@@ -476,4 +492,6 @@ async def run(db, alert_id: str, item: dict, detail: dict | None = None) -> dict
             "spread": {k: (spread or {}).get(k) for k in ("count", "users", "hosts")} if spread else None,
             "new_software": fresh,
             "image": image_facts(got, failed) if s.get("sha256") and s["host"] else None,
-            "verdict": verdict(found, telemetry, source, spread, fresh), "notes": notes, "indexes": idx}
+            "verdict": settle.firewall(settle.routine(verdict(found, telemetry, source, spread, fresh), startup), ips),
+            "startup_script": startup, "ips": ips, "writeup": (startup or ips or {}).get("writeup"), "notes": notes, "indexes": idx}
+

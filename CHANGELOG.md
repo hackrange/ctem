@@ -7,6 +7,18 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.84.0] - 2026-12-10
+
+### Added
+- Investigate explains a script that Windows runs from a Startup folder at sign-in. It checks the EDR's own events, never the alert's text: the alert is about the script host and is one of the script's runs (not one of many runs together); every program the script started is software Approved in CTEM on that computer, from its install folder, with the same file and command line every time, and is not a program that runs whatever it's handed (a shell, script engine, interpreter or browser); when that install folder is one the user can write to, the same file is on at least 10 other computers; the script host itself did nothing else (no network, files, registry, Windows automation or other programs), nothing started from WMI and no shell or script program started from Explorer within seconds of a run; the same script ran at sign-in on at least 3 earlier days; the script host is the Windows program, common across the fleet; and when the EDR still knows who wrote that exact file, it was the same software. When all hold, and nothing else about the alert needs a person, the verdict is "Routine: (software) starts at sign-in" and exactly those runs no longer count as a pasted command. It is advice for the person reading the alert: nothing is closed or hidden on its own. A search that came back short, or a check it can't do, says "can't tell". What can't be seen (who wrote the script, its text, work handed to other Windows services, what the started program does next) is said, not guessed.
+- Investigate explains a firewall intrusion prevention alert that names only a source (no host): the signatures it hit, the destinations and ports, whether the firewall let it through or blocked it, which firewall, the vendor's advisory, and how many hosts and ports the source reached that day (a scan or a single attempt). Both ends are named from your inventory. A listed authorized scanner is said by name, and called likely routine only when the source also scanned many hosts or ports (an address alone can be forged). "Blocked" means Splunk counted every one of the source's intrusion events that hour as blocked. It reads the standard intrusion fields most firewalls send to Splunk, with common vendor names as a fallback.
+- Each of these opens with a plain-language write-up: a one-line verdict, what happened, the evidence, what couldn't be seen, and what to check by hand, then each check as met, not met or unknown.
+
+### Fixed
+- Investigate's search of the host's events could miss a shell or script started from Explorer or a browser on a busy computer: hundreds of temporary script files written in the same hour filled its rows first. Program starts and file or registry writes are now searched apart, each only for what the checks read.
+- Investigate read a Splunk search that Splunk stopped early (its time limit) or that reported an error as a complete answer. For Investigate it is now a failed search, and when the host's own program-start or file-write search fails or hits its row limit, the verdict is "can't tell", never "nothing ran". Other searches (hunts, notables) keep the rows they get, as before.
+- An IPv6 address with a zone suffix is no longer accepted where CTEM reads an address (rule conditions, authorized scanners, the new firewall checks).
+
 ## [1.83.1] - 2026-12-10
 
 ### Fixed

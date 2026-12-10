@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +12,8 @@ from api.models.integration import Vendor
 
 log = logging.getLogger("open-ctem.splunk")
 SEARCH_MAX_SECONDS = 90   # one hunt search, at most
+# Splunk's own words for a search that stopped early: its rows are only part of the answer
+_PARTIAL = re.compile(r"auto-?finaliz|finalized|auto-?cancel|results (might|may) be incomplete|ended prematurely", re.I)
 
 
 def legacy_ssl_mode(config: dict) -> str:
@@ -84,8 +87,9 @@ class SplunkConnector(BaseConnector):
         return len(alerts)
 
     async def run_search(self, spl: str, earliest: str = "-7d", latest: str = "now",
-                         max_rows: int = 200) -> list[dict]:
-        """Run one already-vetted SPL search and hand back its result rows."""
+                         max_rows: int = 200, strict: bool = False) -> list[dict]:
+        """Run one already-vetted SPL search and hand back its result rows. strict: raise when Splunk says the search
+        failed or stopped early, for callers that draw conclusions from what's missing (Investigate)."""
         params = {
             "search": spl, "output_mode": "json", "exec_mode": "oneshot",
             "count": max_rows, "earliest_time": earliest, "latest_time": latest,
@@ -99,7 +103,12 @@ class SplunkConnector(BaseConnector):
                 auth=(self._username, self._password), data=params, timeout=float(SEARCH_MAX_SECONDS),
             )
             resp.raise_for_status()
-        return resp.json().get("results", [])[:max_rows]
+        body = resp.json()
+        for m in (body.get("messages") or []) if strict else []:   # never hand back rows from a search Splunk says failed or cut short
+            kind, text = str((m or {}).get("type") or "").upper(), str((m or {}).get("text") or "")
+            if kind in ("FATAL", "ERROR") or (kind in ("WARN", "WARNING") and _PARTIAL.search(text)):
+                raise RuntimeError("Splunk returned an incomplete result")
+        return body.get("results", [])[:max_rows]
 
     async def list_indexes(self) -> list[dict]:
         return await self._list_indexes()

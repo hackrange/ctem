@@ -4,7 +4,7 @@
 (function () {
   const API = '/api/v1/threat/alerts/investigate';
   const $ = id => document.getElementById(id);
-  const LEVEL = { immediate: 'var(--severity-critical)', investigate: 'var(--severity-medium)', low: 'var(--severity-low)', widespread: 'var(--severity-low)' };
+  const LEVEL = { immediate: 'var(--severity-critical)', investigate: 'var(--severity-medium)', low: 'var(--severity-low)', widespread: 'var(--severity-low)', routine: 'var(--severity-low)' };
   const LABELS = {
     action: 'Action', threatname: 'Threat', threatcat: 'Threat category', threat_severity: 'Tool severity', threat_score: 'Threat score',
     ipsrulelabel: 'IPS rule', rulelabel: 'Firewall rule', destcountry: 'Destination country', nwapp: 'Application', nwsvc: 'Service',
@@ -28,7 +28,7 @@
     const checks = (d.checks || []).map(c => `<li style="margin:4px 0"><span class="chip ${c.found ? (c.strong ? 'chip--critical' : c.key === 'run_key_routine' ? 'chip--low' : 'chip--medium') : 'chip--low'}">${c.found ? 'Yes' : 'No'}</span>
       ${esc(c.label)}${c.events.length ? table(['Time', 'Process', 'Started by', 'Command line or file'], c.events.map(e => [e.time, e.process, e.parent, e.command_line || e.file])) : ''}</li>`).join('');
     const spread = d.spread ? `${d.spread.count || 0} time(s) for ${d.spread.users || 0} people on ${d.spread.hosts || 0} hosts in the last 7 days` : '';
-    return `
+    return `${writeup(d)}
       <div style="border-left:4px solid ${LEVEL[v.level] || 'var(--border)'};padding:8px 12px;margin-bottom:12px">
         <p style="margin:0 0 4px"><strong>${esc(v.label || '')}</strong></p><p class="text-sm" style="margin:0 0 6px">${esc(v.why || '')}</p>
         <ol class="text-sm" style="margin:0;padding-left:18px">${(v.actions || []).map(a => `<li>${esc(a)}</li>`).join('')}</ol></div>
@@ -46,6 +46,32 @@
       ${(d.notes || []).map(n => `<p class="text-sm text-muted">${esc(n)}</p>`).join('')}
       <p class="text-sm text-muted" style="margin-top:12px">Searched ${esc((d.indexes || []).join(', '))} at ${esc(String(d.at || '').slice(0, 16).replace('T', ' '))} UTC.
         <button type="button" class="btn btn--ghost btn--sm" data-inv-go>Run again</button></p>`;
+  }
+
+  // The plain-language write-up (built from the searches only): verdict, what happened, evidence, what couldn't be
+  // seen, what to check by hand, then each check as met / not met / unknown.
+  const STATE = { met: ['chip--low', 'Yes'], not_met: ['chip--critical', 'No'], unknown: ['chip--info', 'Unknown'] };
+  function writeup(d) {
+    const w = d.writeup;
+    if (!w) return '';
+    const list = (title, xs) => (xs && xs.length ? `<p class="text-sm" style="margin:8px 0 2px"><b>${esc(title)}</b></p>
+      <ul class="text-sm" style="margin:0;padding-left:18px">${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+    const checks = ((d.startup_script || {}).checks || []).map(c => {
+      const [chip, word] = STATE[c.state] || STATE.unknown;
+      return `<li style="margin:3px 0"><span class="chip ${chip}">${word}</span> ${esc(c.label)}${c.detail ? ` <span class="text-muted">(${esc(c.detail)})</span>` : ''}</li>`;
+    }).join('');
+    const ips = d.ips && d.ips.hits ? table(['Signature', 'Destination', 'Ports', 'Times', 'Action', 'Firewall'],
+      d.ips.hits.map(x => [x.signature, x.dest, (x.ports || []).join(', '), x.count, (x.actions || []).join(', '), (x.device || []).join(', ')])) : '';
+    const links = ((w.advisories || []).filter(u => /^https:\/\//.test(u))).map(u =>
+      `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`).join(' · ');
+    const good = (d.startup_script && d.startup_script.expected) || (d.ips && d.ips.scanner && d.ips.scan);
+    return `<div class="panel" style="padding:10px 12px;margin-bottom:12px;border-left:4px solid ${good ? 'var(--severity-low)' : 'var(--severity-high)'}">
+      <p style="margin:0 0 4px"><strong>${esc(w.verdict)}</strong></p>
+      <p class="text-sm" style="margin:0">${esc(w.happened)}</p>
+      ${list('Evidence', w.evidence)}${list('Doesn\'t fit', w.concerns)}${list('What we couldn\'t see', w.unseen)}${list('Check by hand', w.check_by_hand)}
+      ${ips}${links ? `<p class="text-sm" style="margin:6px 0 0">Vendor advisory: ${links}</p>` : ''}
+      ${checks ? `<details class="text-sm" style="margin-top:6px"><summary>Each check</summary><ul style="list-style:none;padding:0;margin:4px 0 0">${checks}</ul></details>` : ''}
+      <p class="text-sm text-muted" style="margin:6px 0 0">Every line comes from read-only searches of your security tools' own events, not from AI or the alert's text.</p></div>`;
   }
 
   function mount(body, id, what = 'this alert') {

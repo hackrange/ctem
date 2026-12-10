@@ -83,6 +83,8 @@ def _short(h) -> str:
 def _is_ip_in(v, entry) -> bool:
     if not entry.get("address"):
         return False
+    if "%" in str(v or ""):
+        return False
     try:
         a = ipaddress.ip_address(str(v or "").strip())
         n = ipaddress.ip_network(entry["address"], strict=False)
