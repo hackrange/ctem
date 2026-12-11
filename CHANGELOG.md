@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.84.2] - 2026-12-11
+
+Shipper 1.9.2.
+
+### Fixed
+- Shipper `--upgrade` (local script mode) now rewrites the `open-ctem-collector` command along with the code. Before, a box installed before `set-url` and `probe` existed kept its old command, so `open-ctem-collector set-url URL` printed the usage line instead of moving the shipper to CTEM's new address. Docker mode already rewrote it.
+- The shipper installer exited 1 after a clean `--uninstall`: its cleanup step ended on a false test when nothing had been unpacked.
+
 ## [1.84.1] - 2026-12-10
 
 ### Fixed

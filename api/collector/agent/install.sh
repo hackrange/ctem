@@ -43,7 +43,8 @@ warn() { printf '%s  !!%s  %s\n' "$c_w" "$c_0" "$*" >&2; }
 die()  { printf '%s  xx%s  %s\n' "$c_e" "$c_0" "$*" >&2; exit 1; }
 
 STAGE=""
-cleanup() { [[ -n "$STAGE" && -d "$STAGE" ]] && { find "$STAGE" -type f -exec shred -u {} + 2>/dev/null || true; rm -rf "$STAGE"; }; }
+# An if, not &&: a false test as the trap's last word turns a clean exit 0 (say, --uninstall) into exit 1
+cleanup() { if [[ -n "$STAGE" && -d "$STAGE" ]]; then find "$STAGE" -type f -exec shred -u {} + 2>/dev/null || true; rm -rf "$STAGE"; fi; }
 trap cleanup EXIT
 
 unpack() {
@@ -157,6 +158,11 @@ UNIT
   systemctl daemon-reload
 }
 
+identity_creds_line() {
+  # How the units load the sealed key; empty when the box fell back to identity.json
+  if [[ -f "$CONF/identity.cred" ]]; then echo "LoadCredentialEncrypted=octem-identity:$CONF/identity.cred"; fi
+}
+
 store_identity() {
   # The shipper's private key + CTEM token. systemd-creds seals it with the host key (and TPM when present)
   if command -v systemd-creds >/dev/null && systemd-creds encrypt --name=octem-identity \
@@ -164,7 +170,7 @@ store_identity() {
     chmod 600 "$CONF/identity.cred"
     rm -f "$CONF/identity.json"
     ok "shipper key sealed with systemd-creds ($CONF/identity.cred)"
-    echo "LoadCredentialEncrypted=octem-identity:$CONF/identity.cred"
+    identity_creds_line
   else
     install -m 600 -o "$SVC_USER" -g "$SVC_USER" "$STAGE/out/identity.json" "$CONF/identity.json"
     warn "systemd-creds not available; the shipper key is in $CONF/identity.json (mode 600, $SVC_USER only)"
@@ -346,7 +352,9 @@ upgrade() {
     say "Upgrading the shipper code (local script mode)"
     install_code
     install_cron
-    ok "code updated in $APP; key and approvals in $CONF untouched"
+    # An old helper lacks newer commands (set-url, probe), so it's rewritten with the code
+    write_local_helper "$(identity_creds_line)"
+    ok "code and the open-ctem-collector helper updated in $APP; key and approvals in $CONF untouched"
     "$HELPER" run-now || warn "run reported a problem; see: open-ctem-collector logs"
   elif command -v docker >/dev/null && docker volume inspect "$VOL" >/dev/null 2>&1; then
     say "Upgrading the shipper image (Docker mode)"
