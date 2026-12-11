@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.85.1] - 2026-12-11
+
+### Added
+- A **URL** alert rule condition (contains), read from a SIEM notable's `url`, `http_url` or `uri` column, so a web proxy alert can be matched by the address it allowed. The rule form offers it.
+
+### Security
+- A Splunk notable that rolls up several events can list several values in one column. 1.85.0 used the first one, so a rule could match a harmless value and hide a different one rolled into the same notable. A column listing more than one value now counts as not recorded (the condition never matches), values are compared in full before the 400-character cap, and such a column never falls through to another column name.
+
 ## [1.85.0] - 2026-12-11
 
 ### Added

@@ -96,13 +96,14 @@
     }).filter(c => c.values.length && c.values[0]);
     // Prefill: the program as before (process and parent; the file when there is one); offer the rest as one-click additions
     ['process', 'parent', 'file'].forEach(k => { if (facts[k]) addRow(k, k === 'file' ? facts[k].slice(0, 200) : facts[k], k === 'file' ? 'contains' : 'is'); });
-    const offer = ['source_ip', 'dest_ip', 'source_host', 'dest_host', 'user', 'sha256', 'command_line'].filter(k => facts[k] && fields[k]);
+    const offer = ['source_ip', 'dest_ip', 'source_host', 'dest_host', 'user', 'sha256', 'command_line', 'url'].filter(k => facts[k] && fields[k]);
     $('al-suggest').innerHTML = offer.map(k => `<button type="button" class="btn btn--ghost btn--sm" data-add="${esc(k)}">+ ${esc(fields[k].label)}: <span class="text-mono">${esc(String(facts[k]).slice(0, 60))}</span></button>`).join('');
     $('al-suggest').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-add]');
       if (!b) return;
       const k = b.dataset.add;
-      addRow(k, k === 'command_line' ? String(facts[k]).slice(0, 120) : facts[k], k === 'command_line' ? 'contains' : 'is');
+      const long = k === 'command_line' || k === 'url';
+      addRow(k, long ? String(facts[k]).slice(0, 120) : facts[k], long ? 'contains' : 'is');
       b.remove();
       later();
     });

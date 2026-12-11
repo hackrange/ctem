@@ -18,6 +18,7 @@ FIELDS = {
     "parent": ("Parent process", ("is", "one_of"), True),
     "command_line": ("Command line", ("contains",), True),
     "file": ("File", ("contains",), True),
+    "url": ("URL", ("contains",), True),
     "sha256": ("Process hash", ("is",), True),
     "severity": ("Severity (as the tool sent it)", ("is", "one_of"), False),
 }
@@ -137,6 +138,7 @@ def facts(alert: dict, summary: dict | None) -> dict:
     out["command_line"] = str(s.get("command_line") or "").lower() or None
     out["file"] = str(s.get("file") or "").lower() or None
     out["sha256"] = str(s.get("sha256") or "").lower() or None
+    out["url"] = str(s.get("url") or "").lower() or None
     out["severity"] = alert.get("severity_tool") or alert.get("severity")
     return out
 
