@@ -69,7 +69,8 @@ async def enrich(db, lookups: list[dict]) -> None:
                 continue
             if key not in cache:
                 alert = next(iter(await _alerts(db, key)), None)
-                cache[key] = summarize(await _detail(db, key)) if alert and alert.get("has_detail") else {}
+                from api.core.siem_fields import merged
+                cache[key] = merged(alert, summarize(await _detail(db, key)) if alert.get("has_detail") else {}) if alert else {}
                 if alert and alert.get("source") == "crowdstrike":
                     if known is None and not alert.get("link"):   # one look for a link to copy the form of, per hunt
                         known = [a["link"] for a in await _alerts(db) if a.get("link") and a.get("source") == "crowdstrike"][:3]

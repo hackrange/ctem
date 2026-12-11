@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.85.0] - 2026-12-11
+
+### Added
+- Alert rule conditions on Splunk notables: a notable's process, command line, parent process, file and SHA-256 now come from its own columns (Splunk CIM names such as `process`, `process_name`, `parent_process_name`, `file_path`, `process_hash`, and EDR add-on names such as `CommandLine`, `ImageFileName`, `ParentBaseFileName`, Sysmon `Hashes`), so "Command line contains", Process, Parent, File and Hash conditions work on them as they do on EDR alerts. "Make a rule for alerts like this" offers those values, and hunt evidence shows them. The description is still never read: a command line that appears only in the notable's description sentence doesn't count. An EDR alert's own detail still wins over any column, and a critical alert still needs a host and one program, file or hash before a rule can hide it. Your SPL Query must return these columns for rules to use them.
+
 ## [1.84.2] - 2026-12-11
 
 Shipper 1.9.2.

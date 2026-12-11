@@ -123,7 +123,8 @@ def narrows_process(conds) -> bool:
 def facts(alert: dict, summary: dict | None) -> dict:
     """What the tool recorded about this alert, per field (None: not recorded)."""
     ends = alert.get("ends") if isinstance(alert.get("ends"), dict) else {}
-    s = summary or {}
+    from api.core.siem_fields import merged
+    s = merged(alert, summary)
     out = {}
     for side in ("source", "dest"):
         v = str(ends.get(side) or "").strip()

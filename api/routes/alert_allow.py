@@ -213,7 +213,8 @@ async def suggest(_: User = Depends(require("threat.alerts")), db: AsyncSession 
     if not found:
         raise HTTPException(404, detail="Alert not found")
     a = found[0]
-    s = summarize(await _detail(db, id.partition("#")[0])) if a.get("has_detail") else {}
+    from api.core.siem_fields import merged
+    s = merged(a, summarize(await _detail(db, id.partition("#")[0])) if a.get("has_detail") else {})
     from api.core.alert_allow import addresses, template
     t = template(a.get("title"), a.get("hostname"))
     ips = [x for x in addresses(a.get("title")) if x != a.get("hostname")][:5]

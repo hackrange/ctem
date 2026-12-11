@@ -114,7 +114,8 @@ def matches(r: AlertAllow, alert: dict, summary: dict | None = None) -> bool:
     if getattr(r, "remote_ip", None) and (r.remote_ip not in addresses(alert.get("title"))
                                           or r.remote_ip not in addresses(r.title)):
         return False   # the address in the detection's own name, in the place the entry names it; never the free text
-    s = summary or {}
+    from api.core.siem_fields import merged
+    s = merged(alert, summary)   # an EDR's detail, else a SIEM notable's own columns
     if r.process and _base(s.get("process")) != _base(r.process):
         return False
     if r.parent and _base(s.get("parent")) != _base(r.parent):

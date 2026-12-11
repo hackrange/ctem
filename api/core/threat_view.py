@@ -86,7 +86,14 @@ def normalize(key: str, item: dict, first_seen: datetime | None = None) -> dict:
         "user_key": _s(item.get("user_key"), 128),   # keyed hash of the alert's user, for tying alerts together
         "has_detail": bool(item.get("detail_enc")),
         "ends": _ends(src, item),
+        "fields": _fields(item),
     }
+
+
+def _fields(item: dict) -> dict | None:
+    """A SIEM notable's process, command line, parent, file and hash, from its own columns (api/core/siem_fields.py)."""
+    from api.core.siem_fields import fields
+    return fields(item.get("raw")) or None
 
 
 def _ends(src: str, item: dict) -> dict | None:
