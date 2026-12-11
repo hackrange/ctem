@@ -7,8 +7,23 @@
   const call = async (url, opts) => {
     const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, ...opts });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'The server refused that.');
+    if (!r.ok) throw new Error(refusal(d.detail));
     return d;
+  };
+  // A field check comes back as a list: say which field and why, in the form's own words
+  const FIELD = { reason: 'Reason', expires_on: 'End date', title: 'Detection', hostname: 'Host', conditions: 'Conditions',
+    set_severity: 'Severity', remote_ip: 'Address', process: 'Process', parent: 'Parent process', file: 'File', sha256: 'Hash' };
+  const refusal = detail => {
+    if (typeof detail === 'string') return detail;
+    if (!Array.isArray(detail) || !detail.length) return 'The server refused that.';
+    return detail.slice(0, 4).map(e => {
+      const key = [...(e && e.loc) || []].reverse().find(k => typeof k === 'string' && k !== 'body');
+      const msg = String((e && e.msg) || 'is not valid').replace(/^Value error, /, '')
+        .replace(/^String should have at least (\d+) characters?$/, 'write at least $1 characters')
+        .replace(/^String should match pattern .*$/, "can't contain < or > or control characters")
+        .replace(/^Input should be a valid date.*$/, 'pick a date');
+      return key && FIELD[key] ? `${FIELD[key]}: ${msg}` : msg;
+    }).join('. ');
   };
   const inDays = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 
@@ -143,6 +158,9 @@
       const act = picked('al-act') || 'accept';
       const out = { ...body(), action: act, reason: $('al-allow-reason').value.trim(), expires_on: $('al-allow-until').value };
       if (act === 'severity') out.set_severity = $('al-allow-sev').value;
+      const missing = out.reason.length < 10 ? 'Reason: write at least 10 characters, so the audit trail says why.'
+        : !out.expires_on ? 'End date: pick a date.' : '';
+      if (missing) { $('al-allow-msg').textContent = missing; $('al-allow-msg').style.color = 'var(--severity-critical)'; return; }
       try { await call('/api/v1/threat/allow', { method: 'POST', body: JSON.stringify(out) }); location.reload(); }
       catch (err) { $('al-allow-msg').textContent = err.message; $('al-allow-msg').style.color = 'var(--severity-critical)'; }
     });

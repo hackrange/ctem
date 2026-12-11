@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.86.0] - 2026-12-11
+
+### Added
+- **Hunt reads a time window from the question.** "What talked to 203.0.113.9 from 12/1/2026 11:00 PM to 11:56 PM Eastern" searches exactly that window, not the range picker's: every planned and follow-up Splunk search and the Threat Curated Rules. The AI only reads the words; the server checks the zone and the dates (in the past, end after start, at most 31 days, within ten years) before anything runs, and the answer shows the window in the named zone and in UTC. A zone that isn't named is read as UTC. A question with no date or time in it spends nothing extra.
+
+### Fixed
+- **Hunt's map of Splunk was empty on Splunk Cloud.** Splunk Cloud's index list reports zero events for every index to a search-only account, and the map skipped indexes with zero events, so the AI planned searches with no index, event type or field names. When every index reports zero, the indexes holding events now come from `eventcount`. Event types and their fields are now sampled from the last 7 days rather than all time, so mapping a very large index doesn't run to the search time limit every day.
+- **"The server refused that."** on saving an alert rule now says which field and why (for example "Reason: write at least 10 characters"), and the form says so before sending when the reason is too short or the end date is empty.
+
 ## [1.85.1] - 2026-12-11
 
 ### Added

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.hunt import ai as hunt_ai
-from api.hunt import ctem_data, fallback, memory, window
+from api.hunt import ctem_data, fallback, memory, question_time, window
 from api.hunt.results import ctem_table, evidence_brief, for_ui, splunk_table
 from api.hunt.schema import describe, load_schema, refresh_schema
 from api.hunt.spl_guard import TIME_RANGES, vet_spl
@@ -74,6 +74,22 @@ def _vet(lookups: list, notes: list[str]) -> list[dict]:
         except (ValueError, TypeError, KeyError) as exc:
             notes.append(f"Skipped '{title}': {exc}")
     return ok
+
+
+def _pin(lookups: list[dict], win) -> list[dict]:
+    """Every Splunk lookup searches the question's window; a follow-up's own window around what it found stays inside it."""
+    if not win:
+        return lookups
+    out = []
+    for lk in lookups:
+        if lk.get("source") == "splunk":
+            a, b = lk.get("window") or (win.start, win.end)
+            a, b = max(int(a), win.start), min(int(b), win.end)
+            if a >= b:
+                a, b = win.start, win.end
+            lk = {**lk, "window": [a, b], "window_label": window.label((a, b))}
+        out.append(lk)
+    return out
 
 
 async def _run(db: AsyncSession, splunk, lookups: list[dict], earliest: str, scope=None) -> list[dict]:
@@ -151,7 +167,18 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
             notes.append(str(exc) + " Keyword searches were used instead.")
             ai = None
 
-    base = {"question": question, "time_range": time_range, "sources": sources, "notes": notes}
+    # A window the question names ("12/1 11:00 PM to 11:56 PM Eastern") replaces the range picker for every search
+    win = None
+    if ai is not None and question_time.looks_timed(question):
+        progress("Reading the time window in the question")
+        win = await question_time.find(ai, question)
+        if win:
+            label = win.label
+            notes.append(f"Searched only {win.label}, the window named in the question.")
+        else:
+            notes.append(f"No exact time window could be read from the question, so this searched {label}.")
+    base = {"question": question, "time_range": time_range, "sources": sources, "notes": notes,
+            "window_label": win.label if win else ""}
     if ai is None:
         progress("Searching (AI is off, using keywords and the curated rules)")
         planned = [lk for lk in _vet(fallback.plan(question, schema if splunk else None), notes) if scope.lookup_ok(lk)]
@@ -187,12 +214,13 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         lookups = lookups + [lk for lk in _vet(always, notes) if (lk.get("table"), str(lk.get("filters"))) not in have]
     lookups = [lk for lk in lookups if scope.lookup_ok(lk)]   # the picker wins over any plan, saved or new
     progress("Searching every connected source" if scope.everything else "Searching the sources picked")
-    results = await _run(db, splunk, lookups, earliest, scope)
+    results = await _run(db, splunk, _pin(lookups, win), earliest, scope)
     # Curated rules first: what they explain is already an issue, for free, and the AI isn't paid to see it again
     from api.hunt import curated
     progress("Running the Threat Curated Rules")
     rule_first = len(results) + 1
-    rule_issues, rule_lookups, explained = await curated.run(db, splunk, time_range, first_lookup=rule_first, scope=scope)
+    rule_issues, rule_lookups, explained = await curated.run(db, splunk, time_range, first_lookup=rule_first, scope=scope,
+                                                            window=(win.start, win.end) if win else None)
     if explained:
         for r in results:
             if r.get("table") == "alerts" and r.get("rows"):
@@ -206,7 +234,7 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         more = [lk for lk in _vet(await hunt_ai.follow_leads(ai, question, splunk_map, ctem_map, evidence_brief(results)), notes)
                 if scope.lookup_ok(lk)]
         if more:
-            results += await _run(db, splunk, more, earliest, scope)
+            results += await _run(db, splunk, _pin(more, win), earliest, scope)
         if from_ai and scope.everything:   # a plan made for some sources would starve a later hunt over all of them  # keyword fallbacks are never saved as if the AI had chosen them; the "always" lookups aren't plan
             fixed = {(lk.get("table"), str(lk.get("filters"))) for lk in _vet(always or [], [])}
             await memory.save_plan(db, question, fp, [r for r in results if not r.get("error")

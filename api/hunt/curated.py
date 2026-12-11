@@ -367,9 +367,11 @@ def _issue(rule, hits: list[dict], lookup_no: int) -> dict:
     }
 
 
-async def run(db, splunk, time_range: str, first_lookup: int, scope=None) -> tuple[list[dict], list[dict], set[str]]:
+async def run(db, splunk, time_range: str, first_lookup: int, scope=None,
+              window: tuple[int, int] | None = None) -> tuple[list[dict], list[dict], set[str]]:
     """Every enabled rule over the time range. Returns (issues, their evidence as lookups, alert ids they explain).
-    scope: the hunt's source picks; alert rules see only picked tools' alerts, Splunk rules need Splunk picked."""
+    scope: the hunt's source picks; alert rules see only picked tools' alerts, Splunk rules need Splunk picked.
+    window: (start, end) epoch seconds the question named, in place of the time range."""
     from api.hunt import curated_pack
     from api.models.threat_rule import ThreatRule
     from api.routes.threat import _alerts
@@ -383,6 +385,9 @@ async def run(db, splunk, time_range: str, first_lookup: int, scope=None) -> tup
     if scope is not None and not scope.everything:
         every = [a for a in every if scope.alert_source(a.get("source"))]
     alerts = [a for a in every if (a.get("detected_at") or "") >= since]
+    if window:   # the question's window: compared as times, not strings, since tools write their offsets differently
+        from api.hunt.question_time import within
+        alerts = [a for a in every if within(a.get("detected_at"), window)]
     if alerts:   # accepted, closed and suppressed alerts never raise a finding
         from api.core.alert_allow import accepted
         from api.core.threat_list import closed, suppressed
@@ -410,7 +415,8 @@ async def run(db, splunk, time_range: str, first_lookup: int, scope=None) -> tup
                         for a in hits[:100]]
             elif rule.kind == "splunk" and splunk is not None:
                 from api.hunt.spl_guard import TIME_RANGES, vet_spl
-                found = await splunk.run_search(vet_spl(rule.match["spl"]), earliest=TIME_RANGES.get(time_range, "-7d"))
+                found = await (splunk.run_search(vet_spl(rule.match["spl"]), earliest=str(window[0]), latest=str(window[1]))
+                               if window else splunk.run_search(vet_spl(rule.match["spl"]), earliest=TIME_RANGES.get(time_range, "-7d")))
                 if len(found) < rule.match["min_rows"]:
                     continue
                 hits = [{"hostname": r.get("host") or r.get("ComputerName") or r.get("dest"), "detected_at": r.get("_time"),

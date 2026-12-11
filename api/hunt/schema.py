@@ -36,13 +36,14 @@ async def _save(db: AsyncSession, schema: dict) -> None:
     await db.commit()
 
 
+TYPES_SINCE = "-7d"   # event types and their fields: the last week
 _TYPE_FIELDS = ("event_simpleName", "EventCode", "event_type", "eventtype_name", "action", "sourcetype")
 _HEXISH = re.compile(r"^[0-9a-fA-F]{16,}$|^[0-9a-z]{28,}$")
 
 
-async def _summarize(conn, spl: str) -> dict:
+async def _summarize(conn, spl: str, earliest: str = "0") -> dict:
     fields = {}
-    for r in await conn.run_search(spl, earliest="0", max_rows=150):
+    for r in await conn.run_search(spl, earliest=earliest, max_rows=150):
         field = r.get("field", "")
         if not field or field.startswith("_") or field in _NOISE or field.startswith("date_"):
             continue
@@ -58,30 +59,46 @@ async def _summarize(conn, spl: str) -> dict:
 
 
 async def _map_index(conn, name: str) -> dict:
-    """Sample a few events of every event type across all time, not just the newest.
+    """Sample a few events of every event type seen in the last week, not just the newest.
 
     The newest few thousand events are routine noise; the detection or lockout
     the analyst cares about is rare, and so are the fields that only it carries.
+    A week, not all time: on an index of billions of events an all-time dedup or
+    count runs to the search time limit every day and still comes back partial.
     """
     fs = "| fieldsummary maxvals=10 | fields field count distinct_count values"
     fields = await _summarize(conn, f"search index={name} | head 3000 {fs}")
     type_field = next((t for t in _TYPE_FIELDS if t in fields), None)
     types = {}
     if type_field:
-        fields.update(await _summarize(conn, f"search index={name} | dedup 20 {type_field} {fs}"))
+        fields.update(await _summarize(conn, f"search index={name} | dedup 20 {type_field} {fs}", earliest=TYPES_SINCE))
         for r in await conn.run_search(f"search index={name} | stats count by {type_field} | sort -count",
-                                       earliest="0", max_rows=40):
+                                       earliest=TYPES_SINCE, max_rows=40):
             types[str(r.get(type_field))[:60]] = int(float(r.get("count") or 0))
     top = dict(sorted(fields.items(), key=lambda kv: kv[1]["distinct"] > 25)[:60])
     fp = hashlib.sha256(json.dumps({"t": sorted(types), "f": sorted(top)}).encode()).hexdigest()[:16]
     return {"fields": top, "type_field": type_field, "types": types, "fingerprint": fp}
 
 
+async def _with_events(conn, listed: list[dict]) -> list[dict]:
+    """The indexes that hold events. Splunk Cloud reports totalEventCount 0 for every index to a search-only account,
+    which left the map empty; then Splunk's own count (what this account may read) says which hold events."""
+    if any(int(i.get("totalEventCount") or 0) > 0 for i in listed):
+        return [i for i in listed if int(i.get("totalEventCount") or 0) > 0]
+    counts = {}
+    for r in await conn.run_search("| eventcount summarize=false index=* | stats sum(count) as events by index",
+                                   earliest="0", max_rows=1000):
+        try:
+            counts[str(r.get("index"))] = int(float(r.get("events") or 0))
+        except (TypeError, ValueError):
+            continue
+    return [{**i, "totalEventCount": counts[i["name"]]} for i in listed if counts.get(i["name"], 0) > 0]
+
+
 async def refresh_schema(conn, db: AsyncSession) -> None:
     """Re-map Splunk; only indexes whose shape changed go to the AI for notes."""
     try:
-        indexes = [i for i in await conn.list_indexes()
-                   if i.get("name") and not i["name"].startswith("_") and int(i.get("totalEventCount") or 0) > 0]
+        indexes = await _with_events(conn, [i for i in await conn.list_indexes() if i.get("name") and not i["name"].startswith("_")])
         old = (await load_schema(db) or {}).get("indexes", {})
         new = {}
         for i in indexes:
