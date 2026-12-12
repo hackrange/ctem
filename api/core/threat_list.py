@@ -75,9 +75,11 @@ async def build(db, *, view: str = "attention", q: str | None = None, source: st
     apply_severity(alerts, await rerated(db, alerts, rules))
     off = await suppressed(db)
     mark(alerts, await closed(db))
+    from api.core import authorized_scanners as scan
+    scanners = await scan.load(db)
     for a in alerts:
         a["accepted"] = a["id"] in ok
-        a["suppressed"] = off.get(a["id"]) or by_rule(ok.get(a["id"]))
+        a["suppressed"] = off.get(a["id"]) or by_rule(ok.get(a["id"])) or (scan.hides(a, scanners) if scanners else None)
     if accepted != "show":
         alerts = [a for a in alerts if a["accepted"] == (accepted == "only")]
     sources = sorted({(a["source"], a["source_code"]) for a in alerts if a["source"]}, key=lambda s: s[1])

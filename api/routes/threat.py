@@ -106,7 +106,9 @@ async def get_threat_alert(
     rules = await active(db)
     hidden = (await accepted(db, found, rules)).get(alert["id"])   # judged at the tool's severity, as the list does
     apply_severity(found, await rerated(db, found, rules))
-    alert["suppressed"] = (await suppressed(db)).get(alert["id"]) or by_rule(hidden)
+    from api.core import authorized_scanners as scan
+    alert["suppressed"] = ((await suppressed(db)).get(alert["id"]) or by_rule(hidden)
+                           or scan.hides(alert, await scan.load(db)))
     detail = await _detail(db, key) if alert.get("has_detail") else {}
     everything = await _alerts(db)
     related = await _related(db, alert, everything)

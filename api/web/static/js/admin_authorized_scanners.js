@@ -1,6 +1,6 @@
 // Admin > Risk model > Authorized scanners: the vulnerability scanners and pentest hosts allowed to scan the network.
-// Scanning from one leaves Needs attention, labeled; anything else from it stays, labeled; nothing that fires ON a scanner
-// is touched. Admins only; every change is checked and audited on the server. All text is set as text.
+// A vulnerability scanner's scanning, and anything from a pentest host, is filed under Suppressed, labeled; anything else
+// from a scanner stays, labeled; nothing that fires ON a scanner, and nothing critical, is touched. Admins only; every change is checked and audited on the server. All text is set as text.
 window.AuthorizedScanners = (() => {
   const API = '/api/v1/admin/authorized-scanners';
   const pane = () => document.getElementById('pane-authorized-scanners');
@@ -32,6 +32,19 @@ window.AuthorizedScanners = (() => {
     return i;
   }
 
+  function kind(value) {
+    const s = el('select', 'form-input');
+    s.setAttribute('aria-label', 'Type');
+    s.style.cssText = 'width:190px;padding:4px 8px';
+    [['scanner', 'Vulnerability scanner'], ['pentest', 'Pentest host']].forEach(([v, t]) => {
+      const o = el('option', null, t);
+      o.value = v;
+      o.selected = (value || 'scanner') === v;
+      s.appendChild(o);
+    });
+    return s;
+  }
+
   function line(list, e) {
     const row = el('div');
     row.className = 'as-row';
@@ -42,7 +55,7 @@ window.AuthorizedScanners = (() => {
     x.addEventListener('click', () => row.remove());
     row.append(input(e.address, '10.0.0.5 or 10.0.0.0/28', 'Address or range', '200px'),
       input(e.host, 'scanner01', 'Host name', '200px'),
-      input(e.label, 'Vulnerability scanner', 'Label', '240px'), x);
+      input(e.label, 'Vulnerability scanner', 'Label', '240px'), kind(e.kind), x);
     list.appendChild(row);
   }
 
@@ -51,9 +64,11 @@ window.AuthorizedScanners = (() => {
     box.style.cssText = 'padding:16px';
     box.appendChild(el('h2', 'panel__title', 'Authorized scanners'));
     box.appendChild(el('p', 'text-sm text-muted', 'Vulnerability scanners and pentest hosts allowed to scan your network. '
-      + 'Scan and discovery alerts from one leave Needs attention and are marked as from your scanner. Other detections from it '
-      + 'stay in front of a person, marked. Alerts that fire on the scanner itself (malware, a shell, stolen credentials) and '
-      + 'critical alerts are never moved. Give an internal address or a range of up to 16 addresses (/28), and/or its host name.'));
+      + 'A Vulnerability scanner\'s scan and discovery alerts are filed under Suppressed, marked as from your scanner; its other '
+      + 'detections stay in front of a person, marked. A Pentest host\'s alerts are all filed under Suppressed: use it only for a '
+      + 'machine that does nothing but authorized tests. Only a tool that records the source itself counts (not a SIEM), and '
+      + 'alerts that fire on the scanner itself (malware, a shell, stolen credentials) and critical alerts are never moved. '
+      + 'Give an internal address or a range of up to 16 addresses (/28), and/or its host name.'));
     const list = el('div');
     (d.scanners || []).forEach(e => line(list, e));
     if (!(d.scanners || []).length) line(list, {});
@@ -69,7 +84,7 @@ window.AuthorizedScanners = (() => {
       save.disabled = true;
       const scanners = [...list.querySelectorAll('.as-row')].map(r => {
         const [a, h, l] = [...r.querySelectorAll('input')].map(i => i.value.trim());
-        return { address: a || null, host: h || null, label: l };
+        return { address: a || null, host: h || null, label: l, kind: r.querySelector('select').value };
       }).filter(s => s.address || s.host || s.label);
       try {
         const got = await call('PUT', { scanners });

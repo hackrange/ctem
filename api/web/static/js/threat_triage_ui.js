@@ -27,6 +27,7 @@
 
   function suppressedNote(a) {
     const s = a.suppressed;
+    if (s && s.scanner) return ` <span class="chip chip--low" title="${esc(`${s.reason || 'From your authorized scanner'}\nTo show these again, change or remove the scanner in Admin > Risk model > Authorized scanners.`)}">Authorized scanner</span>`;
     const how = s && s.rule ? 'by a rule from' : 'by';
     const undo = s && s.rule ? '\nTo show these again, turn the rule off on the alert page.' : '';
     return s ? ` <span class="chip chip--low" title="${esc(`Suppressed ${how} ${s.by} ${s.at ? s.at.slice(0, 16).replace('T', ' ') : ''}${s.reason ? `: ${s.reason}` : ''}${undo}`)}">${s.rule ? 'Suppressed by rule' : 'Suppressed'}</span>` : '';

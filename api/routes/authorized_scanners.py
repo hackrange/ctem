@@ -20,6 +20,7 @@ class Scanner(BaseModel):
     address: str | None = Field(default=None, max_length=50)
     host: str | None = Field(default=None, max_length=253)
     label: str = Field(max_length=60)
+    kind: str = Field(default="scanner", max_length=16)
 
 
 class Scanners(BaseModel):
@@ -28,7 +29,8 @@ class Scanners(BaseModel):
 
 
 def _name(e: dict) -> str:
-    return f"{e['label']} ({', '.join(x for x in (e.get('host'), e.get('address')) if x)})"
+    return (f"{e['label']} ({', '.join(x for x in (e.get('host'), e.get('address')) if x)}; "
+            f"{sc.KINDS.get(e.get('kind') or 'scanner', 'Vulnerability scanner')})")
 
 
 @router.get("")

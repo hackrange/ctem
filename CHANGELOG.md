@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.87.0] - 2026-12-12
+
+### Added
+- **Authorized scanner types.** Each entry in Admin > Risk model > Authorized scanners is a Vulnerability scanner (the default, and what existing entries become) or a Pentest host. A vulnerability scanner's scan and discovery alerts are now filed under Suppressed, marked "Authorized scanner" with the reason, instead of only leaving Needs attention; its other detections stay in view, labeled, as before. Every alert whose recorded source is a pentest host is filed under Suppressed the same way. Hunts and the hourly check skip both. Never moved: critical alerts (by the tool, even when a rule lowered them), alerts that fire on the host itself, and alerts where only a SIEM's source field or the alert text names the host. Changing a type is audited.
+
 ## [1.86.0] - 2026-12-11
 
 ### Added

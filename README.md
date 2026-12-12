@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.86.0  
+> Version: 1.87.0  
 > License: MIT
 
 ## Install
@@ -176,7 +176,7 @@ Every source is matched to the same device row by host name, however it spells i
 
 **Trusted networks** (Admin > Risk model > Trusted networks, admins, audited): your own public addresses, such as office and VPN internet addresses, one per line, /16 or narrower, never an internal range. A sign-in alert that succeeded from one reads as the person's own and leaves hunts, and a hunt is told the address is yours. An alert that names a host only by its cloud ID shows the CTEM device linked to that instance in the cloud inventory (else its name tag), with the ID beside it.
 
-**Authorized scanners** (Admin > Risk model > Authorized scanners, admins, audited): your vulnerability scanners and pentest hosts, each an internal address or a range of up to 16 (/28) and/or its host name, with a label. Network scan alerts whose source, as the firewall or segmentation tool recorded it, is a listed scanner, and a scanner's own outbound port scan alerts, leave Needs attention as expected and hunts skip them; host names match exactly. Everything else from a scanner (account or group discovery, exploit attempts, a SIEM notable naming it) stays in view, labeled. Alerts that fire on a scanner itself and critical alerts are never moved, and matching never reads alert text.
+**Authorized scanners** (Admin > Risk model > Authorized scanners, admins, audited): your vulnerability scanners and pentest hosts, each an internal address or a range of up to 16 (/28) and/or its host name, with a label and a type. For a **Vulnerability scanner**, network scan alerts whose source, as the firewall or segmentation tool recorded it, is the scanner, and its own outbound port scan alerts, are filed under Suppressed (marked "Authorized scanner", with the reason) and hunts skip them; everything else from it (account or group discovery, exploit attempts, a SIEM notable naming it) stays in view, labeled. For a **Pentest host**, every alert whose recorded source is the host is filed under Suppressed the same way, since attacking is its job during a test; use it only for a machine that does nothing but authorized tests. Host names match exactly. Alerts that fire on the host itself, critical alerts (by the tool, even if a rule lowered them) and a SIEM's source field never count, and matching never reads alert text. Changing a type is audited; to show the alerts again, change or remove the entry.
 
 **Splunk alert feed**: CTEM raises a small set of high-fidelity alerts (KEV on internet-facing assets, high/critical EDR alerts, unauthorized software, control checks that start failing, threat intel matches, remote response sessions), each once with a stable `key`, as `sourcetype=ctem:alert`. Deliver them directly to a reachable HEC (the Splunk integration's "HEC URL for CTEM alerts") or through the shipper's Splunk source (local HEC and/or a Universal Forwarder file), or both.
 
