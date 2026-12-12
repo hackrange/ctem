@@ -17,7 +17,7 @@ WHY = ("searches that were still running when the first answer was written have 
 class _Run:
     """What the answer prompt reads from a live run, rebuilt from a saved hunt."""
 
-    def __init__(self, lookups: list[dict], trail: list[dict]):
+    def __init__(self, lookups: list[dict], trail: list[dict], parts: list | None = None):
         self.results = [{**lk, "rows": list(lk.get("rows") or []) + list(lk.get("more_rows") or [])} for lk in lookups]
         by_n = {t.get("n"): t for t in trail}
         self.steps = [{"kind": lk.get("kind") or "search", "status": "failed" if lk.get("error") else
@@ -25,12 +25,18 @@ class _Run:
                       for n, lk in enumerate(lookups, 1)]
         self.refused: list[str] = []
         self.ai_secs: list[float] = []
+        self.step = 99   # parts come from the saved hunt, never from this answer
+        self.parts = [{"text": str(p.get("text") or "")[:200], "from": p.get("from") or "question"}
+                      for p in (parts or []) if isinstance(p, dict)]
+        self.claims = {i: {n for n in (p.get("covered_by") or []) if isinstance(n, int)}
+                       for i, p in enumerate(parts or [], 1) if isinstance(p, dict)}
 
 
 async def run(saved_id: str, owner: str) -> None:
     from sqlalchemy import select
     from api.core.ai_usage import AIBudgetExceeded, guard
     from api.core.db import session_scope
+    from api.hunt import agent_parts
     from api.hunt import ai as hunt_ai
     from api.hunt.agent_case import investigation
     from api.hunt.agent_prompts import _final
@@ -42,7 +48,7 @@ async def run(saved_id: str, owner: str) -> None:
                 return
             result = dict(row.result)
             lookups = [lk for lk in result.get("lookups") or [] if isinstance(lk, dict) and lk.get("kind") != "answer"]
-            fake = _Run(lookups, result.get("trail") or [])
+            fake = _Run(lookups, result.get("trail") or [], result.get("parts"))
             note = {"at": datetime.now(timezone.utc).isoformat()}
             ai = await hunt_ai.get_ai(db)
             final = None
@@ -61,6 +67,8 @@ async def run(saved_id: str, owner: str) -> None:
                                   "severity": (inv.get("impact") or {}).get("severity")}
                 result["summary"] = hunt_ai.defang(str(final.get("summary") or "")[:1500])
                 result["investigation"] = investigation(final, fake)
+                agent_parts.take(final, fake)
+                result["parts"] = agent_parts.for_answer(fake)
             elif "error" not in note:
                 note["error"] = "The AI did not return a new answer. Try again in a few minutes."
             row.result = {**result, "reassessed": note}

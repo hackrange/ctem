@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.92.4] - 2026-12-12
+
+### Added
+- HuntStack answers every part of the question, the same way each time. In its first step it lists what the question asks and names the kind of question (an event on one machine, a file or program reported as malicious, data leaving or beaconing, one account's activity); each kind adds the parts an analyst always checks, such as the logon that started a session or what delivered a file. Every step shows which finished results measured which part. An answer that leaves a part unmeasured is sent back once, to measure it or to say it was not checked, and the page lists each part under **What was checked** with the results that measured it, or as not checked. Re-assessing an answer keeps the same parts.
+- `python -m api.hunt.replay cases.json --runs 3`: replays HuntStack questions several times and scores each answer against the facts it must contain, to measure how consistent the investigation is before a change ships. Read-only; saves nothing; cases stay on the server.
+
+### Changed
+- A HuntStack search can set how many minutes either side of an event it reads (`around` with `minutes`, 1 to 240; 30 when not set).
+
 ## [1.92.3] - 2026-12-12
 
 ### Added

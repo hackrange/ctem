@@ -6,6 +6,7 @@ import json
 import time
 
 from api.core.untrusted import fence
+from api.hunt import agent_parts
 from api.hunt import ai as hunt_ai
 from api.hunt.agent_case import _ANSWER, _CLUES
 
@@ -79,7 +80,8 @@ async def _ask_step(ai, question: str, label: str, maps: str, run) -> dict:
     when = f"Time range: {label}. Now: {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC."
     prompt = (
         f"Question from the analyst: {question[:2000]}\n{when}\n\n{maps}\n\n"
-        f"RESULTS SO FAR (numbered):\n{fence(_transcript(run))}\n\n"
+        f"RESULTS SO FAR (numbered):\n{fence(_transcript(run))}\n\n{agent_parts.block(run)}"
+        f"{agent_parts.ASK_FIRST if run.step <= 1 else ''}\n"
         f"You are a senior incident investigator working this case step by step. This is step {run.step} of at most "
         f"{MAX_STEPS}; {left_searches} Splunk searches are left. Work the way an investigator does:\n"
         "1. SCOPE: find the first evidence that answers the question.\n"
@@ -149,8 +151,9 @@ async def _ask_step(ai, question: str, label: str, maps: str, run) -> dict:
         "at what can answer it. Answer as soon as the results answer the question; do not search just to search.\n"
         + _ACTIONS.format(n=MAX_ACTIONS) + hunt_ai._LOOKUP_RULES + "\n"
         'Reply with JSON, either {"thinking": "one plain sentence: what you know and what you do next", '
-        '"steps_left": <how many more steps you expect, 0-' + str(MAX_STEPS) + '>, "clues": ' + _CLUES + ', "actions": [...]} '
-        'or, when you can answer, {"thinking": "...", "done": true, "clues": [...], ' + _ANSWER + '}'
+        '"steps_left": <how many more steps you expect, 0-' + str(MAX_STEPS) + '>, "clues": ' + _CLUES + ', '
+        + agent_parts.COVERED + ', "actions": [...]' + (', "playbook": "...", "parts": [...]' if run.step <= 1 else '') + '} '
+        'or, when you can answer, {"thinking": "...", "done": true, "clues": [...], ' + agent_parts.COVERED + ', ' + _ANSWER + '}'
     )
     t0 = time.monotonic()
     out = await hunt_ai.ask_json(ai, prompt, max_tokens=3000, timeout=120.0, purpose="hunt")
@@ -162,8 +165,9 @@ async def _final(ai, question: str, label: str, maps: str, run, why: str) -> dic
     """An answer from what the run has, when it has to stop before the AI said it was done."""
     prompt = (
         f"Question from the analyst: {question[:2000]}\nTime range: {label}.\n\n{maps}\n\n"
-        f"RESULTS (numbered):\n{fence(_transcript(run))}\n\nThe investigation has to stop now ({why}). Answer from these "
-        "results only, and say in the summary what is still unknown. Reply with JSON {" + _ANSWER + "}"
+        f"RESULTS (numbered):\n{fence(_transcript(run))}\n\n{agent_parts.block(run)}\nThe investigation has to stop now "
+        f"({why}). Answer from these results only, and say in the summary what is still unknown. Reply with JSON "
+        "{" + agent_parts.COVERED + ", " + _ANSWER + "}"
     )
     t0 = time.monotonic()
     out = await hunt_ai.ask_json(ai, prompt, max_tokens=1500, timeout=120.0, purpose="hunt")

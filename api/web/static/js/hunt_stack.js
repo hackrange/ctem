@@ -79,6 +79,14 @@
     } catch { box.remove(); }
   }
 
+  // What the question asked, and the results that measured each part (api/hunt/agent_parts.py)
+  function partsBlock(parts) {
+    if (!(parts || []).length) return '';
+    return `<details class="hunt-details"${parts.some(p => !(p.covered_by || []).length) ? ' open' : ''}><summary>What was checked (${esc(parts.filter(p => (p.covered_by || []).length).length)} of ${esc(parts.length)})</summary>
+      <ul class="text-sm" style="margin:6px 0 0 18px">${parts.map(p => `<li>${esc(p.text)}${p.from === 'playbook' ? ' <span class="text-muted">(always checked for this kind of question)</span>' : ''}:
+        ${(p.covered_by || []).length ? `measured by ${p.covered_by.map(n => `#${esc(n)}`).join(', ')}` : '<strong>not checked</strong>'}</li>`).join('')}</ul></details>`;
+  }
+
   function render(r) {
     const lookups = r.lookups || [];
     const inv = r.investigation || {};
@@ -93,6 +101,7 @@
         <span class="chip">${esc(OUTCOME[imp.outcome] || OUTCOME.unknown)}</span><span style="flex:1"></span>${report}</div>
       <p class="hunt-summary">${esc(r.summary || 'HuntStack could not reach an answer.')}</p>
       ${imp.summary ? `<p><strong>Impact:</strong> ${esc(imp.summary)}</p>` : ''}
+      ${partsBlock(r.parts)}
       ${(imp.hosts || []).length ? `<p class="text-sm"><strong>Affected hosts:</strong> ${imp.hosts.map(h => entityButton('host', h)).join(', ')}</p>` : ''}
       ${(imp.users || []).length ? `<p class="text-sm"><strong>Affected accounts:</strong> ${imp.users.map(u => entityButton('user', u)).join(', ')}</p>` : ''}
       <p class="text-sm text-muted">HuntStack: ${esc(st.steps || 0)} steps, ${esc((r.trail || []).filter(t => t.kind !== 'answer').length)} actions, ${esc(st.searches || 0)} Splunk searches, ${esc(mmss(st.seconds || 0))}. Searched: ${esc((r.sources || []).join(', '))}</p>

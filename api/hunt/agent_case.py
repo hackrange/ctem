@@ -41,8 +41,8 @@ def done(run, n: int) -> dict | None:
 
 _CLUES = ('[{"kind": "host|user|ip|hash|domain|process", "value": "exactly as it appears in the rows", '
           '"from": <the result number it came from>, "why": "under 12 words"}] (the new clues this step, or [])')
-_ANSWER = ('"summary": "2-4 plain sentences that answer the question; say something was not found only when a search '
-           'measured it, otherwise say it was not checked", '
+_ANSWER = ('"summary": "2-5 plain sentences that answer the question, each of its QUESTION PARTS in turn; say something '
+           'was not found only when a search measured it, otherwise say it was not checked", '
            '"answer": <the result number whose rows answer it, or null>, "columns": ["the columns of it to show"], '
            '"verdict": "malicious|suspicious|benign|inconclusive", '
            '"impact": {"summary": "1-3 plain sentences: how far it reached and how bad it is", '

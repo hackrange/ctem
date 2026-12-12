@@ -27,13 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.untrusted import fence
 from api.hunt import ai as hunt_ai
-from api.hunt import ctem_data, ctem_more, late_jobs
+from api.hunt import agent_parts, ctem_data, ctem_more, late_jobs
 from api.hunt.agent_case import correlate, investigation, take_clues
 from api.hunt.agent_prompts import _ask_step, _final, _live_map, _transcript  # noqa: F401 -- _transcript for tests
 from api.hunt.agent_case import done as _done
 from api.hunt.results import evidence_brief, for_ui, splunk_table
 from api.hunt.agent_narrow import narrowed
-from api.hunt.agent_search import UNMEASURED, cut_short, measured, search as job_search
+from api.hunt.agent_search import UNMEASURED, _values, cut_short, discover, measured, search as job_search
 from api.hunt.spl_guard import TIME_RANGES, quote_value
 from api.integrations.splunk import SEARCH_MAX_SECONDS
 
@@ -72,6 +72,7 @@ class Run:
         self.refused: list[str] = []               # why the last step's actions were not run, shown to the AI next
         self.task_id, self.owner = None, None      # the hunt's task and who ran it, for searches still running at the end
         self.kept, self.kept_at = {}, {}           # result number -> Splunk job still running, job -> when (late_jobs.py)
+        self.parts, self.claims, self.playbook, self.parts_pushed = [], {}, None, False   # the question's parts (agent_parts.py)
 
     def elapsed(self) -> float:
         return time.monotonic() - self.started
@@ -231,31 +232,6 @@ async def _execute(db, splunk, act: dict, earliest: str, run: Run, splunk_gate: 
         return res if kind == "search" else cut_short(res, secs)   # a search was checked as it ran
 
 
-def _values(r: dict) -> list[dict]:
-    try:
-        v = json.loads(r.get("values") or "[]")
-        return [x for x in v if isinstance(x, dict)][:5]
-    except (ValueError, TypeError):
-        return []
-
-
-async def discover(splunk, indexes: list[str], earliest: str, latest: str = "now") -> dict:
-    """Which sourcetypes each index holds in this time range, and how many events: SPL written here, never by the AI."""
-    names = [i for i in indexes if _INDEX.match(i)][:60]
-    if not names:
-        return {}
-    where = " OR ".join(f"index={n}" for n in names)
-    rows = await splunk.run_search(f"| tstats count where ({where}) by index, sourcetype", earliest=earliest,
-                                   latest=latest, max_rows=300)
-    out: dict[str, dict[str, int]] = {}
-    for r in rows:
-        try:
-            out.setdefault(str(r.get("index"))[:80], {})[str(r.get("sourcetype"))[:100]] = int(float(r.get("count") or 0))
-        except (TypeError, ValueError):
-            continue
-    return out
-
-
 async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
                       progress: Callable[[dict], None] = lambda m: None, sources: list[str] | None = None,
                       task_id: str | None = None, owner: str | None = None) -> dict:
@@ -389,12 +365,17 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         thinking = str(reply.get("thinking") or "")[:300]
         if thinking:
             run.thoughts.append({"step": run.step, "text": thinking})
+        agent_parts.take(reply, run)
         if take_clues(reply.get("clues"), run):
             run.publish()
         if reply.get("done"):
             if not pushed and splunk and run.step < MAX_STEPS and not measured(run):
                 pushed = True   # once: an answer before any search measured the logs can only guess
                 run.refused = [UNMEASURED]
+                continue
+            if not run.parts_pushed and run.step < MAX_STEPS and agent_parts.missing(run):
+                run.parts_pushed = True   # once: a part of the question nothing measured
+                run.refused = [agent_parts.push(run)]
                 continue
             final = reply
             break
@@ -450,6 +431,7 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         run.publish("Writing the answer")
         final = await _final(ai, question, label, maps, run, stop_why or "the investigation ended")
         take_clues(final.get("clues"), run)
+        agent_parts.take(final, run)
         if stop_why:
             notes.append(f"Stopped early because {stop_why}; the answer uses what was found by then.")
 
@@ -497,4 +479,4 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
             "advanced": True, "time_label": label, "summary": summary, "issues": issues, "answer": answer_no, "thoughts": run.thoughts,
             "investigation": investigation(final, run), "clues": run.clues,
             "trail": trail, "stats": {"steps": run.step, "searches": run.searches, "seconds": int(run.elapsed())},
-            "lookups": for_ui(results)}
+            "parts": agent_parts.for_answer(run), "playbook": run.playbook, "lookups": for_ui(results)}

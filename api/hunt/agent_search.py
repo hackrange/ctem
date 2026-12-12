@@ -7,12 +7,15 @@ found come back marked partial; none at all is an error that says nothing here d
 Author: Tim Rice <tim.j.rice@hackrange.com>"""
 from __future__ import annotations
 
+import json
 import logging
+import re
 import time
 
 from api.integrations.splunk import SEARCH_MAX_SECONDS
 
 log = logging.getLogger("open-ctem.hunt")
+_INDEX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$")
 
 UNMEASURED = ("You tried to answer before any Splunk search measured the log data. Lookups of alert or event text that "
               "find nothing cannot show that something did NOT happen. Run the searches that measure it (volumes, "
@@ -62,3 +65,28 @@ async def search(splunk, act: dict, earliest: str, run) -> dict:
     if got["partial"]:
         return {**res, "partial": True} if rows else {**res, "error": stopped(splunk_jobs.WAIT)}
     return res
+
+
+def _values(r: dict) -> list[dict]:
+    try:
+        v = json.loads(r.get("values") or "[]")
+        return [x for x in v if isinstance(x, dict)][:5]
+    except (ValueError, TypeError):
+        return []
+
+
+async def discover(splunk, indexes: list[str], earliest: str, latest: str = "now") -> dict:
+    """Which sourcetypes each index holds in this time range, and how many events: SPL written here, never by the AI."""
+    names = [i for i in indexes if _INDEX.match(i)][:60]
+    if not names:
+        return {}
+    where = " OR ".join(f"index={n}" for n in names)
+    rows = await splunk.run_search(f"| tstats count where ({where}) by index, sourcetype", earliest=earliest,
+                                   latest=latest, max_rows=300)
+    out: dict[str, dict[str, int]] = {}
+    for r in rows:
+        try:
+            out.setdefault(str(r.get("index"))[:80], {})[str(r.get("sourcetype"))[:100]] = int(float(r.get("count") or 0))
+        except (TypeError, ValueError):
+            continue
+    return out
