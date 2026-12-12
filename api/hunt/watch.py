@@ -96,6 +96,8 @@ async def run_watch(db: AsyncSession) -> dict:
         i["lookups"] = [remap[n] for n in i.get("lookups", [])]
         for step in i.get("timeline", []):
             step["lookup"] = remap.get(step.get("lookup"))
+    from api.hunt import watch_actions, watch_kept   # what people added by hand stays until someone closes it
+    watch_kept.merge(result, watch_kept.live(await watch_kept.load(db), await watch_actions.closures(db)))
     watch = {"ran_at": now, "note": note, "result": result}
     row = (await db.execute(select(AppSetting).where(AppSetting.key == WATCH_KEY))).scalar_one_or_none()
     row = row or AppSetting(key=WATCH_KEY, is_sensitive=False)

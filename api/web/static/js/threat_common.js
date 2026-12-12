@@ -1,7 +1,8 @@
 // Shared bits for the Cyber Threats list and alert pages. Everything goes through esc().
 (function () {
   const SOURCES = { CS: 'CrowdStrike', R7: 'Rapid7', SPL: 'Splunk', S1: 'SentinelOne', MDE: 'Microsoft Defender',
-                    XDR: 'Cortex XDR', GC: 'Guardicore', FGT: 'Fortinet', PAN: 'Palo Alto NGFW' };
+                    XDR: 'Cortex XDR', GC: 'Guardicore', FGT: 'Fortinet', PAN: 'Palo Alto NGFW',
+                    CTEM: 'open-ctem (analyst finding)' };
   const SEV = { critical: 'critical', high: 'high', medium: 'medium', low: 'low' };
   const muted = '<span class="text-muted">--</span>';
   const label = s => s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : '';

@@ -32,11 +32,13 @@ from api.hunt.agent_case import correlate, investigation, take_clues
 from api.hunt.agent_prompts import _ask_step, _final, _live_map, _transcript  # noqa: F401 -- _transcript for tests
 from api.hunt.agent_case import done as _done
 from api.hunt.results import evidence_brief, for_ui, splunk_table
+from api.hunt.agent_narrow import narrowed
 from api.hunt.spl_guard import TIME_RANGES, quote_value
+from api.integrations.splunk import SEARCH_MAX_SECONDS
 
 log = logging.getLogger("open-ctem.hunt")
 
-MAX_STEPS = 6            # AI planning steps, the answer not counted
+MAX_STEPS = 8            # AI planning steps, the answer not counted (DEADLINE still ends it)
 MAX_ACTIONS = 4          # actions per step
 MAX_SEARCHES = 15        # Splunk searches per run, discovery and field summaries included
 SPLUNK_PARALLEL = 3      # Splunk searches at once: inside a usual per-user search quota
@@ -66,6 +68,7 @@ class Run:
         self.span: tuple[int, int] | None = None   # (start, end) epoch, when the question named its own time window
         self.scope = None                          # the Hunt page's source picks (api/hunt/sources.Scope)
         self.clues: list[dict] = []                # indicators the investigation found, each seen in a result's rows
+        self.refused: list[str] = []               # why the last step's actions were not run, shown to the AI next
 
     def elapsed(self) -> float:
         return time.monotonic() - self.started
@@ -105,11 +108,28 @@ def vet_action(a, run: Run, indexes: set[str], notes: list[str]) -> dict | None:
     return act
 
 
+def _kind(a: dict) -> str:
+    """The action's type; when the AI leaves it out (or names the key "kind" or "action"), read it from the action's
+    shape. Only picks which validator runs: every one of them still checks the action as before."""
+    kind = str(a.get("type") or a.get("kind") or a.get("action") or "").strip().lower()
+    if kind:
+        return kind
+    if a.get("spl"):
+        return "search"
+    if a.get("left") is not None and a.get("right") is not None:
+        return "correlate"
+    if a.get("table"):
+        return "ctem"
+    if a.get("index"):
+        return "fields"
+    return ""
+
+
 def _vet_action(a, run: Run, indexes: set[str], notes: list[str]) -> dict | None:
     from api.hunt.engine import _vet
     if not isinstance(a, dict):
         return None
-    kind = str(a.get("type") or "")
+    kind = _kind(a)
     title = str(a.get("title") or kind or "Action")[:120]
     why = str(a.get("why") or "")[:300]
     if kind == "search":
@@ -134,6 +154,10 @@ def _vet_action(a, run: Run, indexes: set[str], notes: list[str]) -> dict | None
             notes.append(f"Skipped '{title}': index {index[:80]!r} is not one Splunk lists.")
             return None
         where = f"index={index}" + (f" sourcetype={quote_value(st)}" if st else "")
+        prior = next((n for n, r in enumerate(run.results, 1) if r.get("kind") == "fields" and r.get("where") == where), 0)
+        if prior:
+            notes.append(f"Skipped '{title}': the fields of {where} are already in result #{prior}.")
+            return None
         return {"source": "splunk", "kind": "fields", "title": title or f"Fields in {where}", "why": why, "where": where,
                 "raw_spl": f"search {where} | head 2000 | fieldsummary maxvals=5 | fields field count distinct_count values"}
     if kind == "correlate":
@@ -189,12 +213,37 @@ async def _execute(db, splunk, act: dict, earliest: str, run: Run, splunk_gate: 
                 res = {**act, "source_label": "Splunk fields", "columns": ["field", "count", "distinct", "examples"],
                        "rows": out, "count": len(out)}
             else:
-                res = (await _run(db, splunk, [act], earliest))[0]
+                async def once(e: str) -> dict:
+                    t = time.monotonic()
+                    return cut_short((await _run(db, splunk, [act], e))[0], time.monotonic() - t)
+                res = await narrowed(await once(earliest), act, earliest, run, once, lambda: run.searches < MAX_SEARCHES
+                                     and run.elapsed() + SEARCH_MAX_SECONDS < DEADLINE)
         except Exception:
             log.warning("huntstack action failed: %s", act.get("title"), exc_info=True)
             res = {**act, "source_label": "Splunk", "columns": [], "rows": [], "count": 0, "error": "Splunk could not run this"}
-        run.search_secs.append(time.monotonic() - t0)
+        secs = time.monotonic() - t0
+        run.search_secs.append(secs)
+        return res if kind == "search" else cut_short(res, secs)   # a search was checked as it ran
+
+
+UNMEASURED = ("You tried to answer before any Splunk search measured the log data. Lookups of alert or event text that "
+              "find nothing cannot show that something did NOT happen. Run the searches that measure it (volumes, "
+              "timing, who and where), or answer and say plainly that it was not measured.")
+
+
+def measured(run: Run) -> bool:
+    return any(r.get("kind") == "search" and not r.get("error") for r in run.results)
+
+
+def cut_short(res: dict, secs: float) -> dict:
+    """A search Splunk stopped at its time limit came back with what it had so far, often nothing: never let that read
+    as "nothing happened"."""
+    if res.get("error") or secs < SEARCH_MAX_SECONDS - 3:
         return res
+    if not res.get("rows"):
+        return {**res, "error": f"Splunk stopped this search at its {SEARCH_MAX_SECONDS}-second limit before it finished; "
+                                "no rows here does not mean nothing happened"}
+    return {**res, "partial": True}
 
 
 def _values(r: dict) -> list[dict]:
@@ -330,6 +379,7 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
                 run.results[n - 1] = {**run.results[n - 1], "columns": [], "rows": [], "count": 0,
                                       "error": "Stopped: the search ran out of time"}
 
+    refusals, pushed = 0, False   # steps in a row whose every action was refused; asked once to measure first
     while run.step < MAX_STEPS:
         if run.elapsed() > DEADLINE:
             stop_why = "the time limit was reached"
@@ -350,18 +400,28 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         if take_clues(reply.get("clues"), run):
             run.publish()
         if reply.get("done"):
+            if not pushed and splunk and run.step < MAX_STEPS and not measured(run):
+                pushed = True   # once: an answer before any search measured the logs can only guess
+                run.refused = [UNMEASURED]
+                continue
             final = reply
             break
         try:
             run.steps_left = max(0, min(int(reply.get("steps_left") or 1), MAX_STEPS - run.step))
         except (TypeError, ValueError):
             run.steps_left = MAX_STEPS - run.step
+        seen = len(notes)
         acts = [x for x in (vet_action(a, run, indexes, notes) for a in (reply.get("actions") or [])[:MAX_ACTIONS]) if x]
+        run.refused = [x for x in notes[seen:] if x.startswith("Skipped")]
         if not acts and not pending:
+            if run.refused and refusals < 2:   # tell it why and let it try again, inside the step limit
+                refusals += 1
+                continue
             if not reply:
                 notes.append("The AI did not reply with a next step.")
             stop_why = "the AI asked for nothing it could run"
             break
+        refusals = 0
         for act in acts:
             if act["kind"] == "search" and run.span and not act.get("window"):
                 act["window"], act["window_label"] = list(run.span), label
@@ -385,6 +445,9 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     if pending:
         run.publish("Waiting for the last searches")
         await settle(wait_all=True)
+    notes += [f"'{r.get('title')}' hit Splunk's time limit, so its rows may be incomplete." for r in run.results if r.get("partial")]
+    notes += [f"'{r.get('title')}' covers only {r['narrowed']}: over the whole range it hit Splunk's time limit."
+              for r in run.results if r.get("narrowed")]
     if final is None:
         run.steps_left = 0
         run.publish("Writing the answer")
@@ -401,6 +464,8 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     except (TypeError, ValueError):
         n = None
     src = _done(run, n) if n else None
+    if src and src.get("kind") == "fields":   # a field inventory is discovery, never the answer
+        src = None
     if src and src.get("rows"):
         cols = [c for c in (final.get("columns") or []) if isinstance(c, str) and _COL.match(c) and c in src["columns"]]
         cols = cols or src["columns"]

@@ -10,6 +10,9 @@ from api.hunt import ai as hunt_ai
 from api.hunt.agent_case import _ANSWER, _CLUES
 
 
+MAX_REFUSED = 8
+
+
 def _transcript(run, budget: int = 24000) -> str:
     """What every action so far found, for the AI: finished ones with rows, running ones marked, all trimmed evenly."""
     done = [(n, r) for n, r in enumerate(run.results, 1)]
@@ -24,6 +27,10 @@ def _transcript(run, budget: int = 24000) -> str:
         if r.get("error"):
             parts.append(head + f"\n    failed: {r['error']}")
             continue
+        if r.get("narrowed"):
+            head += f"\n    MEASURED OVER {r['narrowed'].upper()} ONLY: the whole range hit the time limit"
+        if r.get("partial"):
+            head += "\n    STOPPED AT THE TIME LIMIT: these rows may be incomplete; narrow it to get all of them"
         body, used = [f"    {r['count']} rows; columns: {', '.join(r.get('columns') or [])[:400]}"], 0
         for row in (r.get("rows") or [])[:25]:
             line = "    " + json.dumps({k: v for k, v in row.items() if v not in ("", None)})[:300]
@@ -33,7 +40,11 @@ def _transcript(run, budget: int = 24000) -> str:
             body.append(line)
             used += len(line)
         parts.append(head + "\n" + "\n".join(body))
-    return "\n".join(parts) or "(nothing yet)"
+    out = "\n".join(parts) or "(nothing yet)"
+    if getattr(run, "refused", None):
+        out += ("\nFROM THE LAST STEP, NOT RUN (fix these and ask again; every action needs its \"type\"):\n"
+                + "\n".join(f"- {x[:300]}" for x in run.refused[:MAX_REFUSED]))
+    return out
 
 
 def _live_map(found: dict) -> str:
@@ -57,6 +68,7 @@ _ACTIONS = (
 
 async def _ask_step(ai, question: str, label: str, maps: str, run) -> dict:
     from api.hunt.agent import MAX_ACTIONS, MAX_SEARCHES, MAX_STEPS
+    from api.integrations.splunk import SEARCH_MAX_SECONDS
     from datetime import datetime, timezone
     left_searches = MAX_SEARCHES - run.searches
     when = f"Time range: {label}. Now: {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC."
@@ -74,6 +86,27 @@ async def _ask_step(ai, question: str, label: str, maps: str, run) -> dict:
         "servers, internet-facing or privileged accounts, whether they carry exploitable vulnerabilities, whether the "
         "activity was blocked or succeeded, and any sign of persistence, credential theft, spreading or data leaving.\n"
         "5. Stop when you can answer the question and state the impact.\n"
+        "SPLUNK LIMITS: every search is stopped after " + str(SEARCH_MAX_SECONDS) + " seconds. The live counts above "
+        "show how many events each index holds in this range. On a busy index (tens of millions of events or more) "
+        "name the sourcetype, aggregate with stats or tstats rather than listing events, and narrow the window inside "
+        "the SPL (earliest=-4h or earliest=-24h); then say in the summary which window you measured. Never sample "
+        "with head before stats: a sample cannot show volume or timing. A search marked as stopped at the time limit "
+        "proves nothing either way: narrow it and run it again.\n"
+        "METHOD FOR COMMON QUESTIONS: data leaving: sum the bytes SENT, not event counts (fields like bytes_out, "
+        "sent_bytes, requestsize, req_size or upload size; on web logs only POST and PUT requests are uploads, and a "
+        "file name or file type field usually describes a DOWNLOAD unless its name says upload) by user, host and "
+        "destination; then look closer at personal cloud storage, file sharing, webmail, paste and AI sites, named "
+        "file uploads and large transfers outside working hours. Beaconing: per host and destination, the gap "
+        "between connections (sort by host, destination and time, then streamstats current=f last(_time)) and how "
+        "much it varies (stdev divided by the mean gap); many connections at a near-constant gap to a destination "
+        "few hosts use is the signal. Then find the machines behind it in the same data (source IP or host fields), "
+        "what process makes the connection, and since when. Rule out well-known services by name, and say which "
+        "ones you ruled out. Before calling a fixed interval beaconing, check the destination port and protocol and how "
+        "many machines share it: time sync (123), DNS (53), SNMP, syslog, NetFlow, backup and vendor monitoring or "
+        "call-home traffic, often from many servers to one address, is routine. Flow records repeat every few "
+        "seconds for ONE long-lived connection: the same source port each time means one session, not many "
+        "connections. Rate severity high, or suggest containing a host, only when the evidence shows something "
+        "malicious (threat intel, an EDR detection, an unknown process, data volume), never for timing alone.\n"
         "Check the fields of an index before searching it if you are unsure of field names, retry a search that failed "
         "or found nothing with a different index, sourcetype or field, and use correlate to join results. "
         "Splunk is only one source: open-ctem "

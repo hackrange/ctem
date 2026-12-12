@@ -7,7 +7,7 @@ from datetime import datetime
 # Short codes like the device Sources column; anything unknown shows uppercased
 SOURCE_CODES = {"crowdstrike": "CS", "rapid7": "R7", "rapid7_insightvm": "R7", "rapid7_idr": "R7", "splunk": "SPL",
                 "sentinelone": "S1", "msdefender": "MDE", "cortex_xdr": "XDR", "guardicore": "GC",
-                "fortinet": "FGT", "paloalto_ngfw": "PAN"}
+                "fortinet": "FGT", "paloalto_ngfw": "PAN", "open-ctem": "CTEM"}   # open-ctem: an analyst's own finding
 SEVERITY_RANK = {"critical": 5, "high": 4, "medium": 3, "low": 2, "informational": 1, "info": 1}
 SORTS = ("severity", "detected_at", "title", "source", "hostname", "status", "technique_id")
 

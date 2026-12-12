@@ -7,6 +7,20 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.92.1] - 2026-12-12
+
+### Added
+- Serious findings an analyst adds by hand: an administrator adds a finding with its evidence tables on the server (`python -m api.hunt.watch_kept add|list|drop`, audited, no web route). It goes through the same clean-up as the AI's findings, so it names only hosts, people and addresses its own evidence holds; it stays first on the dashboard's Serious findings and Threat Hunt > Watch through every hourly run until someone closes it (dropped two weeks after closing); and it is raised as a Cyber Threats alert from source open-ctem (chip CTEM), with what happened, why it matters and what to do next, detected at the time the activity was seen.
+
+### Fixed
+- HuntStack: a Splunk search stopped at its time limit came back with what it had so far, often nothing, and read as "nothing found": on a busy index a 7-day hunt could report no beaconing or data leaving without having measured either. Such a search is now marked as stopped and never counts as an empty result, and one cut off over the whole range runs again over the last 24 hours, then the last 4 hours, with the answer saying which window it measured.
+- HuntStack: when the AI planned a search but left out the action's type, the search was skipped, and a step whose actions were all skipped ended the hunt early. The type is now read from the action's shape (every action still passes the same checks), and when every action in a step is refused, the AI is told why and tries again (up to twice in a row).
+- HuntStack: an answer given before any search measured the logs is sent back once, since lookups that find nothing cannot show that something did not happen; the summary says what was not checked rather than calling it not found.
+- HuntStack: a field inventory from the discovery step is no longer shown as the answer table, and the fields of one index are fetched once per hunt.
+
+### Changed
+- HuntStack works questions about data leaving and beaconing the way an analyst does: bytes sent rather than event counts, uploads rather than downloads, the gap between connections and how much it varies, then the machines and process behind it. It checks port, protocol and how many machines share a destination before calling a fixed interval beaconing (time sync, DNS, monitoring and vendor call-home are routine, and one long-lived connection is not many), and rates severity high or suggests containment only on evidence of something malicious, never timing alone. Up to 8 steps (was 6), still within the same time limit.
+
 ## [1.92.0] - 2026-12-12
 
 ### Added
