@@ -108,3 +108,18 @@ failed_units() {
   command -v systemctl >/dev/null || return 0
   systemctl list-units --all --plain --no-legend --state=failed 'ctem-*' 2>/dev/null | awk '{print $1}'
 }
+
+# Running services whose container is older than what compose would start now: a rebuilt image or changed settings
+stale_services() {
+  local hashes svc want id have hhash img iid now_id
+  hashes=$(_compose config --hash '*' 2>/dev/null) || return 0
+  while read -r svc want; do
+    [[ -n "$svc" ]] || continue
+    id=$(_compose ps -q --status running "$svc" 2>/dev/null | head -n1)
+    [[ -n "$id" ]] || continue
+    have=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}} {{.Config.Image}} {{.Image}}' "$id" 2>/dev/null) || continue
+    read -r hhash img iid <<< "$have"
+    now_id=$(docker image inspect -f '{{.Id}}' "$img" 2>/dev/null || true)
+    if [[ "$hhash" != "$want" || ( -n "$now_id" && "$now_id" != "$iid" ) ]]; then echo "$svc"; fi
+  done <<< "$hashes"
+}

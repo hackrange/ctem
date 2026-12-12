@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.88.2] - 2026-12-12
+
+### Changed
+- **`startup_ctem.sh` is safe on a running open-ctem.** It starts only what is down and never restarts a running service just because it can. A running service on an older image or settings is switched only once the worker is idle (no sync, no job), with the scheduler paused, waiting up to 15 minutes (`--wait N`, `--now`); if the worker is still busy, nothing running is touched and the scheduler resumes.
+
+### Removed
+- **`upgrade.sh`.** It only ran `upgrade_ctem.sh`; use that (same options). A server still on an older version upgrades with its own `upgrade.sh` once, and has `upgrade_ctem.sh` from then on.
+
 ## [1.88.1] - 2026-12-12
 
 ### Fixed
