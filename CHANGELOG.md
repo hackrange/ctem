@@ -7,6 +7,18 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.90.0] - 2026-12-12
+
+### Added
+- Threat Hunt: HuntStack, a checkbox for people with the new "Threat hunt: HuntStack" permission (cyber by default, needs an AI integration). The AI works the question like an analyst, over several steps: it finds which Splunk indexes and sourcetypes hold data for the time range, checks fields before searching, runs up to three searches at once alongside open-ctem's own data (EDR alerts and events, threat intel, software, IP history, tool coverage, cloud assets), pulls clues (hosts, accounts, IPs, hashes, domains, processes) out of what it finds, follows them across sources, joins results on a host, user or IP, and works out the impact. It ends with a verdict, severity, whether the activity was blocked, the affected hosts and accounts, recommended actions and follow-up questions you can run with one click. Searches stay read-only and within the sources picked on the page; a time range in the question is used when it fits the 31-day cap. A live panel shows each step, the clues so far, elapsed time and an estimate of the time left. Limits: 6 steps, 15 Splunk searches, about 7 minutes, one run per person and two at once in all.
+- HuntStack: a clue, an affected host or an affected account is kept only when a returned result holds it, so text in a log cannot plant one.
+- HuntStack: "Hosts that may need containing" lists the affected hosts you may see, with their EDR, whether each is already contained, when its sensor last checked in and whether it faces the internet. With CrowdStrike connected, one link opens the hosts not yet contained in the Falcon console for a person to review and contain, and another opens the contained ones for a person to review and lift containment. open-ctem never contains a host or lifts containment on its own; a test fails the build if code ever calls an EDR containment action.
+- HuntStack: every set of suggested actions carries a banner saying it was written by an AI model (LLM) and that a person must review and decide.
+- HuntStack: Generate leadership report (PDF) with the organization's branding: executive summary with risk level, verdict, severity and outcome, a 5x5 likelihood by impact risk matrix with the case plotted, key findings, affected hosts and accounts, the hosts that may need containing, timeline, indicators, recommendations, and an appendix with how the investigation ran and the answer's rows. It carries the same human-in-the-loop notice.
+
+### Changed
+- Threat Hunt stays on the question: a specific question no longer runs the Threat Curated Rules or plans lookups in every source; a general sweep ("anything bad this week?") still does. Saved plans made before this are planned again once.
+
 ## [1.89.0] - 2026-12-12
 
 ### Added

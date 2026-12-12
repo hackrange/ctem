@@ -497,4 +497,4 @@ async def _record_snapshots():
         await prune(db)      # installs no source has reported for 30 days
         from api.maintenance.renormalize_software import if_rules_changed
         await if_rules_changed(db)   # once after the software name rules change
-from api.core import self_heal, tasks_assets, tasks_db, tasks_expected, tasks_feed, tasks_history, tasks_ip, tasks_location, tasks_merge, tasks_notables, tasks_reap, tasks_triage, tasks_sla, tasks_ssvc, tasks_priority, tasks_workers  # noqa: E402,F401 -- registers their jobs
+from api.core import self_heal, tasks_assets, tasks_db, tasks_expected, tasks_feed, tasks_history, tasks_ip, tasks_location, tasks_merge, tasks_notables, tasks_reap, tasks_triage, tasks_sla, tasks_ssvc, tasks_priority, tasks_workers, tasks_hunt  # noqa: E402,F401 -- registers their jobs (tasks_hunt last: it extends tasks_workers' routes)

@@ -193,7 +193,9 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
                 "lookups": for_ui(results + rule_lookups)}
 
     saved = await memory.load_plan(db, question, fp)
+    broad = True   # a general sweep runs the Threat Curated Rules too; a specific question gets only its own answer
     if saved:
+        broad = await memory.plan_scope(db, question)
         skipped = []
         lookups = [lk for lk in _vet(saved, skipped) if scope.lookup_ok(lk)]
         if skipped or not lookups:
@@ -203,12 +205,15 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     from_ai = False
     if not saved:
         progress("Deciding where to look")
-        lookups = _vet(await hunt_ai.plan(ai, question, splunk_map, ctem_map, label), notes)
+        meta: dict = {}
+        lookups = _vet(await hunt_ai.plan(ai, question, splunk_map, ctem_map, label, meta), notes)
+        broad = meta.get("broad", True)
         from_ai = bool(lookups)
         if not lookups:
             notes.append("The AI could not plan searches, so keyword searches were used.")
             lookups = _vet(fallback.plan(question, schema if splunk else None), notes)
 
+    broad = broad or bool(always)   # the hourly check is a sweep
     if always:   # never part of the saved plan, so a reused plan can't drop them
         have = {(lk.get("table"), str(lk.get("filters"))) for lk in lookups}
         lookups = lookups + [lk for lk in _vet(always, notes) if (lk.get("table"), str(lk.get("filters"))) not in have]
@@ -217,10 +222,15 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     results = await _run(db, splunk, _pin(lookups, win), earliest, scope)
     # Curated rules first: what they explain is already an issue, for free, and the AI isn't paid to see it again
     from api.hunt import curated
-    progress("Running the Threat Curated Rules")
     rule_first = len(results) + 1
-    rule_issues, rule_lookups, explained = await curated.run(db, splunk, time_range, first_lookup=rule_first, scope=scope,
-                                                            window=(win.start, win.end) if win else None)
+    if broad:
+        progress("Running the Threat Curated Rules")
+        rule_issues, rule_lookups, explained = await curated.run(db, splunk, time_range, first_lookup=rule_first, scope=scope,
+                                                                window=(win.start, win.end) if win else None)
+    else:
+        rule_issues, rule_lookups, explained = [], [], set()
+        notes.append("This question asks about something specific, so only searches that answer it ran (the Threat "
+                     "Curated Rules run on general questions like 'anything bad this week?').")
     if explained:
         for r in results:
             if r.get("table") == "alerts" and r.get("rows"):
@@ -238,7 +248,7 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         if from_ai and scope.everything:   # a plan made for some sources would starve a later hunt over all of them  # keyword fallbacks are never saved as if the AI had chosen them; the "always" lookups aren't plan
             fixed = {(lk.get("table"), str(lk.get("filters"))) for lk in _vet(always or [], [])}
             await memory.save_plan(db, question, fp, [r for r in results if not r.get("error")
-                                                      and (r.get("table"), str(r.get("filters"))) not in fixed])
+                                                      and (r.get("table"), str(r.get("filters"))) not in fixed], broad)
 
     evidence = evidence_brief(results)
     key = memory.answer_key(question, time_range, evidence)
@@ -274,7 +284,13 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     results += rule_lookups
     answer["issues"] = rule_issues + answer["issues"]
 
-    for issue in answer["issues"]:
+    await place_issues(db, answer["issues"], results)
+    return {**base, "mode": "ai", **answer, "lookups": for_ui(results)}
+
+
+async def place_issues(db: AsyncSession, issues: list[dict], results: list[dict]) -> None:
+    """Each issue's time window and the Splunk searches for it, then the process and file behind each step."""
+    for issue in issues:
         win = window.around(t["time"] for t in issue["timeline"])
         spls = [results[n - 1]["spl"] for n in issue["lookups"] if results[n - 1].get("spl")]
         issue["splunk"] = [window.for_splunk(s, win) for s in spls] if win else spls
@@ -282,5 +298,4 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         issue["window_label"] = window.label(win) if win else ""
     from api.hunt import alert_detail
     await alert_detail.enrich(db, results)   # after the AI's write-up: the detail never goes into a prompt
-    alert_detail.annotate(answer["issues"], results)   # and the story names the process and file of each step
-    return {**base, "mode": "ai", **answer, "lookups": for_ui(results)}
+    alert_detail.annotate(issues, results)   # and the story names the process and file of each step

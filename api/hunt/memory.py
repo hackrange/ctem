@@ -38,8 +38,8 @@ async def load_plan(db: AsyncSession, question: str, fp: str) -> list[dict] | No
         saved = json.loads(row.value)
     except ValueError:
         return None
-    if saved.get("schema") != fp:
-        return None  # Splunk changed shape since; plan afresh
+    if saved.get("schema") != fp or not isinstance(saved.get("broad"), bool):
+        return None  # Splunk changed shape since, or saved before plans knew broad from specific: plan afresh
     saved["uses"] = int(saved.get("uses", 0)) + 1
     saved["last_used"] = datetime.now(timezone.utc).isoformat()
     row.value = json.dumps(saved)
@@ -47,7 +47,16 @@ async def load_plan(db: AsyncSession, question: str, fp: str) -> list[dict] | No
     return saved.get("lookups") or None
 
 
-async def save_plan(db: AsyncSession, question: str, fp: str, lookups: list[dict]) -> None:
+async def plan_scope(db: AsyncSession, question: str) -> bool:
+    """Whether a saved plan's question was a broad sweep (True when unknown, as before)."""
+    row = (await db.execute(select(AppSetting).where(AppSetting.key == plan_key(question)))).scalar_one_or_none()
+    try:
+        return json.loads(row.value).get("broad", True) is not False if row and row.value else True
+    except (ValueError, AttributeError):
+        return True
+
+
+async def save_plan(db: AsyncSession, question: str, fp: str, lookups: list[dict], broad: bool = True) -> None:
     keep = [{k: lk[k] for k in ("source", "title", "why", "spl", "table", "filters", "limit") if k in lk}
             for lk in lookups]
     if not keep:
@@ -55,7 +64,7 @@ async def save_plan(db: AsyncSession, question: str, fp: str, lookups: list[dict
     key = plan_key(question)
     row = (await db.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none()
     row = row or AppSetting(key=key, is_sensitive=False)
-    row.value = json.dumps({"question": question[:500], "schema": fp, "lookups": keep, "uses": 0,
+    row.value = json.dumps({"question": question[:500], "schema": fp, "broad": bool(broad), "lookups": keep, "uses": 0,
                             "created": datetime.now(timezone.utc).isoformat()})
     db.add(row)
     await db.commit()

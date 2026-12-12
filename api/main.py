@@ -160,6 +160,7 @@ def create_app() -> FastAPI:
     from api.routes.alert_investigate import router as alert_investigate_router
     from api.routes.hunt_watch import router as hunt_watch_router
     from api.routes.hunt_suppress import router as hunt_suppress_router
+    from api.routes.hunt_case import router as hunt_case_router
     from api.routes.impersonate import router as impersonate_router
     from api.routes.hunt_data import router as hunt_data_router
     from api.routes.email_test import router as email_test_router
@@ -273,6 +274,7 @@ def create_app() -> FastAPI:
     app.include_router(alert_investigate_router)
     app.include_router(hunt_watch_router)
     app.include_router(hunt_suppress_router)
+    app.include_router(hunt_case_router)
     app.include_router(impersonate_router)
     app.include_router(hunt_data_router)
     app.include_router(email_test_router)

@@ -45,6 +45,7 @@ async function loadStatus() {
       ...(s.tool_keys || []).map(t => pick(t.key, t.label)),
       pick('ctem', 'open-ctem data'),
     ].join('');
+    $('hunt-stack-opt').hidden = !s.stack;
   } catch { $('hunt-sources').textContent = ''; }
 }
 
@@ -65,9 +66,11 @@ async function startHunt(question) {
   $('hunt-answer').innerHTML = '';
   status('Starting the hunt...');
   try {
+    const stack = !$('hunt-stack-opt').hidden && $('hunt-stack').checked;
     const { task_id } = await api(`${API}/hunt/query`, {
-      method: 'POST', body: JSON.stringify({ query: question, time_range: $('hunt-range').value, ...(sources ? { sources } : {}) }),
+      method: 'POST', body: JSON.stringify({ query: question, time_range: $('hunt-range').value, ...(sources ? { sources } : {}), stack }),
     });
+    if (stack) status('HuntStack is starting...');
     poll(task_id, Date.now());
   } catch (e) { status(e.message, true); busy(false); }
 }
@@ -92,6 +95,7 @@ function poll(taskId, started) {
       if (d.status === 'pending' || d.status === 'running') {
         if (Date.now() - started > 600000) throw new Error('This is taking too long. Try a narrower question or time range.');
         status((d.stage || 'Waiting for a worker') + '...');
+        if (d.progress && window.HuntStack) $('hunt-answer').innerHTML = HuntStack.live(d.progress);
         return poll(taskId, started);
       }
       busy(false);
@@ -210,6 +214,7 @@ async function ticket(b) {
 }
 
 function render(r) {
+  if (r.advanced && window.HuntStack) return HuntStack.render(r);
   const lookups = r.lookups || [];
   let html = '';
   if (r.mode === 'search') {

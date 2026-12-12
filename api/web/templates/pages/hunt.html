@@ -31,6 +31,8 @@
       <option value="30d">Last 30 days</option>
       <option value="all">All time</option>
     </select>
+    <label class="hunt-stack-opt" id="hunt-stack-opt" hidden title="HuntStack investigates like an analyst: it finds what Splunk and open-ctem hold, runs several searches at once, pulls clues from what it finds, follows them across every source, works out the impact and ends with a verdict, what to do next and a leadership report. Takes a few minutes and more AI calls than a standard hunt.">
+      <input type="checkbox" id="hunt-stack"> HuntStack</label>
     <button class="btn btn--primary" id="hunt-btn" type="button">Hunt</button>
     <button class="btn btn--ghost" id="catalog-toggle" type="button" aria-expanded="false" aria-controls="catalog-panel">Helpful searches</button>
   </div>
@@ -58,6 +60,18 @@
 .hunt-ask__row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
 .hunt-examples { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
 .hunt-range { width: auto; }
+.hunt-stack-opt { display: inline-flex; gap: 6px; align-items: center; font-size: .9rem; cursor: pointer; }
+.hunt-stack-opt[hidden] { display: none; }
+.hs-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin: 8px 0; }
+.hs-bar > div { height: 100%; background: var(--accent, #f5a623); transition: width .8s ease; }
+.hs-steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.hs-steps li { display: flex; gap: 8px; align-items: baseline; font-size: .85rem; }
+.hs-icon { width: 1.2em; text-align: center; flex: none; }
+.hs-run { animation: hs-pulse 1.2s ease-in-out infinite; }
+.hs-recs { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.hs-human { border-left: 4px solid var(--severity-high); background: rgba(249,115,22,0.10); padding: 8px 12px; border-radius: 4px; margin: 6px 0 10px; font-size: .88rem; }
+@keyframes hs-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .hs-run { animation: none; } .hs-bar > div { transition: none; } }
 .pref-chip { padding: 4px 12px; border: 1px solid var(--border); border-radius: 20px; background: var(--bg);
   color: var(--text); font-size: .8rem; cursor: pointer; font-family: inherit; }
 .pref-chip:hover { border-color: var(--accent); color: var(--accent); }
@@ -110,6 +124,7 @@
 <script src="{{ static('js/attack_map.js') }}"></script>
 <script src="{{ static('js/hunt_map.js') }}"></script>
 <script src="{{ static('js/hunt.js') }}"></script>
+<script src="{{ static('js/hunt_stack.js') }}"></script>
 <script src="{{ static('js/hunt_suppress.js') }}"></script>
 <script src="{{ static('js/hunt_profile.js') }}"></script>
 <script src="{{ static('js/threat_alert_investigate.js') }}"></script>

@@ -92,20 +92,27 @@ _LOOKUP_RULES = (
 )
 
 
-async def plan(ai, question: str, splunk_map: str, ctem_map: str, time_label: str) -> list[dict]:
+async def plan(ai, question: str, splunk_map: str, ctem_map: str, time_label: str, meta: dict | None = None) -> list[dict]:
+    """The first searches. meta, when given, gets "broad": a general sweep (anything bad?) or a specific ask, which
+    decides whether the Threat Curated Rules run (api/hunt/engine.py)."""
     prompt = (
         f"Question from the analyst: {question[:2000]}\nTime range: {time_label}. "
         f"Now: {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC.\n\n"
         f"SPLUNK DATA:\n{fence(splunk_map)}\n\nOPEN-CTEM DATA:\n{fence(ctem_map)}\n\n"
-        "Plan up to 6 lookups across both that will answer the question and show how it unfolded. "
-        "Cover each source that could hold evidence (EDR, sign-in logs, network, open-ctem alerts "
-        "and asset records). Look for corroboration and for innocent explanations too: password "
+        "First decide whether the question is BROAD (a general sweep, like 'did anything bad happen this week?') or "
+        "SPECIFIC (it names a rule, detection, program, file, host, user, IP or kind of activity, or asks for a list "
+        "or a count). Plan up to 6 lookups that answer the question and show how it unfolded. For a BROAD question, "
+        "cover each source that could hold evidence (EDR, sign-in logs, network, open-ctem alerts and asset records). "
+        "For a SPECIFIC question, plan only lookups that answer it: nothing about unrelated activity. "
+        "Look for corroboration and for innocent explanations too: password "
         "changes or resets (EventCode 4723/4724), expected admin work, compensating controls. For "
         "impossible travel, pull sign-in source IPs per user over time (iplocation is allowed). "
         f"{_LOOKUP_RULES}\n"
-        'Return {"lookups": [...]}'
+        'Return {"broad": true|false, "lookups": [...]}'
     )
     out = await ask_json(ai, prompt, max_tokens=3500)
+    if meta is not None and isinstance(out, dict) and isinstance(out.get("broad"), bool):
+        meta["broad"] = out["broad"]
     return (out or {}).get("lookups", []) if isinstance(out, dict) else []
 
 
@@ -113,9 +120,10 @@ async def follow_leads(ai, question: str, splunk_map: str, ctem_map: str, eviden
     prompt = (
         f"Question: {question[:2000]}\n\nSPLUNK DATA:\n{fence(splunk_map)}\n\nOPEN-CTEM DATA:\n{fence(ctem_map)}\n\n"
         f"EVIDENCE SO FAR:\n{fence(evidence)}\n\n"
-        "Pick up to 4 follow-up lookups that connect the dots: what else the suspicious hosts, users, "
-        "or IPs did shortly before and after, and what open-ctem knows about them (device risk, "
-        "owner, groups, alerts from other tools). Skip anything already answered. "
+        "Pick up to 4 follow-up lookups that connect the dots for THIS question: what else the hosts, users, "
+        "or IPs in the answer did shortly before and after, and what open-ctem knows about them (device risk, "
+        "owner, groups, alerts from other tools). Only follow leads that help answer the question; skip "
+        "unrelated activity and anything already answered. "
         "For each Splunk follow-up, add \"around\": {\"first\": \"YYYY-MM-DD HH:MM:SS\", \"last\": \"...\"} "
         "with the first and last time of the events it follows up on; we search from 30 minutes before "
         "the first to 30 minutes after the last. "
@@ -132,6 +140,9 @@ async def write_up(ai, question: str, evidence: str, time_label: str) -> dict | 
         "Write up what happened. Rules:\n"
         "- Write for a smart 5th grader: short sentences, everyday words. If you use a security "
         "term, explain it right away, like 'password guessing (brute force)'.\n"
+        "- Stay on the question. The summary answers it directly first (for a question that asks for a list or a "
+        "count, give the count and say the rows are in the numbered lookups). Only raise issues about what the "
+        "question asks; leave out unrelated activity unless the question is a general sweep like 'anything bad?'.\n"
         "- Group related events from different sources into one issue and tell its story in order.\n"
         "- Judge like a senior analyst. Report what is probably really happening, not every odd event.\n"
         "- An isolated signal with a likely innocent explanation is NOT an issue: for example a few failed "

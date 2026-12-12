@@ -40,6 +40,7 @@ class HuntQueryRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     time_range: str = Field("7d", pattern=_TIME)
     sources: list[HuntSource] | None = Field(None, min_length=1, max_length=9)   # left out: every source
+    stack: bool = False   # HuntStack: the AI investigates step by step (hunt.advanced)
 
 
 class HuntSearchRequest(BaseModel):
@@ -66,7 +67,7 @@ def _owner_of(task_id: str) -> str | None:
 
 
 @router.get("/status")
-async def hunt_status(_: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
+async def hunt_status(me: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
     """Which sources the hunt can use right now, for the page header."""
     from api.hunt.ai import get_ai
     from api.hunt.engine import ALERT_VENDORS, _LABELS, _enabled
@@ -80,17 +81,57 @@ async def hunt_status(_: User = Depends(require("hunt.run")), db: AsyncSession =
         "tools": [_LABELS.get(t.vendor.value, t.vendor.value) for t in tools],
         "tool_keys": [{"key": t.vendor.value, "label": _LABELS.get(t.vendor.value, t.vendor.value)} for t in tools],
         "tickets": {"api": tickets["api"], "email": tickets["email"]},
+        "stack": ai is not None and can(me, "hunt.advanced"),
     }
 
 
 @router.post("/query")
 async def hunt_query(body: HuntQueryRequest, current_user: User = Depends(require("hunt.run"))):
-    """Ask a plain question; poll /result for the story."""
-    from api.core.tasks import hunt_investigate
+    """Ask a plain question; poll /result for the story. With stack, HuntStack investigates it step by step."""
     picked = sorted(set(body.sources)) if body.sources is not None else None
+    if body.stack:
+        return _start_stack(body, picked, current_user)
+    from api.core.tasks import hunt_investigate
     task = hunt_investigate.delay(body.query.strip(), body.time_range, picked)
     _remember_owner(task.id, str(current_user.id))
     return {"task_id": task.id}
+
+
+_STACK_LOCK = "hunt_stack_running:"
+STACK_AT_ONCE = 2   # HuntStacks running across everyone, so the interactive worker keeps slots for other clicks
+
+
+def _start_stack(body: HuntQueryRequest, picked: list[str] | None, user: User) -> dict:
+    """One HuntStack per person at a time, and STACK_AT_ONCE in all: each is minutes of AI calls and searches."""
+    from api.core.tasks_hunt import hunt_stack
+    if not can(user, "hunt.advanced"):
+        raise HTTPException(403, detail="Insufficient permissions")
+    r = _redis()
+    key = _STACK_LOCK + str(user.id)
+    if not r.set(key, "starting", nx=True, ex=660):
+        raise HTTPException(409, detail="You already have a HuntStack running. Wait for it to finish, then ask again.")
+    if sum(1 for _ in r.scan_iter(_STACK_LOCK + "*", count=100)) > STACK_AT_ONCE:
+        r.delete(key)
+        raise HTTPException(429, detail="Other HuntStacks are running right now. Try again in a few minutes.")
+    try:
+        task = hunt_stack.delay(body.query.strip(), body.time_range, picked)
+    except Exception:
+        r.delete(key)
+        raise
+    r.set(key, task.id, ex=660)
+    _remember_owner(task.id, str(user.id))
+    log.info("huntstack started by %s", user.username)
+    return {"task_id": task.id, "stack": True}
+
+
+def _stack_finished(task_id: str, user: User) -> None:
+    try:
+        r = _redis()
+        key = _STACK_LOCK + str(user.id)
+        if r.get(key) == task_id:
+            r.delete(key)
+    except Exception:
+        log.warning("huntstack lock release failed (Redis down?)")
 
 
 @router.post("/search")
@@ -139,11 +180,18 @@ async def hunt_result(task_id: str, current_user: User = Depends(require("hunt.r
     result = celery_app.AsyncResult(task_id)
     if result.state == "SUCCESS":
         from api.hunt.results import public
+        _stack_finished(task_id, current_user)
         return {"status": "complete", "result": public(result.result)}
     if result.state == "PROGRESS":
-        return {"status": "running", "stage": (result.info or {}).get("stage", "Working")}
+        info = result.info if isinstance(result.info, dict) else {}
+        out = {"status": "running", "stage": str(info.get("stage") or "Working")[:200]}
+        if info.get("advanced"):   # HuntStack's live status: steps, clues, elapsed and estimated time left
+            out["progress"] = {k: info.get(k) for k in ("at", "elapsed", "eta", "step", "max_steps", "searches", "max_searches",
+                                                        "thinking", "steps", "clues", "clue_count")}
+        return out
     if result.state in ("PENDING", "STARTED", "RETRY", "RECEIVED"):
         return {"status": "pending"}
+    _stack_finished(task_id, current_user)
     return {"status": "failed", "error": "Analysis failed"}
 
 
