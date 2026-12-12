@@ -23,7 +23,7 @@ while [[ $# -gt 0 ]]; do
     --status) STATUS=1; shift ;;
     --now) WAIT_MIN=0; shift ;;
     --wait) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || die "--wait needs a number of minutes"; WAIT_MIN="$2"; shift 2 ;;
-    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done

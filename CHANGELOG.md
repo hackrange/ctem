@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.88.3] - 2026-12-12
+
+### Fixed
+- **`startup_ctem.sh --help` printed a line of the script after its usage.**
+
 ## [1.88.2] - 2026-12-12
 
 ### Changed
