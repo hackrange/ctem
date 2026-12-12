@@ -27,12 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.untrusted import fence
 from api.hunt import ai as hunt_ai
-from api.hunt import ctem_data, ctem_more
+from api.hunt import ctem_data, ctem_more, late_jobs
 from api.hunt.agent_case import correlate, investigation, take_clues
 from api.hunt.agent_prompts import _ask_step, _final, _live_map, _transcript  # noqa: F401 -- _transcript for tests
 from api.hunt.agent_case import done as _done
 from api.hunt.results import evidence_brief, for_ui, splunk_table
 from api.hunt.agent_narrow import narrowed
+from api.hunt.agent_search import UNMEASURED, cut_short, measured, search as job_search
 from api.hunt.spl_guard import TIME_RANGES, quote_value
 from api.integrations.splunk import SEARCH_MAX_SECONDS
 
@@ -69,6 +70,8 @@ class Run:
         self.scope = None                          # the Hunt page's source picks (api/hunt/sources.Scope)
         self.clues: list[dict] = []                # indicators the investigation found, each seen in a result's rows
         self.refused: list[str] = []               # why the last step's actions were not run, shown to the AI next
+        self.task_id, self.owner = None, None      # the hunt's task and who ran it, for searches still running at the end
+        self.kept, self.kept_at = {}, {}           # result number -> Splunk job still running, job -> when (late_jobs.py)
 
     def elapsed(self) -> float:
         return time.monotonic() - self.started
@@ -214,6 +217,8 @@ async def _execute(db, splunk, act: dict, earliest: str, run: Run, splunk_gate: 
                        "rows": out, "count": len(out)}
             else:
                 async def once(e: str) -> dict:
+                    if hasattr(splunk, "jobs"):   # a job that may outlast its wait (api/hunt/agent_search.py)
+                        return await job_search(splunk, act, e, run)
                     t = time.monotonic()
                     return cut_short((await _run(db, splunk, [act], e))[0], time.monotonic() - t)
                 res = await narrowed(await once(earliest), act, earliest, run, once, lambda: run.searches < MAX_SEARCHES
@@ -224,26 +229,6 @@ async def _execute(db, splunk, act: dict, earliest: str, run: Run, splunk_gate: 
         secs = time.monotonic() - t0
         run.search_secs.append(secs)
         return res if kind == "search" else cut_short(res, secs)   # a search was checked as it ran
-
-
-UNMEASURED = ("You tried to answer before any Splunk search measured the log data. Lookups of alert or event text that "
-              "find nothing cannot show that something did NOT happen. Run the searches that measure it (volumes, "
-              "timing, who and where), or answer and say plainly that it was not measured.")
-
-
-def measured(run: Run) -> bool:
-    return any(r.get("kind") == "search" and not r.get("error") for r in run.results)
-
-
-def cut_short(res: dict, secs: float) -> dict:
-    """A search Splunk stopped at its time limit came back with what it had so far, often nothing: never let that read
-    as "nothing happened"."""
-    if res.get("error") or secs < SEARCH_MAX_SECONDS - 3:
-        return res
-    if not res.get("rows"):
-        return {**res, "error": f"Splunk stopped this search at its {SEARCH_MAX_SECONDS}-second limit before it finished; "
-                                "no rows here does not mean nothing happened"}
-    return {**res, "partial": True}
 
 
 def _values(r: dict) -> list[dict]:
@@ -272,7 +257,8 @@ async def discover(splunk, indexes: list[str], earliest: str, latest: str = "now
 
 
 async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
-                      progress: Callable[[dict], None] = lambda m: None, sources: list[str] | None = None) -> dict:
+                      progress: Callable[[dict], None] = lambda m: None, sources: list[str] | None = None,
+                      task_id: str | None = None, owner: str | None = None) -> dict:
     """sources: the Hunt page's picks (api/hunt/sources.py); None reads everything. A time window the question names
     replaces the range picker for every search (api/hunt/question_time.py), as in the standard hunt."""
     from api.hunt import question_time
@@ -285,6 +271,7 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     time_range = time_range if time_range in TIME_RANGES else "7d"
     earliest, label = TIME_RANGES[time_range], TIME_LABELS[time_range]
     run, notes = Run(progress), []
+    run.task_id, run.owner = task_id, owner
     scope = run.scope = Scope(sources)
     run.publish("Checking which tools are connected")
     ai = await hunt_ai.get_ai(db)
@@ -364,6 +351,9 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
                 n = pending.pop(t)
                 res = t.result() if not t.exception() else {**run.results[n - 1], "columns": [], "rows": [], "count": 0,
                                                            "error": "This action failed"}
+                if res.get("_sid"):   # still running in Splunk: its full rows replace these when it finishes
+                    run.kept[n] = res.pop("_sid")
+                    late_jobs.place(run.kept[n], n, str(res.get("title") or ""))
                 run.results[n - 1] = res
                 st = run.steps[n - 1]
                 st.update(status="failed" if res.get("error") else "done", rows=res.get("count", 0),
@@ -387,6 +377,8 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
         run.step += 1
         run.steps_left = max(0, run.steps_left)
         run.publish("Deciding what to look at next" if run.step > 1 else "Planning the first searches")
+        if run.kept and await late_jobs.adopt(run, splunk):
+            run.publish("A search that was still running has finished")
         try:
             await guard()
         except AIBudgetExceeded as exc:
@@ -445,7 +437,12 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
     if pending:
         run.publish("Waiting for the last searches")
         await settle(wait_all=True)
-    notes += [f"'{r.get('title')}' hit Splunk's time limit, so its rows may be incomplete." for r in run.results if r.get("partial")]
+    if run.kept:
+        await late_jobs.adopt(run, splunk)
+    notes += [f"'{r.get('title')}' is still running in Splunk: this answer used its rows so far, and its full rows will "
+              "appear here when it finishes." for r in run.results if r.get("running")]
+    notes += [f"'{r.get('title')}' hit Splunk's time limit, so its rows may be incomplete." for r in run.results
+              if r.get("partial") and not r.get("running")]
     notes += [f"'{r.get('title')}' covers only {r['narrowed']}: over the whole range it hit Splunk's time limit."
               for r in run.results if r.get("narrowed")]
     if final is None:
@@ -490,6 +487,9 @@ async def investigate(db: AsyncSession, question: str, time_range: str = "7d",
             notes.append(str(exc))
     await place_issues(db, issues, results)
 
+    if run.kept and task_id and owner:   # the rest of their rows go into the saved hunt as they finish
+        from api.core.tasks_hunt import hunt_late
+        hunt_late.apply_async((task_id, owner), countdown=late_jobs.CHECK_EVERY)
     log.info("huntstack: %d steps, %d actions, %d Splunk searches, %.0fs", run.step, len(run.steps),
              run.searches, run.elapsed())
     trail = [{k: v for k, v in s.items() if not k.startswith("_")} for s in run.steps]

@@ -61,7 +61,7 @@ def _vet(lookups: list, notes: list[str]) -> list[dict]:
                 entry = {"source": "splunk", "title": title, "why": str(lk.get("why", ""))[:300],
                          "spl": vet_spl(str(lk.get("spl", "")))}
                 span = lk.get("around") if isinstance(lk.get("around"), dict) else {}
-                win = window.around([span.get("first"), span.get("last")]) if span else None
+                win = window.around([span.get("first"), span.get("last")], span.get("minutes")) if span else None
                 if win:
                     entry["around"] = {"first": str(span.get("first"))[:25], "last": str(span.get("last"))[:25]}
                     entry["window"] = list(win)

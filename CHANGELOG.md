@@ -7,6 +7,18 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.92.3] - 2026-12-12
+
+### Added
+- HuntStack no longer loses a slow Splunk search. Each search runs as a Splunk search job with its own id. After 80 seconds the hunt goes on with the rows found so far and Splunk keeps running the search; up to 2 searches per hunt and 4 across all hunts are kept this way, and any past those are stopped with the rows found so far. A search that finishes while the hunt is still working replaces its rows so far before the AI's next step. One still running when the answer is written is checked every 30 seconds in the background, and its full rows go into the saved hunt when it finishes. Splunk stops a hunt search after 10 minutes and keeps what it found. The page says which searches are still running and updates itself; when searches finished after the answer was written, the hunt's owner can **Re-assess the answer with all rows** (one AI call, no new searches), and the earlier answer stays visible beside the new one. open-ctem can read, stop or remove only search jobs it started itself.
+
+### Fixed
+- A stats search Splunk stopped at its time limit now returns the counts found so far instead of nothing: searches ask Splunk to summarize as they go.
+- A one-shot Splunk search waits 20 seconds past Splunk's own time limit, so the rows found by then arrive instead of a timeout with nothing.
+
+### Changed
+- HuntStack looks around one event the way an analyst does: it finds the event's exact time and searches the minutes before and after it, not the whole range; it takes the time a command ran from its process-start event, not from a later command-history snapshot; it reads who was signed in from the logon events in the window; and it does not treat the machine's own public address, reported on every sensor event, as a remote party.
+
 ## [1.92.2] - 2026-12-12
 
 ### Changed

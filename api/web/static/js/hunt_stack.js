@@ -117,6 +117,7 @@
     if (window.HuntMap) HuntMap.mountAll($('hunt-answer'), currentSource);
     if (currentSource) containment(currentSource);
     if (window.HuntSaved) HuntSaved.decorate(r);
+    if (window.HuntLate) HuntLate.decorate(r);
   }
 
   // "Investigate next": a new HuntStack on that question. data-next, not data-ask: hunt.js and hunt_profile.js

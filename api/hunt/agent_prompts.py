@@ -29,7 +29,10 @@ def _transcript(run, budget: int = 24000) -> str:
             continue
         if r.get("narrowed"):
             head += f"\n    MEASURED OVER {r['narrowed'].upper()} ONLY: the whole range hit the time limit"
-        if r.get("partial"):
+        if r.get("running"):
+            head += (f"\n    STILL RUNNING IN SPLUNK ({int(100 * float(r['running'].get('progress') or 0))}% scanned): these are "
+                     "its rows so far, and its full rows replace them when it finishes; nothing missing here is absent yet")
+        elif r.get("partial"):
             head += "\n    STOPPED AT THE TIME LIMIT: these rows may be incomplete; narrow it to get all of them"
         body, used = [f"    {r['count']} rows; columns: {', '.join(r.get('columns') or [])[:400]}"], 0
         for row in (r.get("rows") or [])[:25]:
@@ -56,7 +59,9 @@ def _live_map(found: dict) -> str:
 
 _ACTIONS = (
     "Actions (up to {n} per step; they run at the same time, so ask for independent ones together):\n"
-    '  {{"type": "search", "title": "...", "why": "...", "spl": "search index=<name> ..."}}\n'
+    '  {{"type": "search", "title": "...", "why": "...", "spl": "search index=<name> ...", '
+    '"around": {{"first": "YYYY-MM-DD HH:MM:SS", "last": "...", "minutes": 15}}}}  around is optional: Splunk then '
+    "reads only from that many minutes (default 30) before first to after last, in UTC as the rows show it\n"
     '  {{"type": "fields", "title": "...", "index": "<name>", "sourcetype": "<optional>"}}  what fields an index holds\n'
     '  {{"type": "ctem", "title": "...", "table": "<table>", "filters": {{"field": "value"}}, "limit": 100}}  '
     "any OPEN-CTEM table\n"
@@ -124,6 +129,17 @@ async def _ask_step(ai, question: str, label: str, maps: str, run) -> dict:
         "called malicious is confirmed written to an autostart location on several machines, rate it at least high "
         "even if it has not run yet. Search the web gateway or proxy for the delivering program's destination: which "
         "files it fetched, when each was first served, and which other machines fetched them.\n"
+        "AROUND ONE EVENT: when the question asks what happened before and after an event, first find the event's "
+        "exact time, then give each search about it \"around\" with that time and the minutes asked for (15 minutes "
+        "either side: \"minutes\": 15), so Splunk reads minutes of data, not the whole range. Never narrow time with "
+        "| where on _time or an epoch field: Splunk still reads the whole range first, and the search runs out of time. The time a command ran is "
+        "its process-start event; a command-history or console-history event is a later snapshot of everything typed "
+        "so far, so it repeats earlier commands and is not when they ran. Read who was signed in from logon events "
+        "(account, logon type, source address), not from a device's last-user field; the logon that started a "
+        "session is often well before the event, so when the window shows none, search that machine's logons over "
+        "the hours before it (\"minutes\": 240), or match the session or logon id of the process. A field "
+        "with the sensor's own public address (such as aip or an external-IP field) is the machine's own internet "
+        "address, the same on all its events: it is not a remote party or a lead.\n"
         "Check the fields of an index before searching it if you are unsure of field names, retry a search that failed "
         "or found nothing with a different index, sourcetype or field, and use correlate to join results. "
         "Splunk is only one source: open-ctem "

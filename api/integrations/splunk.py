@@ -94,13 +94,14 @@ class SplunkConnector(BaseConnector):
             "search": spl, "output_mode": "json", "exec_mode": "oneshot",
             "count": max_rows, "earliest_time": earliest, "latest_time": latest,
             # Splunk finalizes the search after this long, the same moment CTEM stops waiting for it: a heavy search
-            # (or one steered to "all time") can't keep running on the search head after CTEM has given up
+            # (or one steered to "all time") can't keep running on the search head after CTEM has given up. CTEM waits
+            # 20 seconds longer than that, so the rows Splunk found by then arrive instead of a timeout with nothing
             "max_time": SEARCH_MAX_SECONDS,
         }
         async with safe_client(verify=self._verify) as client:
             resp = await client.post(
                 f"{self._base}/services/search/jobs",
-                auth=(self._username, self._password), data=params, timeout=float(SEARCH_MAX_SECONDS),
+                auth=(self._username, self._password), data=params, timeout=float(SEARCH_MAX_SECONDS + 20),
             )
             resp.raise_for_status()
         body = resp.json()
@@ -109,6 +110,11 @@ class SplunkConnector(BaseConnector):
             if kind in ("FATAL", "ERROR") or (kind in ("WARN", "WARNING") and _PARTIAL.search(text)):
                 raise RuntimeError("Splunk returned an incomplete result")
         return body.get("results", [])[:max_rows]
+
+    def jobs(self):
+        """Hunt searches as Splunk jobs that can outlast one request (api/integrations/splunk_jobs.py)."""
+        from api.integrations.splunk_jobs import SplunkJobs
+        return SplunkJobs(self)
 
     async def list_indexes(self) -> list[dict]:
         return await self._list_indexes()

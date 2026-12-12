@@ -115,7 +115,7 @@ def _start_stack(body: HuntQueryRequest, picked: list[str] | None, user: User) -
         r.delete(key)
         raise HTTPException(429, detail="Other HuntStacks are running right now. Try again in a few minutes.")
     try:
-        task = hunt_stack.delay(body.query.strip(), body.time_range, picked)
+        task = hunt_stack.delay(body.query.strip(), body.time_range, picked, str(user.id))
     except Exception:
         r.delete(key)
         raise
@@ -194,6 +194,29 @@ async def hunt_saved(saved_id: str, me: User = Depends(require("hunt.run")), db:
             "result": public(sh.result)}
 
 
+@router.post("/saved/{saved_id}/reassess", status_code=202)
+async def hunt_reassess(saved_id: str, me: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
+    """Write a saved HuntStack answer again from all its results, once searches still running when it was written have
+    finished (api/hunt/reassess.py). Your own hunts only (a 404 otherwise), one at a time per hunt."""
+    from api.hunt.reassess import LOCK
+    from api.hunt.saved import mine
+    if not re.match(r"^[0-9a-f-]{36}$", saved_id):
+        raise HTTPException(404)
+    if not can(me, "hunt.advanced"):
+        raise HTTPException(403, detail="Insufficient permissions")
+    sh = await mine(db, saved_id, str(me.id))
+    if sh is None or not isinstance(sh.result, dict) or not sh.result.get("advanced"):
+        raise HTTPException(404)
+    if not (sh.result.get("late") or {}).get("count"):
+        raise HTTPException(409, detail="Every search finished before this answer was written, so there is nothing new to read.")
+    if not _redis().set(LOCK + saved_id, "1", nx=True, ex=300):
+        raise HTTPException(409, detail="This answer is already being re-assessed.")
+    from api.core.tasks_hunt import hunt_reassess as task
+    task.delay(saved_id, str(me.id))
+    log.info("huntstack re-assess asked by %s", me.username)
+    return {"status": "started"}
+
+
 @router.get("/result/{task_id}")
 async def hunt_result(task_id: str, current_user: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
     if _owner_of(task_id) != str(current_user.id):
@@ -202,14 +225,15 @@ async def hunt_result(task_id: str, current_user: User = Depends(require("hunt.r
     result = celery_app.AsyncResult(task_id)
     if result.state == "SUCCESS":
         from api.hunt.results import public
-        from api.hunt.saved import save
+        from api.hunt.saved import by_task, save
         _stack_finished(task_id, current_user)
         try:
             saved_id = await save(db, task_id, str(current_user.id), result.result)
+            kept = await by_task(db, task_id, str(current_user.id)) if saved_id else None   # with rows that came in later
         except Exception:   # noqa: BLE001 -- the answer still shows; only its link won't outlive the task result
             log.exception("hunt save failed")
-            saved_id = None
-        return {"status": "complete", "result": public(result.result), "saved_id": saved_id}
+            saved_id, kept = None, None
+        return {"status": "complete", "result": public(kept or result.result), "saved_id": saved_id}
     if result.state == "PROGRESS":
         info = result.info if isinstance(result.info, dict) else {}
         out = {"status": "running", "stage": str(info.get("stage") or "Working")[:200]}

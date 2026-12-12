@@ -17,12 +17,16 @@ def parse(value) -> datetime | None:
     return None
 
 
-def around(times) -> tuple[int, int] | None:
-    """Epoch (start, end) padded around these times, or None if none parse."""
+def around(times, minutes=None) -> tuple[int, int] | None:
+    """Epoch (start, end) padded around these times (PAD, or minutes either side, 1 to 240), or None if none parse."""
     parsed = [t for t in (parse(v) for v in times) if t]
     if not parsed:
         return None
-    return int((min(parsed) - PAD).timestamp()), int((max(parsed) + PAD).timestamp())
+    try:
+        pad = timedelta(minutes=max(1, min(int(minutes), 240))) if minutes is not None else PAD
+    except (TypeError, ValueError):
+        pad = PAD
+    return int((min(parsed) - pad).timestamp()), int((max(parsed) + pad).timestamp())
 
 
 def label(window: tuple[int, int]) -> str:

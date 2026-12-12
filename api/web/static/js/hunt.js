@@ -159,7 +159,7 @@ function lookupBlock(lk, n, open = false) {
   const where = lk.spl ? splBlock(lk.spl) : lk.where ? `<p class="text-sm text-muted">${esc(lk.where)}</p>`
     : `<p class="text-sm text-muted">open-ctem ${esc(lk.table)} ${esc(JSON.stringify(lk.filters || {}))}</p>`;
   return `<details class="hunt-details"${open ? ' open' : ''}><summary>${n ? `#${n} ` : ''}${esc(lk.title)} &middot; ${esc(lk.source_label)} &middot; ${esc(lk.count)} rows</summary>
-    ${lk.why ? `<p class="text-sm text-muted">${esc(lk.why)}</p>` : ''}${where}${table(lk, n)}</details>`;
+    ${lk.why ? `<p class="text-sm text-muted">${esc(lk.why)}</p>` : ''}${where}${window.HuntLate ? HuntLate.note(lk) : ''}${table(lk, n)}</details>`;
 }
 
 function issueCard(issue, lookups, idx) {
