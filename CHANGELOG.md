@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.88.1] - 2026-12-12
+
+### Fixed
+- **`startup_ctem.sh --status` printed nothing.** Reading the version from a service that has no app code (the database, Redis, the web front door) failed, and the script's strict error mode ended it there without a message. Those services now show without a version, and a service that disappears while being checked no longer ends the script.
+
 ## [1.88.0] - 2026-12-12
 
 ### Added

@@ -73,9 +73,9 @@ stack_status() {
   for svc in $(_compose config --services 2>/dev/null); do
     id=$(_compose ps -aq "$svc" 2>/dev/null | head -n1)
     if [[ -z "$id" ]]; then printf '     %-20s %s\n' "$svc" "not created"; continue; fi
-    state=$(docker inspect -f '{{.State.Status}}{{if .State.Health}} ({{.State.Health.Status}}){{end}}' "$id" 2>/dev/null)
+    state=$(docker inspect -f '{{.State.Status}}{{if .State.Health}} ({{.State.Health.Status}}){{end}}' "$id" 2>/dev/null || true)
     ver=""
-    [[ "$state" == running* ]] && ver=$(docker exec "$id" sh -c 'grep -o "app_version: str = \"[^\"]*\"" /app/api/core/config.py 2>/dev/null' 2>/dev/null | cut -d'"' -f2)
+    [[ "$state" == running* ]] && ver=$(docker exec "$id" sh -c 'grep -o "app_version: str = \"[^\"]*\"" /app/api/core/config.py 2>/dev/null' 2>/dev/null | cut -d'"' -f2 || true)
     printf '     %-20s %-22s %s\n' "$svc" "$state" "$ver"
   done
 }
@@ -86,7 +86,7 @@ stack_unready() {
   for svc in $(_compose config --services 2>/dev/null); do
     id=$(_compose ps -q "$svc" 2>/dev/null | head -n1)
     [[ -n "$id" ]] || { echo "$svc"; continue; }
-    state=$(docker inspect -f '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$id" 2>/dev/null)
+    state=$(docker inspect -f '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$id" 2>/dev/null || true)
     [[ "$state" == running || "$state" == running/healthy ]] || echo "$svc"
   done
 }
