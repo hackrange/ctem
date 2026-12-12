@@ -35,6 +35,7 @@ _PAGES: dict[str, PagePolicy] = {p.slug: p for p in [
     PagePolicy("/dashboards",      "dashboards.view", tags=["dashboard"]),
     PagePolicy("/exceptions",      "exceptions.request", tags=["vuln"]),
     PagePolicy("/threat",          "threat.alerts", tags=["threat", "soc"]),
+    PagePolicy("/threat/incidents", "incident.work"),               # no tag opens it: its data needs the permission
     PagePolicy("/idv",             "idv.view"),                      # identity verification: personal data
     PagePolicy("/identity",        "identity.view", tags=["identity", "itdr", "saas"]),
     PagePolicy("/ai",              "identity.view", tags=["identity", "saas", "ai"]),

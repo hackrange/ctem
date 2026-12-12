@@ -65,6 +65,7 @@ SECTIONS: dict[str, list[Perm]] = {
     "Alerts and threat hunt": [
         Perm("threat.alerts", "Work alerts: triage, allow lists, AI analysis, SIEM push", ("cyber",)),
         Perm("hunt.run", "Threat hunt and IP history", ("cyber",)),
+        Perm("incident.work", "Cyber Incidents: open incidents, log and document each response phase (PICERL), after-action reports", ("cyber",)),
         Perm("hunt.advanced", "Threat hunt: HuntStack (the AI investigates step by step across every source; more AI calls per hunt)", ("cyber",)),
         Perm("attack_paths.view", "Attack paths", ("cyber",)),
         Perm("threat.rules", "Detection rules (threat and curated hunt rules)", ()),

@@ -162,6 +162,11 @@
     } else {
       $('al-actions').innerHTML = pdf;
     }
+    if (a.can_incident) {
+      const q = new URLSearchParams({ alert: a.id, title: String(a.title || 'Alert').slice(0, 200),
+        severity: ['critical', 'high', 'medium', 'low'].includes(a.severity) ? a.severity : 'medium' });
+      $('al-actions').insertAdjacentHTML('beforeend', ` <a class="btn btn--ghost btn--sm" href="/threat/incidents?${esc(q.toString())}">Make a Cyber Incident</a>`);
+    }
     show('al-nodetail', a.source === 'crowdstrike' && !a.has_detail);
     story(a, d);
     details(a, d);

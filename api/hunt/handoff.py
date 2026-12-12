@@ -16,6 +16,10 @@ async def load_result(db: AsyncSession, source: str, owner_of, user_id: str) -> 
     if source == "watch":
         from api.hunt.watch import load_watch
         return ((await load_watch(db)) or {}).get("result") or {}
+    from api.hunt.saved import by_task
+    kept = await by_task(db, source, user_id)   # saved when it finished: still there after the task result expires
+    if kept is not None:
+        return kept
     if owner_of(source) != user_id:
         raise HTTPException(404)
     from api.core.tasks import celery_app

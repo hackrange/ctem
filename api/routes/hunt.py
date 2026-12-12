@@ -82,6 +82,7 @@ async def hunt_status(me: User = Depends(require("hunt.run")), db: AsyncSession 
         "tool_keys": [{"key": t.vendor.value, "label": _LABELS.get(t.vendor.value, t.vendor.value)} for t in tools],
         "tickets": {"api": tickets["api"], "email": tickets["email"]},
         "stack": ai is not None and can(me, "hunt.advanced"),
+        "incidents": can(me, "incident.work"),
     }
 
 
@@ -172,16 +173,43 @@ async def hunt_profile(body: HuntProfileRequest, current_user: User = Depends(re
     return {"task_id": task.id, "value": value}
 
 
+@router.get("/saved")
+async def hunt_saved_list(me: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
+    """Your own recent hunts, newest first, each one's link opens it again (api/hunt/saved.py)."""
+    from api.hunt.saved import recent
+    return {"hunts": await recent(db, str(me.id))}
+
+
+@router.get("/saved/{saved_id}")
+async def hunt_saved(saved_id: str, me: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
+    """One of your own saved hunts, as the page shows it; a 404 for anyone else's and for none."""
+    from api.hunt.results import public
+    from api.hunt.saved import mine
+    if not re.match(r"^[0-9a-f-]{36}$", saved_id):
+        raise HTTPException(404)
+    sh = await mine(db, saved_id, str(me.id))
+    if sh is None or not isinstance(sh.result, dict):
+        raise HTTPException(404)
+    return {"id": sh.id, "task_id": sh.task_id, "question": sh.question, "created_at": sh.created_at.isoformat(),
+            "result": public(sh.result)}
+
+
 @router.get("/result/{task_id}")
-async def hunt_result(task_id: str, current_user: User = Depends(require("hunt.run"))):
+async def hunt_result(task_id: str, current_user: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
     if _owner_of(task_id) != str(current_user.id):
         raise HTTPException(404)
     from api.core.tasks import celery_app
     result = celery_app.AsyncResult(task_id)
     if result.state == "SUCCESS":
         from api.hunt.results import public
+        from api.hunt.saved import save
         _stack_finished(task_id, current_user)
-        return {"status": "complete", "result": public(result.result)}
+        try:
+            saved_id = await save(db, task_id, str(current_user.id), result.result)
+        except Exception:   # noqa: BLE001 -- the answer still shows; only its link won't outlive the task result
+            log.exception("hunt save failed")
+            saved_id = None
+        return {"status": "complete", "result": public(result.result), "saved_id": saved_id}
     if result.state == "PROGRESS":
         info = result.info if isinstance(result.info, dict) else {}
         out = {"status": "running", "stage": str(info.get("stage") or "Working")[:200]}

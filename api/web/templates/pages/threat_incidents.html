@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% set active_nav = 'incidents' %}
+
+{% block title %}Cyber Incidents -- open-ctem{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div style="min-width:0">
+    <p class="text-sm"><a href="/threat" class="dt-link" style="color:var(--fg-muted)">&larr; Cyber Threats</a><span id="ir-back" hidden> &middot; <a href="/threat/incidents" class="dt-link" style="color:var(--fg-muted)">All incidents</a></span></p>
+    <h1 class="page-header__title" id="ir-title">Cyber Incidents</h1>
+    <p class="page-header__sub" id="ir-sub">Incidents the response team is working, each through PICERL: Preparation, Identification,
+      Containment, Eradication, Recovery and Lessons learned. Log what you find and do in each phase, attach evidence, and
+      generate the after-action report. Open one here, from an alert in Cyber Threats or from a Threat Hunt finding.</p>
+  </div>
+  <div id="ir-head-actions" style="display:flex;gap:8px;align-items:center"></div>
+</div>
+<div id="ir-msg" class="hunt-status" role="status" hidden></div>
+<div id="ir-root"><div class="panel"><p class="text-sm text-muted">Loading...</p></div></div>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+.ir-human { border-left: 4px solid var(--severity-high); background: rgba(249,115,22,0.10); padding: 8px 12px; border-radius: 4px; margin: 0 0 12px; font-size: .88rem; }
+.ir-entry { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; display: grid; gap: 4px; }
+.ir-entry--done .ir-text { text-decoration: line-through; color: var(--fg-muted); }
+.ir-entry__head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--fg-muted); }
+.ir-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ir-add { display: grid; gap: 6px; margin-top: 10px; }
+.ir-add textarea { min-height: 64px; }
+.ir-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--border); font-size: .72rem; text-align: center; }
+</style>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ static('js/threat_incidents.js') }}"></script>
+{% endblock %}

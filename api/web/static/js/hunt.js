@@ -102,6 +102,7 @@ function poll(taskId, started) {
       if (d.status !== 'complete') throw new Error('The hunt failed. Please try again.');
       status('');
       currentSource = taskId;
+      if (window.HuntSaved) HuntSaved.done(d.saved_id);
       render(d.result || {});
       if ($('catalog-panel').style.display !== 'none') loadCatalog();
     } catch (e) { status(e.message, true); busy(false); }
@@ -198,6 +199,7 @@ function issueActions(idx, issue) {
     <a class="btn btn--primary btn--sm" href="${API}/hunt/report/${encodeURIComponent(currentSource)}/${idx}/pdf" download>Generate report (PDF)</a>
     <a class="btn btn--ghost btn--sm" target="_blank" rel="noopener" href="${API}/hunt/report/${encodeURIComponent(currentSource)}/${idx}">Open as a page</a>
     ${t.api ? ticket('api', 'Create ServiceNow ticket') : ''}${t.email ? ticket('email', 'Email ServiceNow') : ''}
+    ${window.HuntSaved ? HuntSaved.issueButton(idx, issue) : ''}
     <button type="button" class="btn btn--ghost btn--sm" data-suppress="${ref({ source: currentSource, issue: idx })}">Suppress similar&hellip;</button>
     <span class="text-sm text-muted" data-ticket-msg></span></div>${currentSource === 'watch' && window.WatchActions ? WatchActions.html(issue) : ''}`;
 }
@@ -238,6 +240,7 @@ function render(r) {
   if ((r.notes || []).length) html += `<p class="text-sm text-muted">${r.notes.map(esc).join('<br>')}</p>`;
   $('hunt-answer').innerHTML = html;
   if (window.HuntMap) HuntMap.mountAll($('hunt-answer'), currentSource);
+  if (window.HuntSaved) HuntSaved.decorate(r);
 }
 
 async function loadCatalog() {

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.middleware import get_current_user
 from api.auth.rbac import require
+from api.auth.role_grants import can
 from api.core.db import get_session
 from api.models.user import User
 
@@ -99,7 +100,7 @@ async def list_threat_alerts(
 @router.get("/alerts/detail")
 async def get_threat_alert(
     id: str = Query(..., min_length=14, max_length=300, pattern=r"^threat_alert_[^#\s]+(#\d{1,4})?$"),
-    _: User = Depends(require("threat.alerts")),
+    me: User = Depends(require("threat.alerts")),
     db: AsyncSession = Depends(get_session),
 ):
     key = id.partition("#")[0]
@@ -131,6 +132,7 @@ async def get_threat_alert(
             "ai": await _ai_read(db, alert, detail, steps),
             "accepted_by": await _accepted_by(db, alert, hidden),
             "ctem_device": await _ctem_device(db, alert.get("device_id")),
+            "can_incident": can(me, "incident.work"),
             **await _updates(db, alert, everything)}
 
 

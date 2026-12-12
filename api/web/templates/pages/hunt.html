@@ -38,6 +38,8 @@
   </div>
 </div>
 
+<details class="panel" id="hunt-recent" hidden style="margin-bottom:16px"><summary class="text-sm" style="cursor:pointer">Your recent hunts (each link opens it again with everything it found)</summary>
+  <ul class="text-sm" style="margin:8px 0 0;padding-left:18px;display:grid;gap:4px"></ul></details>
 <div id="hunt-status" class="hunt-status" hidden></div>
 <div id="hunt-answer"></div>
 
@@ -125,6 +127,7 @@
 <script src="{{ static('js/hunt_map.js') }}"></script>
 <script src="{{ static('js/hunt.js') }}"></script>
 <script src="{{ static('js/hunt_stack.js') }}"></script>
+<script src="{{ static('js/hunt_saved.js') }}"></script>
 <script src="{{ static('js/hunt_suppress.js') }}"></script>
 <script src="{{ static('js/hunt_profile.js') }}"></script>
 <script src="{{ static('js/threat_alert_investigate.js') }}"></script>

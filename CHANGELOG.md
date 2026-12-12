@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.92.0] - 2026-12-12
+
+### Added
+- Threat Hunt keeps every finished hunt: it is saved encrypted under an unguessable id and its link (`/hunt?h=...`) opens it again later with everything it found, including the AI's work, after the one-day task result is gone. Its CSV downloads, reports and containment list keep working. **Your recent hunts** lists them. Only the person who ran a hunt can open it. Saved hunts are kept 180 days, or as long as a Cyber Incident uses one.
+- Cyber Threats > **Cyber Incidents** (new permission "Cyber Incidents", cyber by default): the response team's record of a case, worked through PICERL in separate tabs (Preparation, Identification, Containment, Eradication, Recovery, Lessons learned) plus Overview and Activity. Each phase holds tasks (open, done or not needed, with who closed them and when), notes, findings, evidence and files. Every change is in the Audit Log and the incident's Activity tab, without the words people wrote, which stay encrypted. **After-action report (PDF)** with the organization's branding: executive summary, progress per phase, every task's outcome, notes, findings and files with their SHA-256, and the activity log.
+- **Make a Cyber Incident** from a Cyber Threats alert (what the tool reported, with tasks to confirm it and to decide on containing its host), from a whole hunt or from one of its findings. From a HuntStack hunt, its verdict, impact, indicators and suggested actions come along, each suggestion filed under the PICERL phase its words point to and marked AI-suggested under a banner that a person must review and decide; open-ctem never acts on any system.
+- Incident files: PDF, PNG, JPEG, Office (docx, xlsx, pptx) and UTF-8 text (txt, csv, log, json, md), up to 8 MB and 50 per incident, checked against their extension's file signature, encrypted at rest and always downloaded, never opened in the browser.
+
+### Fixed
+- HuntStack: clicking a follow-up question could also start a second hunt with the previous question, because another part of the Hunt page read the same button attribute. The follow-up buttons now use their own, and a test keeps them apart.
+
 ## [1.91.0] - 2026-12-12
 
 ### Added

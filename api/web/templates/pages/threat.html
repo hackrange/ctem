@@ -9,7 +9,8 @@
     <h1 class="page-header__title">Cyber Threats</h1>
     <p class="page-header__sub">Alerts from your EDR, SIEM and firewalls. Repeats of one detection on one host and day show as one row</p>
   </div>
-  <a href="/threat/alert-rules" class="btn btn--ghost btn--sm">Alert rules</a>
+  <div style="display:flex;gap:8px">{% if can_see(user, '/threat/incidents') %}<a href="/threat/incidents" class="btn btn--ghost btn--sm">Cyber Incidents</a>{% endif %}
+  <a href="/threat/alert-rules" class="btn btn--ghost btn--sm">Alert rules</a></div>
 </div>
 
 <style>#tt-bar[hidden], #tt-same[hidden] { display: none !important; }</style>
