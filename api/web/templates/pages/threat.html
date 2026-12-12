@@ -31,6 +31,8 @@
     </select>
     <select id="filter-status" class="filter-select" aria-label="Status"><option value="">Any status</option></select>
     <select id="filter-source" class="filter-select" aria-label="Source"><option value="">All sources</option></select>
+    <select id="filter-group" class="filter-select" aria-label="Roll up" title="Roll up alike alerts into one row with a count; the count shows them all">
+      <option value="on">Roll up: same host and day</option><option value="detection">Roll up: same detection, all hosts</option><option value="off">No roll-up</option></select>
     <select id="filter-accepted" class="filter-select" aria-label="Accepted alerts">
       <option value="show">With accepted alerts</option><option value="hide">Without accepted alerts</option><option value="only">Accepted alerts only</option></select>
     <span id="tt-ai" class="text-sm text-muted"></span>
@@ -61,7 +63,7 @@ let same = null;   // a rolled-up row whose repeats are listed
 
 // Prefill from the URL so shared links land on the same view
 const initial = new URLSearchParams(location.search);
-const FILTERS = { q: 'search-input', severity: 'filter-severity', status: 'filter-status', source: 'filter-source', view: 'filter-view' };
+const FILTERS = { q: 'search-input', severity: 'filter-severity', status: 'filter-status', source: 'filter-source', view: 'filter-view', group: 'filter-group' };
 Object.entries(FILTERS).forEach(([k, id]) => { if (initial.get(k)) $(id).value = initial.get(k); });
 
 function fillOnce(id, items) {
@@ -79,6 +81,7 @@ const table = DataTable.create({
   defaultOrder: 'desc',
   syncUrl: true,
   emptyText: 'Nothing here matches. All alerts lists every one',
+  loadingText: 'Loading cyber threats...',
   rowHref: a => T.href(a),
   onLoad: data => {
     const c = data.counts || {};
@@ -91,7 +94,8 @@ const table = DataTable.create({
   },
   params: () => ({ q: $('search-input').value.trim(), severity: $('filter-severity').value,
                    status: $('filter-status').value, source: $('filter-source').value, hidden: 'show',
-                   accepted: $('filter-accepted').value, view: $('filter-view').value, same: same ? same.id : '' }),
+                   accepted: $('filter-accepted').value, view: $('filter-view').value, group: $('filter-group').value,
+                   same: same ? same.id : '' }),
   columns: [
     { label: 'Select', head: '<input type="checkbox" id="tt-all" aria-label="Select every row on this page">', render: a => TT.box(a) },
     { label: 'Alert', sort: 'title', render: a => `<span style="display:inline-block;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom" title="${esc(a.title || '')}">${R.link(T.href(a), a.title || a.id)}</span>${TT.repeats(a)}` },
@@ -106,12 +110,13 @@ const table = DataTable.create({
 });
 TT.wire(table, $('threats-table'), {
   href: a => T.href(a),
-  showSame: a => { same = a; $('tt-same-text').textContent = `The ${a.group_count} repeats of ${a.title || 'this alert'} on ${a.hostname || 'this host'}`;
+  showSame: a => { same = a; $('tt-same-text').textContent = TT.sameText(a);
                    $('tt-same').hidden = false; table.reload(); },
 });
 $('tt-same-back').addEventListener('click', () => { same = null; $('tt-same').hidden = true; table.reload(); });
 $('filter-view').addEventListener('change', () => { same = null; $('tt-same').hidden = true; table.reload(); });
 $('filter-accepted').addEventListener('change', () => table.reload());
+$('filter-group').addEventListener('change', () => { same = null; $('tt-same').hidden = true; table.reload(); });
 
 let timer;
 $('search-input').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table.reload(), 300); });

@@ -18,7 +18,15 @@ router = APIRouter(prefix="/api/v1/threat", tags=["threat"])
 
 
 async def _alerts(db: AsyncSession, key: str | None = None) -> list[dict]:
-    """Every cached alert in one shape (or just one by key)."""
+    """Every cached alert in one shape (or just one by key). Every alert comes through api/core/alert_cache.py: the
+    same until one changes, and fresh copies for each caller."""
+    if key is None:
+        from api.core import alert_cache
+        return await alert_cache.every(db, _load_alerts)
+    return await _load_alerts(db, key)
+
+
+async def _load_alerts(db: AsyncSession, key: str | None = None) -> list[dict]:
     import json
     from api.core.threat_view import normalize
     from api.models.settings import AppSetting
@@ -68,7 +76,8 @@ async def list_threat_alerts(
     hidden: str = Query("hide", pattern="^(hide|show|only)$", description="Alerts you hid for yourself: hide, show or only"),
     accepted: str = Query("show", pattern="^(hide|show|only)$", description="Alerts on the allow list: hide, show or only"),
     view: str = Query("all", pattern="^(attention|all|suppressed)$", description="Needs attention, all alerts or suppressed ones"),
-    group: str = Query("on", pattern="^(on|off)$", description="Roll up repeats of one detection on one host and day"),
+    group: str = Query("on", pattern="^(on|off|detection)$",
+                       description="Roll up repeats: on (one detection on one host and day), detection (on every host), off"),
     same: str | None = Query(None, pattern=r"^threat_alert_[^#\s]{1,280}(#\d{1,4})?$", description="Just the alerts rolled up with this one"),
 ):
     """Threat alerts from connected EDR, SIEM and firewall tools; worst first by default."""
@@ -77,7 +86,7 @@ async def list_threat_alerts(
 
     gone = (await mine.load(db, str(me.id)))["alert"]
     out = await build(db, view=view, q=q, source=source, severity=severity, status=status, sort=sort, order=order,
-                      accepted=accepted, group=group == "on", same=same, hide=gone, hidden=hidden)
+                      accepted=accepted, group={"on": True, "detection": "detection"}.get(group, False), same=same, hide=gone, hidden=hidden)
     rows = out["rows"]
     page = rows[offset:offset + limit]
     await _link_devices(db, page)

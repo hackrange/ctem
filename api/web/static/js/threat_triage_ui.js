@@ -21,8 +21,21 @@
     return `<span class="chip ${cls}" title="${esc(`${by}\n${why}`)}">${esc(label)}</span> <span class="text-xs text-muted">${esc(t.by === 'rule' ? 'rule' : t.by === 'expected' ? 'expected' : 'AI')}</span>`;
   }
 
+  // The count bubble on a rolled-up row; it's a button that lists them all
   function repeats(a) {
-    return a.group_count > 1 ? ` <span class="chip" data-group="${esc(a.id)}" title="Fired ${esc(String(a.group_count))} times that day on this host">x${esc(String(a.group_count))}</span>` : '';
+    if (!(a.group_count > 1)) return '';
+    const n = String(a.group_count);
+    const wide = a.group_by === 'detection';
+    const hosts = wide && a.group_hosts > 1 ? ` on ${a.group_hosts} hosts` : '';
+    const what = wide ? `${n} alerts${hosts}` : `Fired ${n} times that day on this host`;
+    return ` <button type="button" class="chip tt-count" data-group="${esc(a.id)}" data-showall="${esc(a.id)}" title="${esc(`${what}. Show all`)}"
+      aria-label="${esc(`${what}. Show all`)}">${esc(n)}${wide && a.group_hosts > 1 ? ` &middot; ${esc(String(a.group_hosts))} hosts` : ''}</button>`;
+  }
+
+  function sameText(a) {
+    return a.group_by === 'detection'
+      ? `All ${a.group_count} alerts of ${a.title || 'this detection'}${a.group_hosts > 1 ? ` on ${a.group_hosts} hosts` : ''}`
+      : `The ${a.group_count} repeats of ${a.title || 'this alert'} on ${a.hostname || 'this host'}`;
   }
 
   function suppressedNote(a) {
@@ -91,6 +104,15 @@
   }
 
   function wire(table, mount, opts) {
+    mount.addEventListener('click', e => {   // the count bubble: show them all, no question
+      const b = e.target.closest('[data-showall]');
+      if (!b) return;
+      const a = rows.get(b.dataset.showall);
+      if (!a) return;
+      e.preventDefault();
+      e.stopPropagation();
+      opts.showSame(a);
+    }, true);
     mount.addEventListener('click', e => {   // before the row handler: a rolled-up row asks first
       if (e.target.closest('input,button,select')) return;
       const tr = e.target.closest('tr');
@@ -100,7 +122,8 @@
       if (!a) return;
       e.preventDefault();
       e.stopPropagation();
-      if (confirm(`This alert fired ${a.group_count} times that day on ${a.hostname || 'this host'}. Show all ${a.group_count}?\n\nCancel opens this one.`)) {
+      const where = a.group_by === 'detection' ? (a.group_hosts > 1 ? ` on ${a.group_hosts} hosts` : '') : ` that day on ${a.hostname || 'this host'}`;
+      if (confirm(`This alert fired ${a.group_count} times${where}. Show all ${a.group_count}?\n\nCancel opens this one.`)) {
         opts.showSame(a);
       } else {
         location.href = opts.href(a);
@@ -128,5 +151,5 @@
     bar();
   }
 
-  window.ThreatTriage = { verdict, repeats, suppressedNote, box, wire, loaded };
+  window.ThreatTriage = { verdict, repeats, sameText, suppressedNote, box, wire, loaded };
 })();

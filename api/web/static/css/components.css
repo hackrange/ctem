@@ -345,6 +345,9 @@
 .vd-spin { width: 16px; height: 16px; flex: none; border: 2px solid var(--border); border-top-color: var(--accent, var(--text));
   border-radius: 50%; animation: vd-spin .8s linear infinite; }
 @keyframes vd-spin { to { transform: rotate(360deg); } }
+.data-table.dt-busy tbody { opacity: .45; transition: opacity .15s; pointer-events: none; }
+.dt-first-load { display: inline-flex; align-items: center; gap: 8px; }
+.dt-status { margin: 8px 0; }
 @media (prefers-reduced-motion: reduce) { .vd-spin { animation: none; } }
 .vd-kpi { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--fg); text-decoration: none; border-left: 4px solid var(--border); transition: transform .1s; }

@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.91.0] - 2026-12-12
+
+### Added
+- Attack maps keep every box on the screen: zooming in (+, Ctrl+wheel or a pinch) makes the boxes and their text bigger and lays the map out again to fit, tightening the spacing before anything is pushed off; only when nothing more fits does it close in on a spot. Drag a box to move it (its links follow, and it keeps its place when the map is laid out again); the fit button tidies everything back.
+- Cyber Threats: a **Roll up** picker. *Same host and day* (the default) works as before; *Same detection, all hosts* makes each detection one row with a count bubble showing how many alerts and hosts it covers, and clicking the bubble shows them all; *No roll-up* lists every alert.
+
+### Changed
+- Attack maps (Threat Hunt findings, the hourly Watch, alert pages): full screen gives the map the whole screen, with the step cards hidden; a **Steps** button there shows them beside the map again.
+- Cyber Threats says it is loading: a spinner and "Loading cyber threats..." while the list loads, the rows dimmed while a sort, filter or page change is on its way, and a note when a big list takes more than a few seconds, so an empty table is never mistaken for no threats.
+- Cyber Threats sorts and pages faster: the alerts read and normalized for the list are reused until an alert is added, changed or removed (and for at most a minute), instead of being read again on every click. Each request still gets its own copy, so one person's marks never reach another's list.
+
 ## [1.90.0] - 2026-12-12
 
 ### Added

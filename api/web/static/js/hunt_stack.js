@@ -101,7 +101,7 @@
       html += `<div class="panel"><h3 style="margin:0 0 6px">Suggested actions</h3>${HUMAN}
         ${(inv.recommendations || []).length ? `<ol class="hs-recs">${inv.recommendations.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
         ${(inv.next_questions || []).length ? `<p class="text-sm" style="margin:8px 0 4px"><strong>Investigate next:</strong></p>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">${inv.next_questions.map(q => `<button type="button" class="pref-chip" data-ask="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}</div>`;
+          <div style="display:flex;gap:6px;flex-wrap:wrap">${inv.next_questions.map(q => `<button type="button" class="pref-chip" data-next="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}</div>`;
     }
     if (['malicious', 'suspicious'].includes(inv.verdict) && (imp.hosts || []).length && currentSource) html += '<div class="panel" id="hs-contain"><p class="text-sm text-muted">Checking the affected hosts...</p></div>';
     if ((r.clues || []).length) html += `<div class="panel"><h3 style="margin:0 0 6px">Clues (${esc(r.clues.length)})</h3>${clueBlock(r.clues)}</div>`;
@@ -118,13 +118,14 @@
     if (currentSource) containment(currentSource);
   }
 
-  // "Investigate next": a new HuntStack on that question
+  // "Investigate next": a new HuntStack on that question. data-next, not data-ask: hunt.js and hunt_profile.js
+  // already handle data-ask buttons page-wide (as an index into their own list), so both would fire
   document.addEventListener('click', e => {
-    const b = e.target.closest('#hunt-answer [data-ask]');
+    const b = e.target.closest('#hunt-answer [data-next]');
     if (!b) return;
     const box = $('hunt-stack');
     if (box && !$('hunt-stack-opt').hidden) box.checked = true;
-    startHunt(b.dataset.ask);
+    startHunt(b.dataset.next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 

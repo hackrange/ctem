@@ -54,13 +54,15 @@ def mark(alerts: list[dict], shut: dict) -> None:
 
 async def build(db, *, view: str = "attention", q: str | None = None, source: str | None = None, severity: str | None = None,
                 status: str | None = None, sort: str = "severity", order: str = "desc", accepted: str = "show",
-                group: bool = True, same: str | None = None, hide: set | None = None, hidden: str = "hide") -> dict:
+                group: bool | str = True, same: str | None = None, hide: set | None = None, hidden: str = "hide") -> dict:
+    """group: True or "host" rolls up repeats on one host and day, "detection" one detection on every host, False none."""
     from api.core import threat_group as tg
     from api.core import threat_triage as tt
     from api.core.alert_allow import accepted as allow_list
     from api.core.threat_view import SORTS, matches, sort_key
     from api.routes.threat import _alerts
 
+    by = "host" if group is True else group if group in tg.MODES else None
     alerts = [a for a in await _alerts(db) if not tg.empty(a)]
     every = list(alerts)   # the ranking's context: what else happened on each host, whatever the filters
     hide = hide or set()
@@ -99,11 +101,11 @@ async def build(db, *, view: str = "attention", q: str | None = None, source: st
     live = [a for a in alerts if not a["suppressed"]]
     pick = off_rows if view == "suppressed" else live
     if same:
-        rows = tg.members(pick, same)
+        rows = tg.members(pick, same, by or "host")
         for r in rows:
             r.update(group_count=1, group_ids=[r["id"]], group_first=r.get("detected_at"), group_last=r.get("detected_at"))
     else:
-        rows = tg.group(pick) if group else [{**a, "group_count": 1, "group_ids": [a["id"]], "group_first": a.get("detected_at"),
+        rows = tg.group(pick, by) if by else [{**a, "group_count": 1, "group_ids": [a["id"]], "group_first": a.get("detected_at"),
                                               "group_last": a.get("detected_at")} for a in pick]
     all_rows = rows if view != "suppressed" else None
     await tt.rank(db, rows, every)
@@ -113,6 +115,6 @@ async def build(db, *, view: str = "attention", q: str | None = None, source: st
         if sort == "severity":   # the default sort ranks by need, then the newest
             rows.sort(key=lambda r: (r["triage"]["score"], r.get("group_last") or r.get("detected_at") or ""), reverse=order == "desc")
     counts = {"attention": len(attention), "all": len(all_rows) if all_rows is not None else None,
-              "suppressed": len(tg.group(off_rows) if group else off_rows)}
+              "suppressed": len(tg.group(off_rows, by) if by else off_rows)}
     return {"rows": rows, "hidden_count": hidden_count, "counts": counts,
             "sources": [{"source": s, "code": c} for s, c in sources], "statuses": statuses}

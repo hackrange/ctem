@@ -36,15 +36,27 @@ window.AttackMap = (() => {
     root.innerHTML = `<svg role="img" aria-label="Attack map"></svg><div class="agp__info" style="display:none"></div>
       <div class="agp__zoom"><button type="button" data-z="in" aria-label="Zoom in" title="Zoom in">+</button>
         <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out">&minus;</button>
-        <button type="button" data-z="fit" aria-label="Fit to view" title="Fit to view">&#x2316;</button>
+        <button type="button" data-z="fit" aria-label="Fit and tidy" title="Fit and tidy: every box back in place, sized to the screen">&#x2316;</button>
         <button type="button" data-z="turn" aria-label="Switch between left to right and top to bottom" title="Left to right / top to bottom">&#x21C5;</button>
-        <button type="button" data-z="max" aria-label="Full screen" title="Full screen (Esc to leave)">&#x26F6;</button></div>`;
+        <button type="button" data-z="max" aria-label="Full screen" title="Full screen (Esc to leave)">&#x26F6;</button>
+        <button type="button" data-z="steps" aria-pressed="false" title="Show or hide the steps beside the map">Steps</button></div>`;
     const svg = root.querySelector('svg'), info = root.querySelector('.agp__info');
     let graph = null, view = null, full = null, drag = null;
     const setView = v => { view = v; svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); };
+    // How big the boxes and their text are drawn (1 = as designed); the layout is fitted to the screen at that size
+    const SIZE = [0.6, 2.5];
+    let size = Math.min(SIZE[1], Math.max(SIZE[0], Number(sessionStorage.getItem('ctem.map.size')) || 1));
+    let fits = true;
+    let placed = {};   // boxes a person moved: id -> {fx, fy}, their place as a share of the map, kept when it's laid out again
+    const resize = s => { size = Math.min(SIZE[1], Math.max(SIZE[0], s)); sessionStorage.setItem('ctem.map.size', String(size)); render(); };
+    // Zooming in makes everything bigger and arranges it again to fit the screen; only once nothing more fits does the
+    // view close in on a spot. Zooming out undoes a close-in first, then makes everything smaller.
     function zoom(f, cx, cy) {
+      const cropped = view.w < full.w - 1 || view.h < full.h - 1;
+      if (f < 1 && fits && !cropped && size < SIZE[1]) return resize(size / f);
+      if (f > 1 && !cropped && size > SIZE[0]) return resize(size / f);
       const v = view, nx = cx == null ? v.x + v.w / 2 : cx, ny = cy == null ? v.y + v.h / 2 : cy;
-      const w = Math.min(Math.max(v.w * f, 200), full.w * 4), h = v.h * (w / v.w);
+      const w = Math.min(Math.max(v.w * f, 200), full.w), h = v.h * (w / v.w);
       setView({ x: nx - (nx - v.x) * (w / v.w), y: ny - (ny - v.y) * (h / v.h), w, h });
     }
 
@@ -62,16 +74,17 @@ window.AttackMap = (() => {
     function spread(g, reserve = 0) {
       const r = svg.getBoundingClientRect();
       if (!r.width || !r.height || !g.nodes.length) return g;
+      const W = r.width / size, H = r.height / size;             // the room, in map units at the chosen size
       const xs = g.nodes.map(n => n.x), ys = g.nodes.map(n => n.y);
       const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
       const pad = { x: 120, top: 60, bottom: 80 };
-      const roomW = r.width - 2 * pad.x - reserve, roomH = r.height - pad.top - pad.bottom;
-      if (w > roomW && h > roomH) return g;                       // bigger than the screen: the usual fit-to-view
-      const sx = w ? Math.min(3, Math.max(1, roomW / w)) : 1, sy = h ? Math.min(3, Math.max(1, roomH / h)) : 1;
+      const roomW = W - 2 * pad.x - reserve / size, roomH = H - pad.top - pad.bottom;
+      // Spread apart to fill spare room; tighten (never so far that labels collide) when it's short
+      const sx = w ? Math.min(3, Math.max(0.72, roomW / w)) : 1, sy = h ? Math.min(3, Math.max(0.8, roomH / h)) : 1;
       // centered in the room left over (beside the details panel when one is open)
       const ox = pad.x + Math.max(0, (roomW - w * sx) / 2), oy = pad.top + Math.max(0, (roomH - h * sy) / 2);
       const nodes = g.nodes.map(n => ({ ...n, x: ox + (n.x - x0) * sx, y: oy + (n.y - y0) * sy }));
-      return { ...g, nodes, w: Math.max(r.width - 40, ox + w * sx + pad.x + reserve), h: Math.max(r.height, oy + h * sy + pad.bottom) };
+      return { ...g, nodes, w: Math.max(W - 40, ox + w * sx + pad.x + reserve / size), h: Math.max(H, oy + h * sy + pad.bottom) };
     }
 
     // Boxes, their labels and the labels already placed: a link's label goes where it covers none of them
@@ -117,17 +130,22 @@ window.AttackMap = (() => {
     function draw(input) {
       source = input;
       focus = null;
+      placed = {};
       info.style.display = 'none';
       render();
     }
 
-    function render() {
+    function render(keepView = false) {
       const base = focus ? pathOf(source, focus) : source;
       const g = spread(vertical ? turned(base) : base, focus ? Math.min(460, info.offsetWidth || 440) + 20 : 0);
+      if (!focus) g.nodes = g.nodes.map(n => placed[n.id] ? { ...n, x: placed[n.id].fx * g.w, y: placed[n.id].fy * g.h } : n);
       graph = g;
       svg.innerHTML = '';
-      full = { x: -20, y: 0, w: g.w + 40, h: g.h };
-      setView({ ...full });
+      const r = svg.getBoundingClientRect();
+      const W = (r.width || g.w + 40) / size, H = (r.height || g.h) / size;
+      fits = g.w + 40 <= W + 1 && g.h <= H + 1;   // else the whole map is shown smaller, so nothing is ever off the page
+      full = { x: -20, y: 0, w: Math.max(g.w + 40, W), h: Math.max(g.h, H) };
+      if (!keepView || !view) setView({ ...full });
       const defs = el('defs', {}, svg);
       [['hot', '#e05252'], ['cool', '#e8913a']].forEach(([id, c]) => {
         const m = el('marker', { id: `agp-arrow-${id}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs);
@@ -185,6 +203,7 @@ window.AttackMap = (() => {
         if (n.sub) text(grp, n.x, n.y + R + 30, cut(n.sub, 34), 'agp-sub');
         el('title', {}, grp).textContent = `${KIND[n.kind] || n.kind}: ${n.label}`;
       });
+      if (focus) svg.querySelectorAll('.agp-node').forEach(x => x.classList.toggle('agp-focus', x.dataset.id === focus));
     }
 
     // The path to a box: everything that led to it, and what it led to next
@@ -192,7 +211,6 @@ window.AttackMap = (() => {
       if (!source || !source.nodes.some(x => x.id === id)) return;
       focus = id;
       render();
-      svg.querySelectorAll('.agp-node').forEach(x => x.classList.toggle('agp-focus', x.dataset.id === id));
       const n = graph.nodes.find(x => x.id === id);
       if (!n) return;
       info.innerHTML = `<div class="text-sm text-muted">${esc(KIND[n.kind] || n.kind)}</div>
@@ -212,11 +230,25 @@ window.AttackMap = (() => {
       drag = { x: e.clientX, y: e.clientY, v: { ...view }, moved: false, node: e.target.closest('.agp-node') };
       svg.setPointerCapture(e.pointerId);
     });
+    // Dragging a box moves it (it stays on the map); dragging the background pans
+    let frame = 0;
+    function moveBox(e) {
+      const ctm = svg.getScreenCTM();
+      if (!ctm || !graph) return;
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX;
+      pt.y = e.clientY;
+      const p = pt.matrixTransform(ctm.inverse());
+      const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+      placed[drag.node.dataset.id] = { fx: clamp(p.x, R + 10, graph.w - R - 10) / graph.w, fy: clamp(p.y, R + 10, graph.h - R - 40) / graph.h };
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; render(true); });
+    }
     svg.addEventListener('pointermove', e => {
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
+      if (drag.node && !focus) { svg.classList.add('agp--moving'); moveBox(e); return; }
       svg.classList.add('agp--drag');
       const r = svg.getBoundingClientRect();
       setView({ ...drag.v, x: drag.v.x - dx * (drag.v.w / r.width), y: drag.v.y - dy * (drag.v.h / r.height) });
@@ -224,7 +256,7 @@ window.AttackMap = (() => {
     svg.addEventListener('pointerup', () => {
       if (drag && !drag.moved) { if (drag.node) follow(drag.node.dataset.id); else clear(); }
       drag = null;
-      svg.classList.remove('agp--drag');
+      svg.classList.remove('agp--drag', 'agp--moving');
     });
     svg.addEventListener('keydown', e => {
       const n = e.target.closest('.agp-node');
@@ -240,15 +272,25 @@ window.AttackMap = (() => {
       const z = e.target.closest('button') && e.target.closest('button').dataset.z;
       if (z === 'in') zoom(1 / 1.25);
       else if (z === 'out') zoom(1.25);
-      else if (z === 'fit') setView({ ...full });
+      else if (z === 'fit') { placed = {}; size = 1; sessionStorage.removeItem('ctem.map.size'); render(); }
       else if (z === 'turn') {
         vertical = !vertical;
         localStorage.setItem('ctem.map.orient', vertical ? 'v' : 'h');
         if (source) render();
       } else if (z === 'max') {
-        const box = root.closest('.agp') || root;   // the story cards come along
+        const box = root.closest('.agp') || root;   // the story cards come along, hidden until Steps shows them
         if (document.fullscreenElement) document.exitFullscreen();
-        else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
+        else if (box.requestFullscreen) {
+          box.classList.remove('agp--with-steps');
+          box.requestFullscreen().catch(() => {});
+        }
+      } else if (z === 'steps') {
+        const box = root.closest('.agp');
+        if (box) {
+          const on = box.classList.toggle('agp--with-steps');
+          e.target.closest('button').setAttribute('aria-pressed', String(on));
+          relayout();
+        }
       }
     });
     // Entering or leaving full screen, or resizing the window, lays the map out again for the room it has

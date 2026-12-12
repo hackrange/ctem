@@ -42,6 +42,14 @@
 .agp:fullscreen { height: 100vh; width: 100vw; background: var(--bg-page, #fff); border-radius: 0; margin: 0; }
 .agp:fullscreen .agp__steps { max-height: none; }
 .agp--page { height: calc(100vh - 150px); min-height: 480px; }
-.agp:fullscreen { grid-template-columns: minmax(280px, 380px) 1fr; }
+.agp-node { cursor: grab; }
+.agp--moving, .agp--moving .agp-node { cursor: grabbing; }
+/* Full screen is for the map: the step cards hide until the Steps button brings them back */
+.agp:fullscreen { grid-template-columns: 1fr; }
+.agp:fullscreen .agp__steps { display: none; }
+.agp:fullscreen.agp--with-steps { grid-template-columns: minmax(280px, 380px) 1fr; }
+.agp:fullscreen.agp--with-steps .agp__steps { display: block; }
+.agp__zoom [data-z="steps"] { display: none; }
+.agp:fullscreen .agp__zoom [data-z="steps"] { display: inline-block; width: auto; padding: 0 8px; }
 .agp:fullscreen .agp__map, .agp:fullscreen .agp__mapbox { height: 100vh; }
 .agp-focus circle:first-child { stroke: var(--accent, #f5a623); stroke-width: 4px; }

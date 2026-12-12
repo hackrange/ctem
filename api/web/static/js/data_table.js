@@ -16,16 +16,34 @@
       seq: 0,
     };
     const mount = opts.mount;
+    const waitText = opts.loadingText || 'Loading...';
     mount.innerHTML = `
       <div class="dt-pager dt-pager--top"></div>
+      <div class="vd-status dt-status" role="status" aria-live="polite" hidden><span class="vd-spin" aria-hidden="true"></span><span class="dt-status-text"></span></div>
       <div class="dt-scroll"><table class="data-table">
         <thead><tr>${opts.columns.map((c, i) =>
           `<th data-i="${i}" ${c.sort ? 'class="dt-sortable" tabindex="0"' : ''}>${c.head || esc(c.label)}</th>`).join('')}</tr></thead>
-        <tbody><tr><td colspan="${opts.columns.length}" class="text-muted text-sm" style="text-align:center;padding:24px">Loading...</td></tr></tbody>
+        <tbody><tr><td colspan="${opts.columns.length}" class="text-muted text-sm" style="text-align:center;padding:24px"><span class="dt-first-load"><span class="vd-spin" aria-hidden="true"></span> ${esc(waitText)}</span></td></tr></tbody>
       </table></div>
       <div class="dt-pager dt-pager--bottom"></div>`;
     const tbody = mount.querySelector('tbody');
     const ths = mount.querySelectorAll('th');
+    const table = mount.querySelector('table');
+    const statusEl = mount.querySelector('.dt-status');
+    const statusText = mount.querySelector('.dt-status-text');
+    let slowTimer = null;
+
+    // While a request is out: the old rows dim and a bar says so; past a few seconds it says it's still working,
+    // so a slow list never looks like an empty one
+    function busy(on) {
+      clearTimeout(slowTimer);
+      table.classList.toggle('dt-busy', on);
+      table.setAttribute('aria-busy', on ? 'true' : 'false');
+      statusEl.hidden = !on;
+      if (!on) return;
+      statusText.textContent = waitText;
+      slowTimer = setTimeout(() => { statusText.textContent = `${waitText} Still working; a big list can take a little while.`; }, 4000);
+    }
 
     ths.forEach(th => {
       const col = opts.columns[+th.dataset.i];
@@ -128,11 +146,13 @@
         if (col.sort) th.setAttribute('aria-sort', col.sort === st.sort ? (st.order === 'asc' ? 'ascending' : 'descending') : 'none');
       });
       syncUrl();
+      busy(true);
       try {
         const res = await fetch(`${opts.endpoint}?${query(true)}`, { headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(res.status);
         const data = await res.json();
         if (seq !== st.seq) return;  // a newer request already won
+        busy(false);
         const rows = data[opts.listKey] || [];
         st.rows = rows;
         st.total = data.total || 0;
@@ -145,6 +165,7 @@
         if (opts.onLoad) opts.onLoad(data);
       } catch {
         if (seq !== st.seq) return;
+        busy(false);
         tbody.innerHTML = `<tr><td colspan="${opts.columns.length}" class="text-muted" style="text-align:center;padding:24px">Error loading data</td></tr>`;
       }
     }

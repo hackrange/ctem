@@ -9,6 +9,7 @@ import re
 from functools import lru_cache
 
 MAX_IDS = 500   # repeats one row carries; a bigger roll-up still counts them all
+MODES = ("host", "detection")   # repeats on one host and day, or one detection on every host and day
 _IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 _V6 = re.compile(r"(?<![\w:])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:])", re.I)
 _MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -46,28 +47,37 @@ def _pattern(title: str, host: str) -> str:
     return out[:300]
 
 
-def key(a: dict):
+def key(a: dict, by: str = "host"):
     p, when = pattern(a), (a.get("detected_at") or "")[:10]
     if not p or len(when) < 10:
         return None   # without a title or a date, alerts that look alike may be different events: never rolled up
+    if by == "detection":   # every host and day; an open and a closed one, or two severities, still stay apart
+        return (a.get("source") or "", p.lower(), a.get("status") or "", a.get("severity") or "")
     return (a.get("source") or "", p.lower(), (a.get("hostname") or "").strip().lower(), when, a.get("status") or "",
             a.get("severity") or "")
 
 
-def group(alerts: list[dict]) -> list[dict]:
-    """One row per roll-up, in the order given (so the sort holds): the first one stands for the rest."""
+def group(alerts: list[dict], by: str = "host") -> list[dict]:
+    """One row per roll-up, in the order given (so the sort holds): the first one stands for the rest. group_hosts is
+    how many hosts the row covers (more than one only when rolled up by detection)."""
     first: dict = {}
+    hosts: dict = {}
     out = []
     for a in alerts:
-        k = key(a)
+        k = key(a, by)
         rep = first.get(k) if k is not None else None
+        host = (a.get("hostname") or "").strip().lower()
         if rep is None:
             row = {**a, "group_count": 1, "group_ids": [a["id"]], "group_first": a.get("detected_at"),
-                   "group_last": a.get("detected_at")}
+                   "group_last": a.get("detected_at"), "group_by": by, "group_hosts": 1 if host else 0}
             if k is not None:
                 first[k] = row
+                hosts[k] = {host} - {""}
             out.append(row)
             continue
+        if host and host not in hosts[k]:
+            hosts[k].add(host)
+            rep["group_hosts"] = len(hosts[k])
         rep["group_count"] += 1
         if len(rep["group_ids"]) < MAX_IDS:
             rep["group_ids"].append(a["id"])
@@ -78,10 +88,10 @@ def group(alerts: list[dict]) -> list[dict]:
     return out
 
 
-def members(alerts: list[dict], alert_id: str) -> list[dict]:
+def members(alerts: list[dict], alert_id: str, by: str = "host") -> list[dict]:
     """Every alert rolled up with this one (just itself when it has none); empty when it isn't in the list."""
     me = next((a for a in alerts if a["id"] == alert_id), None)
     if me is None:
         return []
-    k = key(me)
-    return [me] if k is None else [a for a in alerts if key(a) == k]
+    k = key(me, by)
+    return [me] if k is None else [a for a in alerts if key(a, by) == k]
