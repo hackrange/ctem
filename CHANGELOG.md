@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.92.2] - 2026-12-12
+
+### Changed
+- HuntStack investigates a reported file or tool like an analyst: it searches the distinctive part of a name with a wildcard, so a mistyped or partial name still finds the file; it finds the field that names the endpoint (not the log forwarder) before filtering by machine; it shows a search can see a machine before saying something did not happen there, and never calls a report unsupported from zero rows alone; it reads a raw sensor event that names the file and the action as evidence; it does not treat a program as safe because it is installed, since a trusted updater writing a script into a Startup folder is a supply-chain case; it rates a confirmed autostart write on several machines at least high; and it follows the delivering program's downloads in the web gateway or proxy logs to every machine that fetched them.
+
 ## [1.92.1] - 2026-12-12
 
 ### Added
