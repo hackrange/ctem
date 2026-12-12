@@ -19,6 +19,7 @@ from api.models.user import User
 router = APIRouter(prefix="/api/v1/threat/allow", tags=["threat"])
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300, pattern=r"^[^\x00-\x1f<>]+$")]
 MAX_DAYS = 366
+ADMIN_MAX_DAYS = 1096   # an admin may set an end date up to 3 years out
 
 
 class AllowBody(BaseModel):
@@ -84,10 +85,17 @@ class AllowPatch(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000, pattern=r"^[^\x00-\x08\x0b-\x1f<>]+$")] | None = None
 
 
-def _until(d: date) -> datetime:
+def max_days(me: User | None) -> int:
+    """How far out this person may set an alert rule's end date: 3 years for an admin, 1 year for everyone else."""
+    return ADMIN_MAX_DAYS if me is not None and "admin" in (me.role_names or []) else MAX_DAYS
+
+
+def _until(d: date, me: User | None = None) -> datetime:
+    """An end date within the limit: max_days(me) for alert rules; 1 year when no person is given (posture exceptions)."""
     today = datetime.now(timezone.utc).date()
-    if d <= today or d > today + timedelta(days=MAX_DAYS):
-        raise HTTPException(422, detail=f"The end date must be after today and within {MAX_DAYS} days.")
+    limit = max_days(me)
+    if d <= today or d > today + timedelta(days=limit):
+        raise HTTPException(422, detail=f"The end date must be after today and within {limit} days.")
     return datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=timezone.utc)
 
 
@@ -107,7 +115,7 @@ async def _audit(me: User, action: str, r: AlertAllow, detail: str, db: AsyncSes
 
 
 @router.get("")
-async def list_allows(_: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
+async def list_allows(me: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session)):
     from api.core.alert_allow import view
     rows = (await db.execute(select(AlertAllow).order_by(AlertAllow.enabled.desc(), AlertAllow.expires_at.desc()))).scalars()
     now = datetime.now(timezone.utc)
@@ -119,7 +127,7 @@ async def list_allows(_: User = Depends(require("threat.alerts")), db: AsyncSess
         out.append(v)
     counts = {k: sum(1 for v in out if v["state"] == k) for k in ("active", "expiring", "expired", "off")}
     counts["unused"] = sum(1 for v in out if v["unused"])
-    return {"allows": out, "counts": counts, "expiring_days": EXPIRING_DAYS, "unused_days": UNUSED_DAYS}
+    return {"allows": out, "counts": counts, "expiring_days": EXPIRING_DAYS, "unused_days": UNUSED_DAYS, "max_days": max_days(me)}
 
 
 EXPIRING_DAYS, UNUSED_DAYS = 14, 30
@@ -203,7 +211,7 @@ async def preview(body: PreviewBody, _: User = Depends(require("threat.alerts"))
 
 
 @router.get("/suggest")
-async def suggest(_: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session),
+async def suggest(me: User = Depends(require("threat.alerts")), db: AsyncSession = Depends(get_session),
                   id: str = Query(..., min_length=14, max_length=300, pattern=r"^threat_alert_[^#\s]+(#\d{1,4})?$")):
     """What an entry for this alert would match on: its detection and source, and the host, process, file and hash
     its detail names, for the person to keep or clear."""
@@ -220,7 +228,7 @@ async def suggest(_: User = Depends(require("threat.alerts")), db: AsyncSession 
     ips = [x for x in addresses(a.get("title")) if x != a.get("hostname")][:5]
     from api.core.alert_conditions import FIELDS, TESTS, facts
     known = {k: v for k, v in facts(a, s).items() if v and k != "severity"}
-    return {"keep": {ip: template(a.get("title"), a.get("hostname"), keep=ip) for ip in ips},
+    return {"max_days": max_days(me), "keep": {ip: template(a.get("title"), a.get("hostname"), keep=ip) for ip in ips},
             "facts": known, "fields": {k: {"label": v[0], "tests": list(v[1])} for k, v in FIELDS.items()}, "tests": TESTS,
             "title": a.get("title"), "template": t if t != a.get("title") else None, "source": a.get("source"),
             "hostname": a.get("hostname"), "addresses": ips,
@@ -268,7 +276,7 @@ async def add_allow(body: AllowBody, me: User = Depends(require("threat.alerts")
     # a severity entry never lowers an alert worse than the ones it was checked against (none seen: only raises)
     r = AlertAllow(max_seen=(seen if seen in _RANK else body.set_severity) if body.action == "severity" else None, title=body.title, source=body.source, hostname=body.hostname, process=body.process, parent=body.parent, file=body.file,
                    sha256=body.sha256.lower() if body.sha256 else None, remote_ip=body.remote_ip, action=body.action,
-                   set_severity=body.set_severity, conditions=body.conditions, reason=body.reason, expires_at=_until(body.expires_on),
+                   set_severity=body.set_severity, conditions=body.conditions, reason=body.reason, expires_at=_until(body.expires_on, me),
                    enabled=True, created_by=me.username)
     db.add(r)
     await db.flush()
@@ -296,7 +304,7 @@ async def change_allow(allow_id: uuid.UUID, body: AllowPatch, me: User = Depends
         changed.append("enabled" if body.enabled else "turned off")
     if body.expires_on is not None:
         renewed = body.expires_on > r.expires_at.date()
-        r.expires_at = _until(body.expires_on)
+        r.expires_at = _until(body.expires_on, me)
         changed.append(f"{'renewed ' if renewed else ''}until {body.expires_on}")
         if renewed:
             r.renewed_by, r.renewed_at = me.username, datetime.now(timezone.utc)

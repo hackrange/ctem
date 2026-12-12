@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.89.0] - 2026-12-12
+
+### Added
+- Threat Hunt: every lookup has a Download CSV button with all of its rows, not only the first 100 the page shows (your own hunts and the shared hourly check only; anything else is a 404; cells that start with = + - @ are made safe for spreadsheets). A question that asks for data, such as a list of hosts, now shows the rows it found instead of only "Nothing suspicious".
+- Alert rules: an admin may set an accepted or suppressed alert's end date up to 3 years out; everyone else keeps 1 year. The server enforces the limit; the date picker follows it.
+
 ## [1.88.4] - 2026-12-12
 
 ### Changed

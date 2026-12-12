@@ -67,7 +67,8 @@ async def _issue(db, source: str, index: int, me: User):
 async def suppress_options(source: str, index: int, me: User = Depends(require("hunt.run")),
                            db: AsyncSession = Depends(get_session)):
     result, issue = await _issue(db, source, index, me)
-    return {"title": issue.get("title"), "signatures": signatures(result, issue)}
+    from api.routes.alert_allow import max_days
+    return {"title": issue.get("title"), "signatures": signatures(result, issue), "max_days": max_days(me)}
 
 
 class SuppressBody(BaseModel):
@@ -113,7 +114,7 @@ async def suppress(source: str, index: int, body: SuppressBody, me: User = Depen
     picked = [sigs[i] for i in dict.fromkeys(body.signatures) if i in sigs]
     if not picked:
         raise HTTPException(422, detail="Pick at least one signature from this finding.")
-    until = _until(body.expires_on)
+    until = _until(body.expires_on, me)
     wanted = []
     for s in picked:
         hosts = [h for h in s["hosts"] if HOST.match(h)] if body.hosts_only else [None]

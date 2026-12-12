@@ -44,7 +44,7 @@
       <td>${ends}</td>
       <td style="white-space:nowrap">
         <label class="text-sm" style="display:block">Renew to
-          <input type="date" class="form-input ar-until" style="width:auto;display:inline-block;padding:2px 6px" min="${inDays(1)}" max="${inDays(366)}"
+          <input type="date" class="form-input ar-until" style="width:auto;display:inline-block;padding:2px 6px" min="${inDays(1)}" max="${inDays(Number(data.max_days) || 366)}"
                  value="${inDays(r.action === 'severity' ? 90 : 30)}" aria-label="New end date"></label>
         <button type="button" class="btn btn--ghost btn--sm" data-do="renew">Renew</button>
         <button type="button" class="btn btn--ghost btn--sm" data-do="${live || r.state === 'expired' ? 'off' : 'on'}">${live || r.state === 'expired' ? 'Turn off' : 'Turn on'}</button>

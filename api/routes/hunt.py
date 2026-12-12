@@ -138,7 +138,8 @@ async def hunt_result(task_id: str, current_user: User = Depends(require("hunt.r
     from api.core.tasks import celery_app
     result = celery_app.AsyncResult(task_id)
     if result.state == "SUCCESS":
-        return {"status": "complete", "result": result.result}
+        from api.hunt.results import public
+        return {"status": "complete", "result": public(result.result)}
     if result.state == "PROGRESS":
         return {"status": "running", "stage": (result.info or {}).get("stage", "Working")}
     if result.state in ("PENDING", "STARTED", "RETRY", "RECEIVED"):
@@ -254,7 +255,28 @@ async def hunt_watch(me: User = Depends(require("hunt.run")), db: AsyncSession =
     if not show_hidden:
         issues = [i for i in issues if not i["hidden"]]
     w["result"]["issues"] = [i for i in issues if show_closed or not i["closed"]]
+    from api.hunt.results import public
+    w["result"] = public(w["result"])
     return w
+
+
+@router.get("/csv/{source}/{number}", include_in_schema=False)
+async def hunt_lookup_csv(source: str, number: int, current_user: User = Depends(require("hunt.run")),
+                          db: AsyncSession = Depends(get_session)):
+    """One lookup of a hunt (numbered as on the page, from 1) as a CSV: every row it returned, not only the ones shown.
+    Your own hunts or the shared hourly check; anything else is a 404. Cells are made formula-safe (CWE-1236)."""
+    from api.core.csv_export import csv_response
+    from api.hunt.handoff import load_result
+    if not re.match(r"^[A-Za-z0-9-]{1,64}$", source) or not 1 <= number <= 50:
+        raise HTTPException(404)
+    lookups = (await load_result(db, source, _owner_of, str(current_user.id))).get("lookups") or []
+    if number > len(lookups) or not isinstance(lookups[number - 1], dict):
+        raise HTTPException(404)
+    lk = lookups[number - 1]
+    rows = [r for r in (lk.get("rows") or []) + (lk.get("more_rows") or []) if isinstance(r, dict)]
+    cols = [str(c) for c in lk.get("columns") or []] or list(dict.fromkeys(str(k) for r in rows for k in r))
+    log.info("hunt csv %s #%d (%d rows) by %s", source[:12], number, len(rows), current_user.username)
+    return csv_response(f"hunt-{source[:8]}-lookup-{number}", cols, ([r.get(c) for c in cols] for r in rows))
 
 
 @router.get("/splunk/catalog")

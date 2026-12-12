@@ -76,7 +76,7 @@
       <label class="text-sm">Why (at least 10 characters)
         <textarea id="al-allow-reason" class="form-input" rows="2" maxlength="1000" style="margin-top:4px" placeholder="For example: this server is open to the internet, so scans from bad addresses are expected"></textarea></label>
       <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:8px">
-        <label class="text-sm">Until<input id="al-allow-until" class="form-input" type="date" value="${inDays(['critical', 'high'].includes(a.severity) ? 30 : 90)}" min="${inDays(1)}" max="${inDays(366)}" style="margin-top:4px"></label>
+        <label class="text-sm">Until<input id="al-allow-until" class="form-input" type="date" value="${inDays(['critical', 'high'].includes(a.severity) ? 30 : 90)}" min="${inDays(1)}" max="${inDays(Number(s.max_days) || 366)}" style="margin-top:4px"></label>
         <button type="button" class="btn btn--primary btn--sm" id="al-allow-save">Save rule</button>
         <span id="al-allow-msg" class="text-sm"></span></div>`;
     const picked = name => { const el = $('al-allow').querySelector(`input[name="${name}"]:checked`); return el ? el.value : null; };

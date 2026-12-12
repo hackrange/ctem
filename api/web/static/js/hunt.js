@@ -128,13 +128,20 @@ function cell(col, v) {
   return entityButton(kind, s);
 }
 
-function table(lk) {
+// n: the lookup's number in this hunt (from 1); with it, a link to download every row as a CSV (api/routes/hunt.py)
+function csvLink(n) {
+  if (!n || !currentSource) return '';
+  return `<a class="btn btn--ghost btn--sm" href="${API}/hunt/csv/${encodeURIComponent(currentSource)}/${encodeURIComponent(n)}" download>Download CSV</a>`;
+}
+
+function table(lk, n) {
   if (lk.error) return `<p class="text-sm text-muted">${esc(lk.error)}</p>`;
   if (!lk.rows || !lk.rows.length) return '<p class="text-sm text-muted">Nothing found.</p>';
   const cols = lk.columns || [];
-  return `<div class="table-wrap"><table class="data-table"><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+  const csv = csvLink(n);
+  return `${csv ? `<div style="margin:6px 0">${csv}</div>` : ''}<div class="table-wrap"><table class="data-table"><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
     <tbody>${lk.rows.map(r => `<tr>${cols.map(c => `<td class="text-sm">${cell(c, r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    ${lk.count > lk.rows.length ? `<p class="text-sm text-muted">Showing ${lk.rows.length} of ${lk.count}.</p>` : ''}`;
+    ${lk.count > lk.rows.length ? `<p class="text-sm text-muted">Showing ${esc(lk.rows.length)} of ${esc(lk.count)}${csv ? '; the CSV has all of them' : ''}.</p>` : ''}`;
 }
 
 function splBlock(spl) {
@@ -143,10 +150,11 @@ function splBlock(spl) {
     <button type="button" class="btn btn--ghost btn--sm" data-run="${ref(spl)}">Run</button></div>`;
 }
 
-function lookupBlock(lk, n) {
-  const where = lk.spl ? splBlock(lk.spl) : `<p class="text-sm text-muted">open-ctem ${esc(lk.table)} ${esc(JSON.stringify(lk.filters || {}))}</p>`;
-  return `<details class="hunt-details"><summary>${n ? `#${n} ` : ''}${esc(lk.title)} &middot; ${esc(lk.source_label)} &middot; ${esc(lk.count)} rows</summary>
-    ${lk.why ? `<p class="text-sm text-muted">${esc(lk.why)}</p>` : ''}${where}${table(lk)}</details>`;
+function lookupBlock(lk, n, open = false) {
+  const where = lk.spl ? splBlock(lk.spl) : lk.where ? `<p class="text-sm text-muted">${esc(lk.where)}</p>`
+    : `<p class="text-sm text-muted">open-ctem ${esc(lk.table)} ${esc(JSON.stringify(lk.filters || {}))}</p>`;
+  return `<details class="hunt-details"${open ? ' open' : ''}><summary>${n ? `#${n} ` : ''}${esc(lk.title)} &middot; ${esc(lk.source_label)} &middot; ${esc(lk.count)} rows</summary>
+    ${lk.why ? `<p class="text-sm text-muted">${esc(lk.why)}</p>` : ''}${where}${table(lk, n)}</details>`;
 }
 
 function issueCard(issue, lookups, idx) {
@@ -205,7 +213,7 @@ function render(r) {
   const lookups = r.lookups || [];
   let html = '';
   if (r.mode === 'search') {
-    html = `<div class="panel">${lookups.map(lk => `<p class="text-sm">${esc(lk.count)} rows</p>${table(lk)}`).join('')}</div>`;
+    html = `<div class="panel">${lookups.map((lk, i) => `<p class="text-sm">${esc(lk.count)} rows</p>${table(lk, i + 1)}`).join('')}</div>`;
   } else {
     if (r.summary) html += `<div class="panel"><p class="hunt-summary">${esc(r.summary)}</p>
       <p class="text-sm text-muted">Searched: ${esc((r.sources || []).join(', '))}</p></div>`;
@@ -216,8 +224,11 @@ function render(r) {
     } else {
       html += '<div class="panel"><p class="text-sm">AI is off, so here is what matched your words. Turn on an AI integration to get a plain-English story.</p></div>';
     }
-    html += `<div class="panel"><details class="hunt-details" ${r.mode === 'ai' ? '' : 'open'}><summary>How we searched (${lookups.length} lookups)</summary>
-      ${lookups.map((lk, i) => lookupBlock(lk, i + 1)).join('')}</details></div>`;
+    // A question that asks for data (a list of hosts, say) finds nothing suspicious but rows: show them, not hide them
+    const found = (r.issues || []).length ? 0 : lookups.filter(lk => (lk.rows || []).length).length;
+    if (r.mode === 'ai' && found) html += `<div class="panel"><p class="text-sm">${found === 1 ? 'One search' : `${esc(found)} searches`} returned rows. They are below, each with a CSV download.</p></div>`;
+    html += `<div class="panel"><details class="hunt-details" ${r.mode === 'ai' && !found ? '' : 'open'}><summary>How we searched (${lookups.length} lookups)</summary>
+      ${lookups.map((lk, i) => lookupBlock(lk, i + 1, !!found && !!(lk.rows || []).length)).join('')}</details></div>`;
   }
   if ((r.notes || []).length) html += `<p class="text-sm text-muted">${r.notes.map(esc).join('<br>')}</p>`;
   $('hunt-answer').innerHTML = html;

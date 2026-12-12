@@ -67,7 +67,17 @@ def ctem_table(rows: list[dict]) -> tuple[list[str], list[dict]]:
 
 
 def for_ui(results: list[dict]) -> list[dict]:
-    return [{**r, "rows": r["rows"][:UI_ROWS]} for r in results]
+    """The first UI_ROWS rows to show; the rest are kept in more_rows for the CSV download only (see public())."""
+    return [{**r, "rows": r["rows"][:UI_ROWS], **({"more_rows": r["rows"][UI_ROWS:]} if len(r["rows"]) > UI_ROWS else {})}
+            for r in results]
+
+
+def public(result: dict) -> dict:
+    """A hunt result as the page gets it: without the rows kept for the CSV download."""
+    if not isinstance(result, dict) or not isinstance(result.get("lookups"), list):
+        return result
+    return {**result, "lookups": [{k: v for k, v in lk.items() if k != "more_rows"} if isinstance(lk, dict) else lk
+                                  for lk in result["lookups"]]}
 
 
 def evidence_brief(results: list[dict], budget: int = 28000) -> str:

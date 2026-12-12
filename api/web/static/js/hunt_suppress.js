@@ -40,7 +40,7 @@
       <label class="text-sm">Why it's acceptable (at least 10 characters)
         <textarea id="hs-reason" class="form-input" rows="2" maxlength="1000" style="margin-top:4px" placeholder="For example: VS Code remote tunnels are approved for developers (change CHG0012345)"></textarea></label>
       <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:8px">
-        <label class="text-sm">Until<input id="hs-until" class="form-input" type="date" value="${inDays(90)}" min="${inDays(1)}" max="${inDays(366)}" style="margin-top:4px"></label>
+        <label class="text-sm">Until<input id="hs-until" class="form-input" type="date" value="${inDays(90)}" min="${inDays(1)}" max="${inDays(Number(d.max_days) || 366)}" style="margin-top:4px"></label>
         <button type="button" class="btn btn--primary btn--sm" id="hs-save">Suppress</button>
         <span id="hs-msg" class="text-sm" role="status"></span></div>`;
     body.querySelector('#hs-save').addEventListener('click', async () => {

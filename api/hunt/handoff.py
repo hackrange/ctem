@@ -11,17 +11,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.models.integration import IntegrationConfig, Vendor
 
 
-async def load_issue(db: AsyncSession, source: str, index: int, owner_of, user_id: str) -> tuple[dict, dict]:
-    """(whole result, the one issue). 404 for anything the caller may not see or that is gone."""
+async def load_result(db: AsyncSession, source: str, owner_of, user_id: str) -> dict:
+    """A whole hunt result: the shared hourly check ("watch") or the caller's own hunt. 404 for anyone else's."""
     if source == "watch":
         from api.hunt.watch import load_watch
-        result = ((await load_watch(db)) or {}).get("result") or {}
-    else:
-        if owner_of(source) != user_id:
-            raise HTTPException(404)
-        from api.core.tasks import celery_app
-        task = celery_app.AsyncResult(source)
-        result = task.result if task.state == "SUCCESS" and isinstance(task.result, dict) else {}
+        return ((await load_watch(db)) or {}).get("result") or {}
+    if owner_of(source) != user_id:
+        raise HTTPException(404)
+    from api.core.tasks import celery_app
+    task = celery_app.AsyncResult(source)
+    return task.result if task.state == "SUCCESS" and isinstance(task.result, dict) else {}
+
+
+async def load_issue(db: AsyncSession, source: str, index: int, owner_of, user_id: str) -> tuple[dict, dict]:
+    """(whole result, the one issue). 404 for anything the caller may not see or that is gone."""
+    result = await load_result(db, source, owner_of, user_id)
     issues = result.get("issues") or []
     if not 0 <= index < len(issues):
         raise HTTPException(404)
