@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.87.0  
+> Version: 1.88.0  
 > License: MIT
 
 ## Install
@@ -23,7 +23,8 @@ top. Everything marked *development only* is for people working on the code and 
 
 | Path | What it is | Needed to run CTEM? |
 |---|---|---|
-| `get-ctem.sh`, `install.sh`, `upgrade.sh` | One-line bootstrap (checks Ubuntu, clones, installs), the installer, and the upgrader | Yes: how you install and upgrade |
+| `get-ctem.sh`, `install.sh`, `upgrade_ctem.sh` | One-line bootstrap (checks Ubuntu, clones, installs), the installer, and the upgrader (`upgrade.sh` still works and runs it) | Yes: how you install and upgrade |
+| `shutdown_ctem.sh`, `startup_ctem.sh` | Stop open-ctem cleanly (before a reboot, say) and start it again with a health check | Yes: day-to-day running |
 | `api/` | The application (below) | Yes |
 | `docker/` | Dockerfile, docker-compose.yml, nginx.conf | Yes |
 | `requirements.txt` | Runtime Python packages, pinned | Yes |
@@ -499,14 +500,19 @@ docker compose -f docker/docker-compose.yml --env-file .env up -d
 # Docs:  https://localhost/api/docs  (signed-in admins)
 ```
 
-### Upgrading a server
+### Stopping, starting and upgrading a server
 
 ```bash
-sudo /data/docker/ctem/upgrade.sh            # what's new, wait for running syncs, then upgrade
-sudo /data/docker/ctem/upgrade.sh --check    # only say whether an update is available
+sudo /data/docker/ctem/shutdown_ctem.sh         # pause the scheduler, let running syncs and jobs finish, then stop
+sudo /data/docker/ctem/startup_ctem.sh          # start, wait until every service is healthy, show versions
+sudo /data/docker/ctem/startup_ctem.sh --status # only show each service's state and version
+sudo /data/docker/ctem/upgrade_ctem.sh          # what's new, wait for the worker to finish, then upgrade
+sudo /data/docker/ctem/upgrade_ctem.sh --check  # only say whether an update is available
 ```
 
-`upgrade.sh` fetches from `origin`, lists the new commits (and exits if there are none), waits for any integration sync that is running to finish (up to 30 minutes; `--wait N` changes that, `--now` skips it), then runs `install.sh --upgrade`. That upgrade refuses to run over uncommitted local changes, takes a full encrypted backup into `backups/` (adding `BACKUP_ENCRYPTION_PASSWORD` to `.env` first if an older install has none), fast-forwards the checkout from `origin`, pulls the base images, rebuilds the app, worker and beat images, restarts the stack and waits for `/health`. If the app doesn't come up healthy it rolls the code back and rebuilds the previous version, unless the new version has already re-encrypted secrets the old one can't read: then the code stays, and you fix the cause or restore the backup with `--restore`. Restore the backup too if you need the data back. A local `docker/docker-compose.override.yml` is honored. Schema changes apply on startup, so there's no separate migration step. Shippers on other boxes are upgraded separately (see On-prem shippers).
+**Before a reboot,** run `shutdown_ctem.sh`. It pauses the scheduler so no new sync or job starts, waits up to 15 minutes for the ones running to finish (`--wait N` changes that; `--now` doesn't wait), then stops the web front door first and the database last, giving it up to 3 minutes to write everything to disk. Anything still running at the end is cut off and runs again on schedule. A stopped open-ctem stays off, even across a reboot, until you run `startup_ctem.sh`. That starts every service from the images already on the server (nothing is pulled or built), recreates any whose image or settings changed so all of them run the same version, waits until each is healthy and the app answers `/health`, and lists each service's state and version. It warns when services run different versions or when a host service this install set up (a systemd unit named `ctem-*`) has failed.
+
+`upgrade_ctem.sh` (`upgrade.sh` runs it too) fetches from `origin`, lists the new commits (and exits if there are none), and stops if the checkout has uncommitted changes. It then pauses the scheduler and waits for the worker to be idle: no integration sync and no job running (up to 60 minutes; `--wait N` changes that, `--now` skips it). A worker that doesn't answer never counts as idle. If it is still busy, nothing is upgraded and the scheduler resumes. Then it runs `install.sh --upgrade`, with the scheduler still paused through the backup and rebuild. That upgrade refuses to run over uncommitted local changes, takes a full encrypted backup into `backups/` (adding `BACKUP_ENCRYPTION_PASSWORD` to `.env` first if an older install has none), fast-forwards the checkout from `origin`, pulls the base images, rebuilds the app, worker and beat images, restarts the stack and waits for `/health`. If the app doesn't come up healthy it rolls the code back and rebuilds the previous version, unless the new version has already re-encrypted secrets the old one can't read: then the code stays, and you fix the cause or restore the backup with `--restore`. Restore the backup too if you need the data back. A local `docker/docker-compose.override.yml` is honored. Schema changes apply on startup, so there's no separate migration step. Shippers on other boxes are upgraded separately (see On-prem shippers).
 
 ### Behind a reverse proxy on the same server
 

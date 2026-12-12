@@ -19,7 +19,7 @@ Please give us a reasonable time to release the fix before telling anyone else.
 
 ## Supported versions
 
-Fixes go into the latest release only. Keep installations current with `upgrade.sh`.
+Fixes go into the latest release only. Keep installations current with `upgrade_ctem.sh`.
 
 ## What's in scope
 

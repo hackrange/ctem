@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.88.0] - 2026-12-12
+
+### Added
+- **`shutdown_ctem.sh` and `startup_ctem.sh`.** Shutdown pauses the scheduler, waits up to 15 minutes for running syncs and jobs to finish (`--wait N`, `--now`), then stops the web front door first and the database last with up to 3 minutes to write to disk; open-ctem then stays off, even across a reboot, until startup. Startup starts every service from the images on the server, recreates any whose image or settings changed, waits until all are healthy and the app answers `/health`, and lists each service's state and version, warning when versions differ or a `ctem-*` host service has failed. `startup_ctem.sh --status` only reports.
+
+### Changed
+- **The upgrade waits for the worker, not only for syncs.** `upgrade_ctem.sh` (what `upgrade.sh` now runs, same options) pauses the scheduler and waits up to 60 minutes until no sync and no job is running, so a restart never cuts off the processing that follows a sync. A worker that doesn't answer is never taken as idle. If it is still busy, nothing is upgraded and the scheduler resumes; otherwise the scheduler stays paused through the backup and rebuild, and restarts with the upgrade or on any failure. Uncommitted changes in the checkout are reported before anything waits.
+
 ## [1.87.0] - 2026-12-12
 
 ### Added
