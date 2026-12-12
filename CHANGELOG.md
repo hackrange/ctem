@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.88.4] - 2026-12-12
+
+### Changed
+- **No patch history no longer hides a machine that isn't patching.** In *Stale patching with patchable vulnerabilities*, a workstation whose patch agent reports no install history at all was always counted as unknown. Now the scanner decides: if it has shown the machine missing an operating system update (a Windows cumulative update, a macOS or Linux kernel update) for longer than the patch window, the machine is listed as critical and fails the check. Application updates don't count.
+- **Patch agent coverage shows when each machine was really last online.** Each row now has the newest contact from any tool and which tool made it, plus every tool's own last contact, so a machine the EDR saw this morning no longer looks like it was last seen weeks ago because the scanner and directory are behind. Online is judged the same way: only a tool's own contact counts (an EDR heartbeat, an agent check-in, a sign-in). A new column says when the EDR has the machine network-contained, which can explain why the patch agent can't reach it.
+
+### Fixed
+- **Patch agent coverage called a machine "not installed" when the agent had dropped it.** A workstation the patch agent reported before but no longer lists now shows "no longer listed by" the agent, with its last check-in, and is counted with the agents that stopped reporting; "not installed" means the agent never reported it.
+- **A check's item list showed "last seen" columns as a date only, and a bare date could show as the day before.** Last-seen, last-logon and first-detected columns now show the date and time in your time zone, and a date without a time stays on its own day instead of shifting back a day west of UTC.
+
 ## [1.88.3] - 2026-12-12
 
 ### Fixed

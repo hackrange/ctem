@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.88.3  
+> Version: 1.88.4  
 > License: MIT
 
 ## Install
@@ -351,8 +351,8 @@ Charts use [Apache ECharts](https://echarts.apache.org/) 6.1.0 (Apache-2.0) and 
 | `ctem_orphan_ad_computers` | Directory computer objects with no logon in N days that no scanner or EDR has ever reported |
 | `ctem_edr_silent_on_network` | Workstations and servers the scanner saw recently whose EDR agent hasn't checked in for N days |
 | `ctem_scan_gap` | Workstations and servers alive in EDR or the directory that the scanner hasn't seen in N days, or ever |
-| `ctem_patch_agent_stale` | Workstations whose patch agent checked in within 5 days but installed no patch in 30, while they carry open vulnerabilities a patch, rollup or upgrade fixes (or the agent itself found); no patch history is counted apart, never as stale. Offered only with a patch agent (Tanium) integrated |
-| `ctem_patch_agent_coverage` | Workstations online in 5 days (any tool) with no patch agent, or one that stopped checking in. Offered only with a patch agent (Tanium) integrated |
+| `ctem_patch_agent_stale` | Workstations whose patch agent checked in within 5 days but installed no patch in 30, while they carry open vulnerabilities a patch, rollup or upgrade fixes (or the agent itself found). A workstation with no patch history is judged by the scanner instead: missing an OS update (a Windows cumulative update, macOS or Linux kernel) for longer than the patch window lists it as critical and fails the check; otherwise it's counted apart as unknown. Offered only with a patch agent (Tanium) integrated |
+| `ctem_patch_agent_coverage` | Workstations online in 5 days with no patch agent, or one that stopped checking in or that the agent no longer lists. Online means a tool's own contact (an EDR heartbeat, an agent check-in, a scan, a directory logon); a sync listing the device again or a network probe answering its address doesn't count. Each row shows when it was last seen online, by which tool, and every tool's last contact; an EDR record hidden in its console is marked, and an EDR contained column flags machines the EDR has network-contained. Offered only with a patch agent (Tanium) integrated |
 
 - `GET /api/v1/grc/checks` lists them with default thresholds and suggested control mappings; `GET /api/v1/grc/checks/{type}` runs one (thresholds can be overridden within their bounds).
 - A check whose source data is missing or older than its window returns `error`, never `pass`.

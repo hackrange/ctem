@@ -3,7 +3,8 @@
   const type = decodeURIComponent(location.pathname.split('/').pop() || '');
   const API = `/api/v1/grc/checks/${encodeURIComponent(type)}`;
   const CHIP = { pass: 'chip--low', warning: 'chip--medium', fail: 'chip--critical', error: 'chip--high' };
-  const LABEL = { device_type: 'Type', os: 'OS', cve_id: 'CVE', cvss: 'CVSS', kev: 'KEV', ad_last_logon: 'AD last logon', risk_grade: 'Risk grade' };
+  const LABEL = { device_type: 'Type', os: 'OS', cve_id: 'CVE', cvss: 'CVSS', kev: 'KEV', ad_last_logon: 'AD last logon', risk_grade: 'Risk grade',
+                  edr_last_seen: 'EDR last seen', edr_contained: 'EDR contained', last_seen_by_tool: 'Last seen by each tool' };
   let asset = '', table = null, group = new URLSearchParams(location.search).get('group') || '';
   // The SLA check's drill-down: the lists behind its numbers, filtered to findings past SLA
   const ASSET_LIST = { workstation: 'device_type=workstation', server: 'device_type=server', network: 'device_type=network_device',
@@ -64,6 +65,15 @@
   }
   const label = k => LABEL[k] || k.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
   const when = s => (s ? new Date(s).toLocaleString() : '--');
+  // Times as well as dates: "seen today at 07:10" and "seen yesterday" are different answers
+  const WHEN = /(_seen|_seen_online|_logon|^first_detected)$/;
+  const stamp = v => {
+    if (!v) return '--';
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(v));   // a bare date is that day here, not midnight UTC
+    const d = new Date(day ? `${v}T00:00` : v);
+    if (Number.isNaN(d.getTime())) return String(v);
+    return /T\d/.test(String(v)) ? d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : d.toLocaleDateString();
+  };
   const cell = v => (v === true ? 'yes' : v === false ? 'no' : v === null || v === undefined || v === '' ? '--' : String(v));
 
   document.getElementById('ck-csv').href = `${API}/report?format=csv`;
@@ -104,7 +114,7 @@
     const columns = first.columns.map(k => ({
       key: k, label: label(k), sort: k,
       render: k === 'hostname' ? r => (r.device_id ? DataTable.R.link(`/devices/${encodeURIComponent(r.device_id)}`, r.hostname) : esc(cell(r.hostname)))
-        : (k.endsWith('_seen') || k === 'first_detected') ? r => esc(r[k] ? new Date(r[k]).toLocaleDateString() : '--')
+        : WHEN.test(k) ? r => esc(stamp(r[k]))
           : r => esc(cell(r[k])),
     }));
     table = DataTable.create({
