@@ -133,19 +133,34 @@ class NetProbeSettings(_Source):
         return ",".join(nets)
 
 
+class FortiManagerSettings(_Source):
+    """Read only: the device list, each FortiGate's interface settings, and its live interface status through
+    FortiManager's proxy (api/collector/agent/collector_fortimanager.py)."""
+    host: Host
+    port: Port = 443
+    adoms: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000,
+                                            pattern=r"^[A-Za-z0-9._ ,-]*$")] = ""   # blank: every ADOM it can see
+    batch_size: int = Field(25, ge=1, le=50)
+    live_timeout: int = Field(30, ge=5, le=120)
+
+
 SETTINGS = {"ldap": LdapSettings, "rapid7_console": Rapid7Settings,
-            "crowdstrike": CrowdStrikeSettings, "splunk": SplunkSettings, "netprobe": NetProbeSettings}
+            "crowdstrike": CrowdStrikeSettings, "splunk": SplunkSettings, "netprobe": NetProbeSettings,
+            "fortimanager": FortiManagerSettings}
 # Anything that decides where a password goes, or what runs with it, needs a yes on the box
 DEST_KEYS = {"ldap": ("host", "port", "tls"), "rapid7_console": ("host", "port"),
              "crowdstrike": ("cloud",), "splunk": ("host", "port", "query"),
              # what the network probe may touch and how: only ever changed with a yes on the box
-             "netprobe": ("exclude_cidrs", "ports", "sweep_subnets")}
+             "netprobe": ("exclude_cidrs", "ports", "sweep_subnets"),
+             # where the API key goes and which ADOMs it reads
+             "fortimanager": ("host", "port", "adoms")}
 # Destinations added later count only once set, so existing approvals stay valid (the agent has the same rule)
 # Alert updates (writes to CrowdStrike) count the same way: turning them on needs a yes on the box
 DEST_EXTRA = {"crowdstrike": {"fdr_queue_url": ("fdr_queue_url",), "alert_updates": ("alert_updates",)},
               "splunk": {"hec_host": ("hec_host", "hec_port")}}
 SECRET_FIELDS = {"ldap": ("password",), "rapid7_console": ("password",),
-                 "crowdstrike": ("client_secret", "fdr_secret_key"), "splunk": ("password", "hec_token"), "netprobe": ()}
+                 "crowdstrike": ("client_secret", "fdr_secret_key"), "splunk": ("password", "hec_token"), "netprobe": (),
+                 "fortimanager": ("api_key",)}
 SCHEDULES = (15, 30, 60, 120, 240, 360, 720, 1440)
 
 

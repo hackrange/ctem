@@ -5,7 +5,11 @@
   const $ = id => document.getElementById(id);
   const API = '/api/v1/attack-surface';
   const PROVIDER = { aws: 'AWS', azure: 'Azure', oci: 'OCI', gcp: 'GCP' };
-  const SOURCE = { cloud: 'Cloud', range: 'Range added', office: 'Office' };
+  const SOURCE = { cloud: 'Cloud', range: 'Range added', office: 'Office', fortigate: 'FortiGate WAN link' };
+  const TAG = { CS: "CrowdStrike: 3 or more people's devices there", ZS: "Zscaler: 3 or more people's real ISP address",
+    FG: 'A FortiGate reported this address on a WAN link', AWS: 'AWS', AZ: 'Azure', OCI: 'Oracle Cloud', GCP: 'Google Cloud',
+    Added: 'Inside a range an admin added' };
+  const tags = i => (i.tags || []).map(t => `<span class="chip chip--info" title="${esc(TAG[t] || t)}">${esc(t)}</span>`).join(' ');
   const initial = new URLSearchParams(location.search);
   let canManage = false;
   let table = null;
@@ -31,6 +35,8 @@
       card('cloud', 'info', 'Cloud', s.cloud, 'From the cloud connectors'),
       card('range', 'info', 'Ranges added', s.ranges, 'Offices, firewalls, data centers'),
       card('office', 'medium', 'Offices', s.offices, '3 or more people there in the last 24 hours'),
+      card('fortigate', s.admin_on_wan ? 'high' : 'info', 'FortiGate WAN links', s.wan_links,
+        s.admin_on_wan ? `${s.admin_on_wan} allow admin access` : (s.fortigates_unanswered ? `${s.fortigates_unanswered} FortiGates didn't answer` : 'Live addresses only')),
       card('not_ours', 'info', 'Marked not ours', s.not_ours, 'Hotels, carriers, proxies'),
     ].join('');
   }
@@ -39,6 +45,11 @@
     if (i.source === 'cloud') {
       return `<span class="chip chip--info">${esc(PROVIDER[i.provider] || i.provider || 'Cloud')}</span>
         <div class="text-sm text-muted nowrap">${esc(i.account || '')}</div><div class="text-sm text-muted">${esc(i.region || '')}</div>`;
+    }
+    if (i.source === 'fortigate') {
+      return `<span class="chip chip--info">${esc(SOURCE.fortigate)}</span>
+        <div class="text-sm text-muted">${esc(i.account ? `ADOM ${i.account}` : '')}</div><div class="text-sm text-muted">${esc(i.region || '')}</div>`
+        + (i.seen ? `<div class="text-sm text-muted">reported ${esc(new Date(i.seen).toLocaleString())}</div>` : '');
     }
     return `<span class="chip chip--${i.source === 'office' ? 'medium' : 'info'}">${esc(SOURCE[i.source] || i.source)}</span>`;
   };
@@ -61,20 +72,24 @@
       listKey: 'items',
       syncUrl: true,
       emptyText: 'Nothing here yet. Connect AWS, Azure or OCI under Integrations, or add your public ranges above.',
-      params: () => ({ q: $('as-search').value.trim(), show: $('as-show').value }),
+      params: () => ({ q: $('as-search').value.trim(), show: $('as-show').value, tag: $('as-tag').value,
+        only: $('as-tag').value && $('as-only').checked ? 'true' : '' }),
       onLoad: data => { if (data.summary) cards(data.summary); },
       columns: [
         { label: 'Address or name', render: i => (i.address ? `<div class="text-mono"><b>${esc(i.address)}</b></div>` : '')
             + (i.hostname ? `<div class="text-sm">${esc(i.hostname)}</div>` : '') },
         { label: 'What it is', render: i => `<div>${esc(i.name || '--')}</div>` },
         { label: 'Where', render: what },
+        { label: 'Sources', render: tags },
         { label: 'Registered to', render: i => (i.owner
             ? `<div>${esc(i.owner)}</div><div class="text-sm text-muted">${esc([i.netname, i.country].filter(Boolean).join(' · '))}</div>`
               + (i.block ? `<div class="text-sm text-muted text-mono">${esc(i.block)}</div>` : '')
             : '<span class="text-muted text-sm">Not looked up yet</span>') },
-        { label: 'Open to the internet', render: i => (i.internet_ports.length
+        { label: 'Open to the internet', render: i => (i.admin_access.length
+            ? `<span class="chip chip--critical">Admin access</span><div class="text-sm text-mono">${esc(i.admin_access.join(' '))}</div>` : '')
+            + (i.internet_ports.length
             ? `<span class="chip chip--critical">Open</span><div class="text-sm text-mono">${esc(i.internet_ports.join(' '))}</div>`
-            : '<span class="text-muted text-sm">None known</span>') },
+            : (i.admin_access.length ? '' : '<span class="text-muted text-sm">None known</span>')) },
         { label: 'People', render: i => (i.people ? `${Number(i.people).toLocaleString()}<div class="text-sm text-muted">${Number(i.devices || 0).toLocaleString()} devices</div>`
             + (i.seen ? `<div class="text-sm text-muted">seen ${esc(new Date(i.seen).toLocaleString())}</div>` : '') : '--') },
         { label: '', render: actions },
@@ -91,12 +106,16 @@
     $('as-manage').hidden = !canManage;
     if (initial.get('q')) $('as-search').value = initial.get('q');
     if (initial.get('show')) $('as-show').value = initial.get('show');
+    if (initial.get('tag')) $('as-tag').value = initial.get('tag');
+    if (initial.get('only') === 'true') $('as-only').checked = true;
     makeTable();
   }
 
   let timer;
   $('as-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table && table.reload(), 300); });
   $('as-show').addEventListener('change', () => table && table.reload());
+  $('as-tag').addEventListener('change', () => table && table.reload());
+  $('as-only').addEventListener('change', () => table && $('as-tag').value && table.reload());
   $('as-cards').addEventListener('click', e => {
     const c = e.target.closest('[data-show]');
     if (!c || !table) return;

@@ -10,11 +10,12 @@ import time
 import collector_common as cc
 import collector_crypto as crypto
 
-AGENT_VERSION = "1.9.2"
+AGENT_VERSION = "1.10.0"
 CONF_DIR = os.environ.get("OCTEM_CONF_DIR", "/etc/open-ctem-collector")
 STATE_DIR = os.environ.get("STATE_DIRECTORY", "/var/lib/open-ctem-collector")
 MODULES = {"ldap": "collector_ldap", "rapid7_console": "collector_rapid7",
-           "crowdstrike": "collector_crowdstrike", "splunk": "collector_splunk", "netprobe": "collector_netprobe"}
+           "crowdstrike": "collector_crowdstrike", "splunk": "collector_splunk", "netprobe": "collector_netprobe",
+           "fortimanager": "collector_fortimanager"}
 URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d{1,5})?$")
 # CTEM's integration ids are UUIDs; one goes into local spool paths and request paths, so nothing else is taken
 ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

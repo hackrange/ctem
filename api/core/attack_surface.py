@@ -4,16 +4,18 @@
             gateways, gateways, CloudFront, API gateways, web apps. Their internet-open ports come from the cloud's
             own firewall rules where CTEM reads them.
   range     public ranges an admin adds (an office's internet line, a firewall's WAN address), one by one or pasted.
-  office    shared egress: a public address that 3 or more people's devices go out from (the EDR reports each
-            device's public address). Several people behind one address is an office, so it is listed. The published
-            ranges of cloud security proxies (traffic leaving through the proxy's cloud, not an office) are left out,
-            and an admin can mark any other address not ours (a hotel, a carrier); that keeps it off the list.
+  office    shared egress: a public address 3 or more people go out from now (the EDR's view of each device's
+            public address, and Zscaler's real client ISP address). Several people behind one address is an office, so
+            it is listed. An address registered to a cloud security proxy (its users' traffic, not an office) is left
+            out, and an admin can mark any other address not ours (a hotel, a carrier); that keeps it off the list.
+  fortigate a FortiGate's WAN link with the public address it reports now (FortiManager, api/core/fortigate.py).
 Read-only here: changes come from api/routes/attack_surface.py, audited."""
 from __future__ import annotations
 
 import csv
 import io
 import ipaddress
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -26,24 +28,16 @@ MAX_RANGES = 5000
 MAX_PASTE = 2000        # lines in one paste
 MIN_PREFIX = {4: 22, 6: 48}   # the widest range accepted: an office or a firewall's, never a provider's block
 
-# Published egress ranges of cloud security proxies: traffic from them is the proxy's cloud, not an office's line
-PROXY_RANGES = tuple(ipaddress.ip_network(n) for n in (
-    # Zscaler (config.zscaler.com, ZIA and ZPA public service edges)
-    "165.225.0.0/16", "136.226.0.0/16", "147.161.0.0/16", "170.85.0.0/16", "104.129.192.0/20", "185.46.212.0/22",
-    "199.168.148.0/22", "8.25.203.0/24", "64.215.22.0/24", "137.83.128.0/18", "94.188.131.0/25", "213.52.102.0/24",
-    "101.2.192.0/18", "112.137.170.0/24", "124.248.141.0/24", "197.98.201.0/24", "211.144.19.0/24", "220.243.154.0/23",
-    "221.122.91.0/24", "185.211.32.0/22", "153.11.0.0/16", "148.64.0.0/16",
-    # Netskope (NewEdge)
-    "163.116.128.0/17", "162.10.0.0/17",
-    # Cloudflare WARP and Zero Trust egress
-    "104.28.0.0/16",
-))
+# Cloud security proxies and secure web gateways, by who the registries say holds the address (RDAP): traffic from
+# them is the proxy's cloud, not an office's line. Names, not address lists: a provider's new ranges are known too.
+PROXY_OWNERS = re.compile(r"zscaler|netskope|cloudflare|palo alto networks|cisco umbrella|opendns|iboss|forcepoint|"
+                          r"menlo security|skyhigh|cato networks|versa networks|island technology", re.I)
 
 
 @dataclass
 class Item:
-    key: str                         # stable row id: "cloud:<asset id>:<ip>", "range:<id>", "office:<hash>"
-    source: str                      # cloud, range, office
+    key: str                         # stable row id: "cloud:<asset id>:<ip>", "range:<id>", "office:<hash>", "fg:<link id>"
+    source: str                      # cloud, range, office, fortigate
     address: str | None = None       # an address or a range
     hostname: str | None = None      # an internet-facing name (a website, an API endpoint)
     name: str | None = None
@@ -60,15 +54,14 @@ class Item:
     netname: str | None = None
     block: str | None = None
     country: str | None = None
-    seen: str | None = None          # an office: when the EDR last saw a device behind it (ISO, GMT)
+    seen: str | None = None          # an office: when the EDR last saw a device behind it; a WAN link: when it was reported
+    tags: list[str] = field(default_factory=list)          # which sources saw it: CS, ZS, FG, AWS, AZ, OCI, Added
+    admin_access: list[str] = field(default_factory=list)  # a FortiGate WAN link: admin access allowed on it (https, ssh, fgfm...)
 
 
-def proxy(ip: str) -> bool:
-    try:
-        a = ipaddress.ip_address(ip)
-    except ValueError:
-        return False
-    return any(a in n for n in PROXY_RANGES)
+def proxy_owner(owner: str | None) -> bool:
+    """A block registered to a cloud security proxy: its users' traffic, not an office."""
+    return bool(owner and PROXY_OWNERS.search(owner))
 
 
 def check_range(text: str) -> str:
@@ -159,8 +152,9 @@ async def _ranges(db: AsyncSession) -> list[Item]:
 
 
 async def _offices(db: AsyncSession) -> list[Item]:
-    """Public addresses 3 or more people's devices go out from now (the EDR's view of each device's public address,
-    from devices it saw in the last FRESH: an older address may belong to someone else by now)."""
+    """Public addresses 3 or more people go out from now: the EDR's view of each device's public address (devices it
+    saw in the last FRESH: an older address may belong to someone else by now), and Zscaler's real client ISP address
+    (api/core/surface_sources.py, last 24 hours)."""
     from api.models.attack_surface import EgressDecision
     from api.models.device import Device
     now_on = (Device.public_ip_hash.is_not(None), Device.edr_last_seen >= datetime.now(timezone.utc) - FRESH)
@@ -168,34 +162,80 @@ async def _offices(db: AsyncSession) -> list[Item]:
         select(Device.public_ip_hash, func.count(func.distinct(Device.last_login_user_hash)), func.count(), func.max(Device.edr_last_seen))
         .where(*now_on).group_by(Device.public_ip_hash)
         .having(func.count(func.distinct(Device.last_login_user_hash)) >= SHARED_MIN))).all()
-    if not groups:
+    from api.core import surface_sources
+    zs = {z.ip_hash: z for z in await surface_sources.current(db)}
+    if not groups and not zs:
         return []
-    hashes = [g[0] for g in groups]
+    hashes = list({g[0] for g in groups} | set(zs))
     ips = dict((await db.execute(select(Device.public_ip_hash, func.min(Device.public_ip))
                                  .where(*now_on, Device.public_ip_hash.in_(hashes)).group_by(Device.public_ip_hash))).all())
     decided = dict((await db.execute(select(EgressDecision.ip_hash, EgressDecision.ours)
                                      .where(EgressDecision.ip_hash.in_(hashes)))).all())
-    out = []
+    out = {}
     for h, people, devices, seen in groups:
         ip = ips.get(h)
-        if not ip or proxy(str(ip)):
+        if not ip:
             continue
-        out.append(Item(key=f"office:{h}", source="office", address=str(ip), name="Shared by people's devices (an office)",
-                        kind="office", people=int(people), devices=int(devices), ours=decided.get(h, True), ref=h,
-                        seen=seen.isoformat() if seen else None))
+        out[h] = Item(key=f"office:{h}", source="office", address=str(ip), name="Shared by people's devices (an office)",
+                      kind="office", people=int(people), devices=int(devices), ours=decided.get(h, True), ref=h, tags=["CS"],
+                      seen=seen.isoformat() if seen else None)
+    for h, z in zs.items():   # Zscaler's real client ISP address: the same people may be counted by both, so the larger count
+        seen = z.seen_at.isoformat() if z.seen_at else None
+        if h in out:
+            o = out[h]
+            o.people, o.seen = max(o.people or 0, z.people), max(filter(None, [o.seen, seen]), default=None)
+            _tag(o, "ZS")
+        else:
+            out[h] = Item(key=f"office:{h}", source="office", address=str(z.ip), name="Shared by people's devices (an office)",
+                          kind="office", people=z.people, ours=decided.get(h, True), ref=h, tags=["ZS"], seen=seen)
+    return list(out.values())
+
+
+CLOUD_TAG = {"aws": "AWS", "azure": "AZ", "oci": "OCI", "gcp": "GCP"}
+TAGS = ("CS", "ZS", "FG", "AWS", "AZ", "OCI", "GCP", "Added")
+
+
+def _tag(i: Item, t: str) -> None:
+    if t not in i.tags:
+        i.tags.append(t)
+
+
+async def _fortigates(db: AsyncSession) -> list[Item]:
+    """FortiGate WAN links with a public address the FortiGate reported recently (live only, api/core/fortigate.py)."""
+    from api.core import fortigate
+    out = []
+    for g, ln in await fortigate.live_links(db):
+        what = " ".join(filter(None, [ln.type if ln.type not in (None, "physical") else None, ln.mode]))
+        out.append(Item(key=f"fg:{ln.id}", source="fortigate", address=ln.address, kind="wan", tags=["FG"],
+                        name=f"{g.name or g.serial} {ln.name}" + (f" ({ln.alias})" if ln.alias else ""),
+                        provider="fortigate", account=g.adom, region=what or None,
+                        admin_access=fortigate.admin_on(ln), seen=ln.seen_at.isoformat() if ln.seen_at else None))
     return out
 
 
-def _merge(cloud: list[Item], ranges: list[Item], offices: list[Item]) -> list[Item]:
-    """An office address inside a listed range or cloud address adds its people to that row instead of its own."""
+def _merge(cloud: list[Item], ranges: list[Item], offices: list[Item], wans: list[Item] | None = None) -> list[Item]:
+    """An office address that is a FortiGate link, a cloud address or inside a listed range adds its people (and its
+    sources' tags) to that row instead of a row of its own; a FortiGate link inside a listed range keeps its own row
+    and is tagged Added."""
+    wans = wans or []
+    for c in cloud:
+        _tag(c, CLOUD_TAG.get(c.provider or "", (c.provider or "cloud").upper()))
+    for r in ranges:
+        _tag(r, "Added")
     nets = [(ipaddress.ip_network(r.address, strict=False), r) for r in ranges if r.address]
-    by_ip = {c.address: c for c in cloud if c.address}
-    out = list(cloud) + list(ranges)
+    for w in wans:
+        if any(ipaddress.ip_address(w.address) in n for n, _ in nets):
+            _tag(w, "Added")
+    by_ip = {**{c.address: c for c in cloud if c.address}, **{w.address: w for w in wans}}
+    out = list(cloud) + list(wans) + list(ranges)
     for o in offices:
         a = ipaddress.ip_address(o.address)
         host = by_ip.get(o.address) or next((r for n, r in nets if a in n), None)
         if host is not None and o.ours:
             host.people, host.devices = (host.people or 0) + (o.people or 0), (host.devices or 0) + (o.devices or 0)
+            host.seen = max(filter(None, [host.seen, o.seen]), default=None)
+            for t in o.tags:
+                _tag(host, t)
             continue
         out.append(o)
     return out
@@ -204,13 +244,16 @@ def _merge(cloud: list[Item], ranges: list[Item], offices: list[Item]) -> list[I
 async def build(db: AsyncSession) -> list[dict]:
     """The whole list, monitored first (most people, then internet-open ports), then what was marked not ours."""
     from api.enrichment import rdap
-    items = _merge(await _cloud(db), await _ranges(db), await _offices(db))
+    items = _merge(await _cloud(db), await _ranges(db), await _offices(db), await _fortigates(db))
     nets = await rdap.known(db)
     for i in items:
         hit = rdap.covering(nets, first_address(i.address)) if i.address else None
         if hit and hit["owner"]:
             i.owner, i.netname, i.block, i.country = hit["owner"], hit["netname"], hit["block"], hit["country"]
-    items.sort(key=lambda i: (not i.ours, -(i.people or 0), -len(i.internet_ports), i.source, i.address or i.hostname or ""))
+    # an "office" behind a cloud security proxy is the proxy's egress (the EDR often reports it for tunneled devices)
+    items = [i for i in items if not (i.source == "office" and proxy_owner(i.owner))]
+    items.sort(key=lambda i: (not i.ours, -len(i.admin_access), -(i.people or 0), -len(i.internet_ports), i.source,
+                              i.address or i.hostname or ""))
     return [asdict(i) for i in items]
 
 
@@ -218,4 +261,6 @@ def summary(items: list[dict]) -> dict:
     ours = [i for i in items if i["ours"]]
     return {"total": len(ours), "cloud": sum(1 for i in ours if i["source"] == "cloud"),
             "ranges": sum(1 for i in ours if i["source"] == "range"), "offices": sum(1 for i in ours if i["source"] == "office"),
-            "internet_ports": sum(1 for i in ours if i["internet_ports"]), "not_ours": len(items) - len(ours)}
+            "internet_ports": sum(1 for i in ours if i["internet_ports"] or i["admin_access"]), "not_ours": len(items) - len(ours),
+            "wan_links": sum(1 for i in ours if i["source"] == "fortigate"),
+            "admin_on_wan": sum(1 for i in ours if i["admin_access"])}

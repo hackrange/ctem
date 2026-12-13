@@ -381,7 +381,7 @@ class SplunkBatch(_Batch):
     indexes: list[SplunkIndex] | None = Field(None, max_length=1000)
 
 
-Kind = Literal["ldap", "rapid7_console", "crowdstrike", "splunk", "netprobe"]
+Kind = Literal["ldap", "rapid7_console", "crowdstrike", "splunk", "netprobe", "fortimanager"]
 PublicKey = Annotated[str, StringConstraints(min_length=200, max_length=4096, pattern=r"^-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----\s*$")]
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
@@ -454,3 +454,4 @@ class NetProbeBatch(_Batch):
 
 
 from api.collector.schemas_r7 import R7Asset, R7Vuln, Rapid7Batch  # noqa: E402,F401  (moved; kept importable here)
+from api.collector.schemas_fg import FgDevice, FgLink, FortiManagerBatch  # noqa: E402,F401

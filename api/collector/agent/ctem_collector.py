@@ -30,7 +30,7 @@ TICK = 5 * 60
 SPOOL_MAX_AGE = 7 * 86400
 MAX_BODY = 768 * 1024  # load balancers commonly stop at 1 MB
 ACTIONS = "alert_actions"   # not a source: CrowdStrike alert updates made in CTEM, every tick
-REPINNABLE = ("ldap", "rapid7_console", "splunk")   # sources whose certificate can be pinned on approve
+REPINNABLE = ("ldap", "rapid7_console", "splunk", "fortimanager")   # sources whose certificate can be pinned on approve
 
 
 def _state(update=None, kind=None):
@@ -272,6 +272,32 @@ def probe(dry_run):
     return 0
 
 
+def fortimanager_check():
+    """Read-only check of the approved FortiManager source with this box's key; prints counts and shapes, ships nothing."""
+    import collector_fortimanager as fm
+    sh = core.Shipper()
+    sh.checkin()
+    m = next((x for x in sh.modules() if x["kind"] == "fortimanager"), None)
+    if m is None:
+        cc.say("  FortiManager isn't enabled for this shipper in CTEM")
+        return 1
+    s = sh.settings_for(m)
+    if s is None:
+        cc.say("  its destination changed in CTEM; run `open-ctem-collector approve` first")
+        return 1
+    secrets, problems = sh.secrets()
+    key = secrets.get("fortimanager", {})
+    if "fortimanager" in problems or "api_key" not in key:
+        cc.say(f"  {problems.get('fortimanager') or 'no FortiManager API key set in CTEM yet'}")
+        return 1
+    try:
+        fm.check(s, key, cc.say)
+        return 0
+    except Exception as e:  # noqa: BLE001 -- say what failed, briefly
+        cc.say(f"  FortiManager check failed: {cc.short_error(e)}")
+        return 1
+
+
 def daemon():
     """Docker mode: no cron in the container, so tick here, each source in its own process (side by side)."""
     import subprocess  # nosec B404 - runs this same script, fixed arguments
@@ -340,6 +366,7 @@ def main(argv=None):
     sub.add_parser("daemon")
     pr = sub.add_parser("probe", help="network discovery: show what it would touch (--dry-run) or run it now")
     pr.add_argument("--dry-run", action="store_true", help="list the addresses and ports, probe nothing")
+    sub.add_parser("fortimanager-check", help="FortiManager: what the API admin can read (counts and shapes only; sends nothing to CTEM)")
     args = p.parse_args(argv)
     cc.say(f"open-ctem shipper {core.AGENT_VERSION}")   # first line of every command, run and log
     if args.cmd in ("setup", "approve", "secrets", "set-url"):
@@ -369,6 +396,8 @@ def main(argv=None):
         return run(args.force, args.only)
     if args.cmd == "probe":
         return probe(args.dry_run)
+    if args.cmd == "fortimanager-check":
+        return fortimanager_check()
     return daemon() if args.cmd == "daemon" else test()
 
 

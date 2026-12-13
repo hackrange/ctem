@@ -29,6 +29,9 @@ _TECH = re.compile(r"^T\d{4}(?:\.\d{3})?$")
 _TACTIC = re.compile(r"^TA\d{4}$")
 _WORD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()/+:-]{1,58}[A-Za-z0-9)]$")
 _PERSONAL = re.compile(r"[\\@]|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9a-f]{12,}\b", re.I)   # DOMAIN\user, mail, IPs, ids
+# A regex escape in a Splunk rule (\s, \., \x40, \\) is not a DOMAIN\user name: taken out before the check, so a backslash
+# left over (CORP\jdoe) is still refused; a mailbox or address written with \x40 or \. is checked decoded
+_SPL_ESCAPE = re.compile(r"\\x[0-9a-f]{2}|\\[\\\"'.*+?()\[\]{}|^$/sdwbSDWBntr0-9-]")
 _IMAGE = re.compile(r"^[a-z0-9][a-z0-9 ._()+-]{0,62}$")   # a process file name (powershell.exe, bash), never a path
 _FRAGMENT = re.compile(r"^[\x20-\x7e]{2,80}$")              # a piece of a command line, printable
 # Command fragments may hold \ and @ (a WebDAV path is \\host@SSL\...), but never an address, a mailbox or an id
@@ -153,7 +156,8 @@ def validate(kind: str, match: dict, names: set[str] | None = None) -> dict:
     if kind == "splunk":
         from api.hunt.spl_guard import vet_spl
         spl = str(match.get("spl") or "").strip()
-        if not spl or _PERSONAL.search(spl) or any(n and re.search(rf"\b{re.escape(n)}\b", spl, re.I) for n in names):
+        plain = re.sub(r"(?i)\\x40", "@", spl).replace("\\.", ".")   # an escaped mailbox or address is still one
+        if not spl or _PERSONAL.search(_SPL_ESCAPE.sub(" ", spl)) or _NOT_GENERIC.search(plain) or any(n and re.search(rf"\b{re.escape(n)}\b", spl, re.I) for n in names):
             raise ValueError("a Splunk rule must be generic: no host, user, account or address in it")
         vet_spl(spl)   # read-only, bounded, or it raises
         out = {"spl": spl[:2000], "min_rows": min(max(int(match.get("min_rows") or 1), 1), 100000)}

@@ -12,7 +12,7 @@ NAMES = {
     "tanium": "Tanium", "servicenow": "ServiceNow", "snyk": "Snyk", "github_advanced": "GitHub Advanced Security",
     "forgerepo": "Forgejo / Gitea", "github_code_review": "GitHub Code Review", "anthropic": "Anthropic Claude",
     "openai": "OpenAI", "custom_ai": "Custom AI (OpenAI-compatible)", "bedrock": "Amazon Bedrock", "gcr_ai": "GitHub Code Review AI", "zscaler": "Zscaler",
-    "fairtprm": "FairTPRM", "netprobe": "Network discovery", "email": "Email", "aws": "AWS", "azure": "Azure",
+    "fairtprm": "FairTPRM", "netprobe": "Network discovery", "fortimanager": "FortiManager", "email": "Email", "aws": "AWS", "azure": "Azure",
     "oci": "Oracle Cloud OCI", "okta": "Okta", "persona": "Persona", "twilio": "Twilio", "manual": "Manual entry",
     "ups": "UPS", "fedex": "FedEx", "usps": "USPS", "dhl": "DHL",
 }
@@ -26,7 +26,7 @@ MENU = {**NAMES, "email": "Email (SMTP or Microsoft 365)", "github_code_review":
         "usps": "USPS (shipment tracking; read only)", "dhl": "DHL (shipment tracking; read only)"}
 
 # never added by hand: the legacy "ai" slug and the shipper's own network discovery
-HIDDEN = {"ai", "netprobe"}
+HIDDEN = {"ai", "netprobe", "fortimanager"}   # FortiManager: a shipper source (Settings > Shippers)
 
 
 def name(slug: str | None) -> str:

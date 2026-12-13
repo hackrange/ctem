@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% set active_nav = 'attack-surface' %}
 
-{% block title %}Attack Surface -- open-ctem{% endblock %}
+{% block title %}External Attack Surface -- open-ctem{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-header__title">Attack Surface</h1>
-    <p class="page-header__sub">Every public address and internet-facing name: from the cloud connectors, the ranges you add, and the addresses several people's devices go out from (offices)</p>
+    <h1 class="page-header__title">External IP Addresses</h1>
+    <p class="page-header__sub">External Attack Surface (EAS). Every public address and internet-facing name: the cloud connectors, FortiGate WAN links (live), the ranges you add, and the addresses several people go out from now (offices)</p>
   </div>
 </div>
 
@@ -38,8 +38,21 @@
       <option value="cloud">Cloud</option>
       <option value="range">Ranges added</option>
       <option value="office">Offices (shared addresses)</option>
+      <option value="fortigate">FortiGate WAN links (live)</option>
       <option value="not_ours">Marked not ours</option>
     </select>
+    <select id="as-tag" class="filter-select" style="max-width:12em;min-width:0" aria-label="Source">
+      <option value="">Any source</option>
+      <option value="CS">CS: CrowdStrike</option>
+      <option value="ZS">ZS: Zscaler</option>
+      <option value="FG">FG: FortiGate</option>
+      <option value="AWS">AWS</option>
+      <option value="AZ">AZ: Azure</option>
+      <option value="OCI">OCI</option>
+      <option value="Added">Added by hand</option>
+    </select>
+    <label class="text-sm" style="display:flex;gap:4px;align-items:center" title="Only rows no other source confirms">
+      <input type="checkbox" id="as-only"> only this source</label>
   </div>
   <div id="as-table"></div>
 </div>

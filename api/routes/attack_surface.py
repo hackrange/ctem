@@ -21,7 +21,8 @@ from api.models.user import User
 router = APIRouter(prefix="/api/v1/attack-surface", tags=["attack-surface"])
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
-_SOURCE = Query(None, pattern="^(cloud|range|office|not_ours|open)$")
+_SOURCE = Query(None, pattern="^(cloud|range|office|fortigate|not_ours|open)$")
+_TAG = Query(None, pattern="^(CS|ZS|FG|AWS|AZ|OCI|GCP|Added)$")
 
 
 class RangesBody(BaseModel):
@@ -39,15 +40,17 @@ def _audit(db: AsyncSession, u: User, action: str, rid: str, detail: str) -> Non
                     resource_type="attack_surface", resource_id=rid[:64], detail=detail[:300]))
 
 
-def _filter(items: list[dict], show: str | None, q: str | None) -> list[dict]:
+def _filter(items: list[dict], show: str | None, q: str | None, tag: str | None = None, only: bool = False) -> list[dict]:
     if show == "not_ours":
         items = [i for i in items if not i["ours"]]
     else:
         items = [i for i in items if i["ours"]]
         if show == "open":
-            items = [i for i in items if i["internet_ports"]]
+            items = [i for i in items if i["internet_ports"] or i["admin_access"]]
         elif show:
             items = [i for i in items if i["source"] == show]
+    if tag:
+        items = [i for i in items if (i["tags"] == [tag] if only else tag in i["tags"])]
     if q:
         needle = q.strip().lower()
         items = [i for i in items if any(needle in str(i.get(k) or "").lower()
@@ -58,25 +61,29 @@ def _filter(items: list[dict], show: str | None, q: str | None) -> list[dict]:
 @router.get("")
 async def surface_list(u: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session),
                        show: str | None = _SOURCE, q: str | None = Query(None, max_length=128),
+                       tag: str | None = _TAG, only: bool = False,
                        limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000)):
-    items = await surf.build(db)
-    rows = _filter(items, show, q)
     from api.auth.role_grants import can
-    return {"summary": surf.summary(items), "items": rows[offset:offset + limit], "total": len(rows),
+    from api.core import fortigate
+    items = await surf.build(db)
+    rows = _filter(items, show, q, tag, only)
+    return {"summary": {**surf.summary(items), **await fortigate.counts(db)}, "items": rows[offset:offset + limit], "total": len(rows),
             "limit": limit, "offset": offset, "can_manage": can(u, "cloud.surface")}
 
 
 @router.get("/export")
 async def surface_export(_: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session),
-                         show: str | None = _SOURCE, q: str | None = Query(None, max_length=128)):
-    rows = _filter(await surf.build(db), show, q)
+                         show: str | None = _SOURCE, q: str | None = Query(None, max_length=128),
+                         tag: str | None = _TAG, only: bool = False):
+    rows = _filter(await surf.build(db), show, q, tag, only)
     header = ["Address", "Hostname", "Source", "Name", "Provider", "Account", "Region", "Kind", "Open to the internet",
-              "People", "Devices", "Ours", "Registered to", "Network name", "Block", "Country", "Last seen (GMT)"]
+              "People", "Devices", "Ours", "Registered to", "Network name", "Block", "Country", "Last seen (GMT)", "Sources",
+              "Admin access on it"]
 
     async def fetch(offset: int, limit: int) -> list[list]:
         return [[i["address"], i["hostname"], i["source"], i["name"], i["provider"], i["account"], i["region"], i["kind"],
                  " ".join(i["internet_ports"]), i["people"], i["devices"], i["ours"], i["owner"], i["netname"], i["block"],
-                 i["country"], i["seen"]] for i in rows[offset:offset + limit]]
+                 i["country"], i["seen"], " ".join(i["tags"]), " ".join(i["admin_access"])] for i in rows[offset:offset + limit]]
 
     return await csv_paged_response("attack-surface", header, fetch)
 

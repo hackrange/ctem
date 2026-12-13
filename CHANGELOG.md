@@ -7,6 +7,24 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.95.0] - 2026-12-13
+
+### Added
+- **FortiManager on the shipper** (shipper 1.10.0, Settings > Shippers): every managed FortiGate and the **live** address of each WAN link, read through FortiManager.
+  - Reads only. JSON-RPC `get` on the device list and each FortiGate's interface and admin-port settings, and FortiManager's proxy with action `get` on the FortiGate's interface status page. The box refuses every other call before it is sent: no set, add, update or delete, no workspace lock, install or script, nothing else through the proxy.
+  - Live addresses only: a DHCP, PPPoE, LTE or Starlink link's address comes from what the FortiGate reports now, never from saved settings. A FortiGate that doesn't answer is shown as offline with no addresses, and a link it stops reporting drops off at the end of the run.
+  - Each link shows the admin access its settings allow on it (HTTPS, SSH, FGFM, HTTP, Telnet, SNMP); a WAN link that allows admin access is counted as open to the internet.
+  - Device passwords and keys FortiManager holds are never requested. The API key is sealed to the shipper like its other secrets, sent in the Authorization header only, and the FortiManager address and ADOMs need approval on the box.
+  - `open-ctem-collector fortimanager-check` on the box shows what the API admin can read (version, ADOM and FortiGate counts, the shape of one live answer) without sending anything to CTEM.
+- **Attack Surface: source tags.** Every row shows which sources saw it: CS (EDR), ZS (Zscaler), FG (FortiGate), AWS, AZ, OCI, Added. Filter by a tag, or by "only this source" to find, for example, WAN links no person's device reports through.
+- **Attack Surface: offices from Zscaler.** The real client ISP address Zscaler logs for each person (ZIA web and ZPA app logs in Splunk, as Zscaler's Splunk add-on names them) counts toward an office alongside the EDR's view, once an hour over the last 24 hours. Only the address, the number of people and when it was last seen are kept, never who. Zscaler's own egress and proxy addresses never count.
+- An office address that is a FortiGate WAN link folds into that link's row with its people and tags. A FortiGate link inside a range an admin added is tagged Added.
+
+### Changed
+- Attack Surface: a cloud security proxy's egress is recognized by who the regional registries say holds the address (Zscaler, Netskope, Cloudflare, Palo Alto Networks, Cisco Umbrella and similar), not a built-in list of ranges, so a provider's new ranges are left out of offices too. An office address waits for its registration lookup before it can be told apart.
+- Attack Surface has its own sidebar section, EAS (External Attack Surface): External IP Addresses, with Offices, Firewall WAN Links, Cloud and Open to the Internet opening the list already filtered. The page is titled External IP Addresses.
+- Threat Curated Rules: a Splunk rule may use regular expression escapes (`\s`, `\.`, `\x40`, `\\`), so rules that parse fields with `rex` and `match()` can be saved. A rule is still refused when it holds a `DOMAIN\user` name, a mailbox, an address or an id, including one written with escapes (`\x40` for @, `\.` for a dot).
+
 ## [1.94.0] - 2026-12-13
 
 ### Added

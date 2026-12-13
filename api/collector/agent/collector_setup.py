@@ -11,7 +11,8 @@ import collector_core as core
 import collector_crypto as crypto
 
 QUESTIONS = {"ldap": "Ship LDAP / Active Directory data?", "rapid7_console": "Ship Rapid7 InsightVM console data?",
-             "crowdstrike": "Ship CrowdStrike Falcon data?", "splunk": "Ship local Splunk data?"}
+             "crowdstrike": "Ship CrowdStrike Falcon data?", "splunk": "Ship local Splunk data?",
+             "fortimanager": "Ship FortiGate WAN links from FortiManager?"}
 SCHEDULES = ("15", "30", "60", "120", "240", "360", "720", "1440")
 SVC_GROUP = "octem-collector"
 CTEM_CA = "ctem-ca.pem"   # CTEM's own certificate, trusted here after its fingerprint was confirmed

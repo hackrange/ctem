@@ -41,3 +41,15 @@ class SurfaceNetwork(Base, UUIDPrimaryKey):
     country: Mapped[str | None] = mapped_column(String(8))
     registry: Mapped[str | None] = mapped_column(String(8))     # ARIN, RIPE, APNIC, LACNIC, AFRINIC
     looked_up_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class SharedEgress(Base, UUIDPrimaryKey):
+    """A real client ISP address 3 or more people used in the last 24 hours, from a source other than the EDR
+    (api/core/surface_sources.py): Zscaler's client public address. Replaced on every run: current only."""
+    __tablename__ = "surface_shared_egress"
+
+    source: Mapped[str] = mapped_column(String(8), nullable=False, index=True)     # ZS
+    ip: Mapped[str] = mapped_column(EncryptedString, nullable=False)
+    ip_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)    # search_hash, to match the EDR's
+    people: Mapped[int] = mapped_column(nullable=False)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

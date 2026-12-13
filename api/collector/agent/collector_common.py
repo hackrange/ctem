@@ -235,7 +235,9 @@ def url_json(method, url, headers=None, body=None, form=None, cafile=None, timeo
 DEST_KEYS = {"ldap": ("host", "port", "tls"), "rapid7_console": ("host", "port"),
              "crowdstrike": ("cloud",), "splunk": ("host", "port", "query"),
              # what the network probe may touch and how: only ever changed with a yes on the box
-             "netprobe": ("exclude_cidrs", "ports", "sweep_subnets")}
+             "netprobe": ("exclude_cidrs", "ports", "sweep_subnets"),
+             # where the API key goes and which ADOMs it reads
+             "fortimanager": ("host", "port", "adoms")}
 
 
 # Destinations added later count only once set (each anchor key with the keys that go with it), so existing

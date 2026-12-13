@@ -23,12 +23,12 @@ _RATE_PER_MIN = 600
 
 # Which integration vendors a collector is allowed to feed, and the push kind for each
 KIND_FOR_VENDOR = {Vendor.ldap: "ldap", Vendor.rapid7_insightvm: "rapid7_console", Vendor.crowdstrike: "crowdstrike",
-                   Vendor.splunk: "splunk", Vendor.netprobe: "netprobe"}
+                   Vendor.splunk: "splunk", Vendor.netprobe: "netprobe", Vendor.fortimanager: "fortimanager"}
 
 
 VENDOR_FOR_KIND = {k: v for v, k in KIND_FOR_VENDOR.items()}
 _KIND_LABEL = {"ldap": "LDAP", "rapid7_console": "Rapid7 InsightVM console", "crowdstrike": "CrowdStrike Falcon",
-               "splunk": "Splunk", "netprobe": "Network discovery"}
+               "splunk": "Splunk", "netprobe": "Network discovery", "fortimanager": "FortiManager"}
 
 
 def hash_secret(raw: str) -> str:
@@ -136,6 +136,9 @@ async def track_run(db: AsyncSession, cfg: IntegrationConfig, run_id: str, count
     if final:
         job.status, job.finished_at = SyncStatus.success, now
         cfg.last_sync_at, cfg.last_sync_status, cfg.last_sync_error = now, SyncStatus.success, job.error_message
+        if KIND_FOR_VENDOR.get(cfg.vendor) == "fortimanager":   # live only: what this run didn't report is gone
+            from api.core import fortigate
+            await fortigate.finish(db, str(cfg.id), run_id)
         if KIND_FOR_VENDOR.get(cfg.vendor) == "crowdstrike" and job.started_at:
             await _crowdstrike_finished(db, cfg, run_id, job.started_at)
         if KIND_FOR_VENDOR.get(cfg.vendor) == "rapid7_console" and job.started_at:
@@ -170,6 +173,9 @@ async def _crowdstrike_finished(db: AsyncSession, cfg: IntegrationConfig, run_id
 
 async def apply_batch(db: AsyncSession, batch: LdapBatch | Rapid7Batch | CrowdStrikeBatch | SplunkBatch,
                       integration_id: str | None = None) -> int:
+    if getattr(batch, "kind", None) == "fortimanager":
+        from api.core import fortigate
+        return await fortigate.apply(db, str(integration_id), str(batch.run_id), [d.model_dump() for d in batch.devices])
     if getattr(batch, "kind", None) == "netprobe":
         from api.core import netprobe
         return await netprobe.apply(db, [p.model_dump() for p in batch.probes])

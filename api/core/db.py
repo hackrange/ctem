@@ -78,6 +78,7 @@ async def init_db() -> None:
     import api.models.hunt_data     # noqa: F401
     import api.models.cloud         # noqa: F401
     import api.models.attack_surface   # noqa: F401 -- External Attack Surface ranges and egress decisions
+    import api.models.fortigate   # noqa: F401 -- FortiGates and their live WAN links (FortiManager)
     import api.models.utilization   # noqa: F401
     import api.models.snapshot      # noqa: F401
     import api.models.threat_rule   # noqa: F401
@@ -342,6 +343,7 @@ def init_db_worker() -> None:
     import api.models.hunt_data     # noqa: F401
     import api.models.cloud         # noqa: F401
     import api.models.attack_surface   # noqa: F401 -- External Attack Surface ranges and egress decisions
+    import api.models.fortigate   # noqa: F401 -- FortiGates and their live WAN links (FortiManager)
     import api.models.utilization   # noqa: F401
     import api.models.snapshot      # noqa: F401
     import api.models.threat_rule   # noqa: F401

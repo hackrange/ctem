@@ -16,7 +16,7 @@ from api.collector import ingest, service
 from api.collector.profile import key_fingerprint
 from api.collector.schemas import (
     CheckinRequest, CrowdStrikeBatch, EnrollRequest, LdapBatch, LoginCheckRequest, LoginEnrollRequest, Rapid7Batch,
-    NetProbeBatch, SecretsUpload, SplunkBatch,
+    FortiManagerBatch, NetProbeBatch, SecretsUpload, SplunkBatch,
 )
 from api.core.db import get_session
 from api.models.collector import CollectorEnrollment, CollectorProfile, CollectorToken
@@ -29,7 +29,7 @@ _MAX_BODY = 8 * 1024 * 1024
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
-_Batch = TypeAdapter(Annotated[Union[LdapBatch, Rapid7Batch, CrowdStrikeBatch, SplunkBatch, NetProbeBatch], Field(discriminator="kind")])
+_Batch = TypeAdapter(Annotated[Union[LdapBatch, Rapid7Batch, CrowdStrikeBatch, SplunkBatch, NetProbeBatch, FortiManagerBatch], Field(discriminator="kind")])
 
 
 async def _json_body(request: Request, model):

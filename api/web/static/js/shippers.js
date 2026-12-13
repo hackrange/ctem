@@ -51,6 +51,13 @@ const SOURCES = {
     { key: 'concurrency', label: 'Hosts at a time', type: 'number', ph: '32' },
     { key: 'max_hosts', label: 'Most addresses per run', type: 'number', ph: '4096' },
   ], secrets: {} },
+  fortimanager: { label: 'FortiManager (FortiGate WAN links, read only; shipper 1.10.0+)', fields: [
+    { key: 'host', label: 'FortiManager host', ph: 'fmg001.acme.example', req: true },
+    { key: 'port', label: 'Port', type: 'number', ph: '443' },
+    { key: 'adoms', label: 'ADOMs (comma separated; blank = every ADOM the API admin can see)', ph: 'root, Stores', wide: true },
+    { key: 'batch_size', label: 'FortiGates per live status call', type: 'number', ph: '25' },
+    { key: 'live_timeout', label: 'Seconds to wait for each FortiGate', type: 'number', ph: '30' },
+  ], secrets: { api_key: 'API key (a read-only REST API admin)' } },
 };
 
 // Each source can run on its own clock; blank follows the shipper's schedule

@@ -1,6 +1,6 @@
-"""External Attack Surface, once a day: who each public address's network block is registered to (RDAP,
-api/enrichment/rdap.py), for the addresses on the list that no fresh lookup covers yet. Off with the other public
-feeds (threat_feeds_enabled)."""
+"""External Attack Surface jobs: once a day, who each public address's network block is registered to (RDAP,
+api/enrichment/rdap.py; off with the other public feeds); once an hour, the shared client ISP addresses Zscaler logs
+in Splunk (api/core/surface_sources.py)."""
 from __future__ import annotations
 
 import asyncio
@@ -11,6 +11,23 @@ from api.core.tasks import celery_app
 
 celery_app.conf.beat_schedule["surface-registrations"] = {"task": "api.core.tasks_surface.registrations",
                                                           "schedule": crontab(hour=2, minute=20), "options": {"expires": 7200}}
+
+
+# Shared egress beyond the EDR (Zscaler's client ISP address, from Splunk), hourly: offices are current, not history
+celery_app.conf.beat_schedule["surface-shared-egress"] = {"task": "api.core.tasks_surface.shared_egress",
+                                                          "schedule": crontab(minute=35), "options": {"expires": 3000}}
+
+
+@celery_app.task(name="api.core.tasks_surface.shared_egress", ignore_result=True, time_limit=900, soft_time_limit=840)
+def shared_egress():
+    asyncio.run(_egress())
+
+
+async def _egress():
+    from api.core import surface_sources
+    from api.core.db import session_scope
+    async with session_scope() as db:
+        return await surface_sources.zscaler(db)
 
 
 @celery_app.task(name="api.core.tasks_surface.registrations", ignore_result=True, time_limit=3600, soft_time_limit=3300)
