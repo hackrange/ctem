@@ -69,6 +69,18 @@ class IncidentEntry(Base, UUIDPrimaryKey):
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class IncidentUpdate(Base, UUIDPrimaryKey):
+    """A Leadership Status update: what an executive is told, as saved by a person (api/core/incident_update.py)."""
+    __tablename__ = "incident_updates"
+
+    incident_id: Mapped[str] = mapped_column(String(36), ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, index=True)
+    status: Mapped[str | None] = mapped_column(String(16))       # Investigating, Contained, ... Resolved
+    text: Mapped[str] = mapped_column(EncryptedString("incident_updates.text"), nullable=False)
+    ai_drafted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    author: Mapped[str] = mapped_column(String(150), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False, index=True)
+
+
 class IncidentFile(Base, UUIDPrimaryKey):
     __tablename__ = "incident_files"
 

@@ -162,7 +162,10 @@
     } else {
       $('al-actions').innerHTML = pdf;
     }
-    if (a.can_incident) {
+    if (a.can_incident && (a.incidents || []).length) {
+      const inc = a.incidents[0], more = a.incidents.length - 1;
+      $('al-actions').insertAdjacentHTML('beforeend', ` <a class="btn btn--ghost btn--sm" href="/threat/incidents/${encodeURIComponent(inc.id)}" title="${esc(inc.title)} (${esc(inc.status)})">Open Cyber Incident</a>${more > 0 ? ` <a class="dt-link text-sm" href="/threat/incidents">${esc(more)} more</a>` : ''}`);
+    } else if (a.can_incident) {
       const q = new URLSearchParams({ alert: a.id, title: String(a.title || 'Alert').slice(0, 200),
         severity: ['critical', 'high', 'medium', 'low'].includes(a.severity) ? a.severity : 'medium' });
       $('al-actions').insertAdjacentHTML('beforeend', ` <a class="btn btn--ghost btn--sm" href="/threat/incidents?${esc(q.toString())}">Make a Cyber Incident</a>`);

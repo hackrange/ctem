@@ -7,6 +7,22 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.102.0] - 2026-12-13
+
+### Added
+- Cyber Incidents: a Leadership Status tab with short, factual updates an executive can be given when they ask where an incident stands. It shows the latest update and earlier ones, each with who saved it and when, whether AI drafted it, and Copy and Remove (the author or an administrator only).
+- With an AI integration enabled, Generate update drafts one from the incident's own record: title, summary, severity, status, phase, and each task, note and finding with its phase and state.
+  - Nothing is saved until a person reviews it and saves it.
+  - The draft is laid out as overall status, what happened, actions taken, next steps and business impact, in under 170 words.
+  - Before the record is sent to the AI, IP addresses, email addresses and file hashes are replaced with placeholders.
+- Every saved update is held to house style on the server, whoever wrote it: US English (common UK spellings corrected), no em or en dashes, plain text. Drafting, saving and removing are in the incident's activity log.
+
+- Cyber Threats > alert: when a Cyber Incident was opened from the alert, the page offers Open Cyber Incident (open incidents first) instead of Make a Cyber Incident, for people who work incidents.
+
+### Changed
+- Serious findings added by hand read one fact per line (What, When, Who, Where, How, Outcome), with Why it matters as its own paragraph and one numbered next step per line. The hosts, people and addresses are added only while they fit the alert's 2000 characters. The Threat Hunt Watch page keeps a write-up's line breaks.
+- Cyber Incidents: Edit on a task, note, finding or evidence entry opens a full form in place of the entry instead of the browser's small prompt box. It has a text area sized to the text, a character count, and Save and Cancel; Ctrl+Enter saves and Esc cancels.
+
 ## [1.101.1] - 2026-12-13
 
 ### Fixed

@@ -133,6 +133,7 @@ async def get_threat_alert(
             "accepted_by": await _accepted_by(db, alert, hidden),
             "ctem_device": await _ctem_device(db, alert.get("device_id")),
             "can_incident": can(me, "incident.work"),
+            "incidents": await _incidents_for(db, me, alert["id"]),
             **await _updates(db, alert, everything)}
 
 
@@ -227,6 +228,19 @@ async def _with_risk(db: AsyncSession, me: User, alert: dict, out: dict) -> dict
         s = await get_threat_alert_summary(id=alert["id"], me=me, db=db)
         out = {**out, "risk": assess(alert, s, out, (await raw_item(db, alert["id"])).get("raw") or {})}
     return out
+
+
+async def _incidents_for(db: AsyncSession, me: User, alert_id: str) -> list[dict]:
+    """The Cyber Incidents opened from this alert, open ones first, for people who work incidents (incident.work). The
+    alert's id is inside each incident's encrypted origin, so the newest 500 incidents with one are read."""
+    if not can(me, "incident.work"):
+        return []
+    from api.models.incident import Incident
+    rows = (await db.execute(select(Incident).where(Incident.origin.isnot(None))
+                             .order_by(Incident.created_at.desc()).limit(500))).scalars()
+    found = [i for i in rows if isinstance(i.origin, dict) and (i.origin.get("alert") or {}).get("id") == alert_id]
+    found.sort(key=lambda i: i.status != "open")
+    return [{"id": i.id, "title": i.title, "status": i.status} for i in found[:5]]
 
 
 def _console_links(alert: dict, related: list[dict], everything: list[dict]) -> dict:

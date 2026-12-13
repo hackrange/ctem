@@ -52,8 +52,36 @@ def shape(item: dict, now: str) -> dict:
         raise ValueError("a kept finding needs a title and at least one evidence table")
     issue = issues[0]
     issue.pop("rule_draft", None)
+    issue["what_happened"] = lines(issue["what_happened"])[:1500]
     issue.update(key=_key(issue), first_noticed=now, kept=True, added_by=str(item.get("added_by") or "")[:64])
     return {"issue": issue, "lookups": lookups}
+
+
+_LABELS = r"(WHAT|WHEN|WHO|WHERE|HOW|OUTCOME|ALSO|WHY)"
+
+
+def lines(text: str) -> str:
+    """'WHAT: ... WHEN: ...' written in one run becomes one labeled line each (What:, When:, ...)."""
+    t = re.sub(rf"\s+(?={_LABELS}: )", "\n", str(text or "").strip())
+    return re.sub(rf"(?m)^{_LABELS}: ", lambda m: m.group(1).capitalize() + ": ", t)
+
+
+def describe(i: dict, cap: int = 2000) -> str:
+    """The alert's description: what happened one fact per line, why it matters, then one numbered step per line;
+    the hosts, people and addresses only while they fit (the alert keeps 2000 characters)."""
+    out = [lines(i["what_happened"])]
+    if i.get("why_it_matters"):
+        out += ["", "Why it matters: " + i["why_it_matters"]]
+    if i.get("what_to_do"):
+        out += ["", "Next steps:"] + [f"{n}. {x}" for n, x in enumerate(i["what_to_do"], 1)]
+    out += ["", "Full evidence: Threat Hunt > Watch."]
+    text = "\n".join(out)
+    who = i.get("involved") or {}
+    for label, f in (("Hosts", "hosts"), ("People", "users"), ("Addresses", "ips")):
+        line = f"{label}: " + ", ".join(who.get(f) or [])
+        if who.get(f) and len(text) + len(line) + 1 <= cap:
+            text += "\n" + line
+    return text[:cap]
 
 
 def alert(k: dict, extra: dict | None) -> tuple[str, dict]:
@@ -63,17 +91,12 @@ def alert(k: dict, extra: dict | None) -> tuple[str, dict]:
     times = sorted(t["time"] for t in i.get("timeline") or [] if len(t.get("time") or "") == 16)
     when = str(extra.get("detected_at") or "")   # when the activity was seen; else the latest step, never the oldest
     when = when if re.match(r"^\d{4}-\d\d-\d\d \d\d:\d\d$", when) else (times[-1] if times else "")
-    parts = [i["what_happened"], f"Why it matters: {i['why_it_matters']}" if i.get("why_it_matters") else "",
-             "Next: " + " ".join(f"{n}. {x}" for n, x in enumerate(i.get("what_to_do") or [], 1)),
-             "Full evidence: Threat Hunt > Watch.",   # the lists last: a long one is what gets cut at 2000 characters
-             "Hosts: " + ", ".join(who.get("hosts") or []) if who.get("hosts") else "",
-             "People: " + ", ".join(who.get("users") or []) if who.get("users") else "",
-             "Addresses: " + ", ".join(who.get("ips") or []) if who.get("ips") else ""]
+    desc = describe(i)
     tech = (i.get("attack") or [{}])[0]
     key = f"threat_alert_ctem_{i['key']}"
     return key, {"source": "open-ctem", "id": key, "title": i["title"], "severity": i["severity"], "status": "new",
                  "detected_at": when.replace(" ", "T") + ":00Z" if when else i["first_noticed"],
-                 "hostname": (who.get("hosts") or [None])[0], "description": "\n".join(p for p in parts if p)[:2000],
+                 "hostname": (who.get("hosts") or [None])[0], "description": desc,
                  "technique": tech.get("name"), "technique_id": tech.get("id"),
                  "tactic": str(extra.get("tactic") or "")[:128] or None, "tactic_id": str(extra.get("tactic_id") or "")[:8] or None,
                  "raw": {x: str(extra[x])[:253] for x in ("src", "dest", "user") if extra.get(x)}}

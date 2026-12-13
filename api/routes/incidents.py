@@ -63,6 +63,13 @@ class EntryNew(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
+class UpdateNew(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=3000)
+    status: Literal["Investigating", "Contained", "Eradicating", "Recovering", "Monitoring", "Resolved"] | None = None
+    ai_drafted: bool = False
+
+
 class EntryPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str | None = Field(None, min_length=1, max_length=4000)
@@ -304,6 +311,65 @@ async def remove_file(inc_id: str, file_id: str, me: User = Depends(require("inc
     await db.delete(f)
     await db.commit()
     await _audit(me, "incident.file.remove", inc.id, what, db)
+    return {"ok": True}
+
+
+def _update(u) -> dict:
+    return {"id": u.id, "status": u.status, "text": u.text, "ai_drafted": u.ai_drafted, "author": u.author,
+            "created_at": _iso(u.created_at)}
+
+
+@router.get("/{inc_id}/updates")
+async def list_updates(inc_id: str, _: User = Depends(require("incident.work")), db: AsyncSession = Depends(get_session)):
+    """Leadership Status: the saved updates, newest first, and whether an AI can draft one."""
+    from api.core import incident_update
+    inc = await _incident(db, inc_id)
+    return {"ai": await incident_update.ai_available(db), "updates": [_update(u) for u in await incident_update.updates(db, inc.id)]}
+
+
+@router.post("/{inc_id}/updates/draft")
+async def draft_update(inc_id: str, me: User = Depends(require("incident.work")), db: AsyncSession = Depends(get_session)):
+    """An AI draft of a leadership update from the incident's record; nothing is saved until a person saves it."""
+    from api.core import incident_update
+    inc = await _incident(db, inc_id)
+    entries = list((await db.execute(select(IncidentEntry).where(IncidentEntry.incident_id == inc.id))).scalars())
+    out = await incident_update.draft(db, inc, entries)
+    if out.get("available") and out.get("text"):
+        await _audit(me, "incident.update.draft", inc.id, "AI drafted a leadership update", db)
+        await db.commit()
+    return out
+
+
+@router.post("/{inc_id}/updates", status_code=201)
+async def add_update(inc_id: str, body: UpdateNew, me: User = Depends(require("incident.work")), db: AsyncSession = Depends(get_session)):
+    from api.core.incident_update import house_style
+    from api.models.incident import IncidentUpdate
+    inc = await _incident(db, inc_id)
+    text = house_style(body.text)
+    if not text:
+        raise HTTPException(422, detail="Write the update first.")
+    u = IncidentUpdate(incident_id=inc.id, status=body.status, text=text, ai_drafted=body.ai_drafted, author=me.username)
+    db.add(u)
+    await _audit(me, "incident.update.add", inc.id, f"Leadership update saved ({body.status or 'no status'}"
+                 f"{', AI-drafted' if body.ai_drafted else ''})", db)
+    await db.commit()
+    return _update(u)
+
+
+@router.delete("/{inc_id}/updates/{update_id}")
+async def remove_update(inc_id: str, update_id: str, me: User = Depends(require("incident.work")), db: AsyncSession = Depends(get_session)):
+    """Its author or an administrator may remove an update; anyone else gets the same 404 as for one that isn't there."""
+    from api.models.incident import IncidentUpdate
+    inc = await _incident(db, inc_id)
+    if not re.match(_ID, update_id or ""):
+        raise HTTPException(404)
+    u = (await db.execute(select(IncidentUpdate).where(IncidentUpdate.id == update_id,
+                                                       IncidentUpdate.incident_id == inc.id))).scalar_one_or_none()
+    if u is None or (u.author != me.username and "admin" not in (me.role_names or [])):
+        raise HTTPException(404)
+    await db.delete(u)
+    await _audit(me, "incident.update.remove", inc.id, "Leadership update removed", db)
+    await db.commit()
     return {"ok": True}
 
 

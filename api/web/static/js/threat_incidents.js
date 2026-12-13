@@ -72,7 +72,7 @@
   // ── One incident ───────────────────────────────────────────────────────────
   async function load(id) {
     inc = await call(`${API}/${encodeURIComponent(id)}`);
-    if (!PHASES.some(p => p[0] === tab)) tab = inc.phase;
+    if (!PHASES.some(p => p[0] === tab) && !['overview', 'leadership', 'activity'].includes(tab)) tab = inc.phase;
     draw();
   }
 
@@ -90,11 +90,12 @@
 
   function draw() {
     head();
-    const tabs = [['overview', 'Overview'], ...PHASES, ['activity', 'Activity']];
+    const tabs = [['overview', 'Overview'], ['leadership', 'Leadership Status'], ...PHASES, ['activity', 'Activity']];
     $('ir-root').innerHTML = `<nav class="page-tabs" role="tablist" aria-label="Incident phases">${tabs.map(([k, l]) =>
       `<button type="button" role="tab" class="page-tabs__tab${k === tab ? ' is-active' : ''}" aria-selected="${k === tab}" data-tab="${k}">${esc(l)}${PHASES.some(p => p[0] === k) ? counts(k) : ''}${k === inc.phase ? ' &#9679;' : ''}</button>`).join('')}</nav>
       <div id="ir-pane"></div>`;
-    $('ir-pane').innerHTML = tab === 'overview' ? overview() : tab === 'activity' ? activity() : phase(tab);
+    $('ir-pane').innerHTML = tab === 'overview' ? overview() : tab === 'activity' ? activity() : tab === 'leadership' ? '<div id="ir-lead"><p class="text-sm text-muted">Loading...</p></div>' : phase(tab);
+    if (tab === 'leadership') leadership().catch(e => msg(e.message, true));
   }
 
   function overview() {
@@ -164,6 +165,35 @@
         <div><button type="button" class="btn btn--ghost btn--sm" data-act="upload">Attach</button> <span class="text-sm text-muted">PDF, images, Office files or text, up to 8 MB. Files are always downloaded, never opened here.</span></div></div></div>`;
   }
 
+  // ── Leadership Status: short updates for executives; an AI can draft one, a person edits and saves it ──
+  const LSTATUS = ['Investigating', 'Contained', 'Eradicating', 'Recovering', 'Monitoring', 'Resolved'];
+  let lead = { ai: false, updates: [], drafted: false };
+  async function leadership() {
+    lead = { ...lead, ...(await call(`${API}/${encodeURIComponent(inc.id)}/updates`)) };
+    const latest = lead.updates[0];
+    const card = u => `<div class="panel" data-update="${esc(u.id)}" style="margin-bottom:12px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${u.status ? `<span class="chip chip--info">${esc(u.status)}</span>` : ''}
+          <span class="text-sm text-muted">${when(u.created_at)} by ${esc(u.author)}${u.ai_drafted ? ' · drafted with AI, reviewed by a person' : ''}</span>
+          <span style="margin-left:auto;display:flex;gap:6px"><button type="button" class="btn btn--ghost btn--sm" data-act="lcopy">Copy</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-act="lrm">Remove</button></span></div>
+        <p style="margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere">${esc(u.text)}</p></div>`;
+    $('ir-lead').innerHTML = `
+      <div class="panel" style="margin-bottom:12px">
+        <h3 style="margin:0 0 4px">New update</h3>
+        <p class="text-sm text-muted" style="margin:0 0 8px">Brief and factual, in US English, overall status first: what an executive is told when they ask where this stands.${lead.ai ? ' Generate update drafts one from this incident with AI; read and correct it before you save it.' : ''}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+          <label class="text-sm">Overall status <select id="ir-l-status" class="form-input" style="width:auto">${['', ...LSTATUS].map(s => `<option value="${esc(s)}">${esc(s || 'Pick one')}</option>`).join('')}</select></label>
+          ${lead.ai ? '<button type="button" class="btn btn--ghost btn--sm" data-act="lgen" id="ir-l-gen">Generate update</button>' : '<span class="text-sm text-muted">Turn on an AI integration to have updates drafted.</span>'}
+        </div>
+        <textarea id="ir-l-text" class="form-input" rows="10" maxlength="3000" aria-label="Leadership update" style="width:100%"></textarea>
+        <div id="ir-l-note" class="text-sm text-muted" hidden></div>
+        <div style="margin-top:8px"><button type="button" class="btn btn--primary btn--sm" data-act="lsave">Save update</button></div>
+      </div>
+      ${latest ? `<h3 style="margin:16px 0 8px">Latest</h3>${card(latest)}` : '<p class="text-sm text-muted">No leadership update yet.</p>'}
+      ${lead.updates.length > 1 ? `<h3 style="margin:16px 0 8px">Earlier</h3>${lead.updates.slice(1).map(card).join('')}` : ''}`;
+    lead.drafted = false;
+  }
+
   function activity() {
     return `<div class="panel" style="padding:0"><table class="data-table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead>
       <tbody>${(inc.activity || []).map(a => `<tr><td class="text-sm">${when(a.when)}</td><td>${esc(a.who)}</td><td>${esc(a.action)}</td><td class="text-sm">${esc(a.detail || '')}</td></tr>`).join('')
@@ -175,7 +205,41 @@
     const row = t.closest('[data-entry]');
     const eid = row && row.dataset.entry;
     const put = body => call(`${base}/entries/${encodeURIComponent(eid)}`, { method: 'PATCH', body: JSON.stringify(body) });
+    const lrow = t.closest('[data-update]');
+    const lid = lrow && lrow.dataset.update;
     switch (t.dataset.act) {
+      case 'lgen': {
+        t.disabled = true; t.textContent = 'Drafting...';
+        try {
+          const d = await call(`${base}/updates/draft`, { method: 'POST', body: '{}' });
+          if (!d.available) throw new Error('No AI integration is turned on.');
+          if (d.error) throw new Error(d.error);
+          $('ir-l-text').value = d.text;
+          if (d.status) $('ir-l-status').value = d.status;
+          lead.drafted = true;
+          const n = $('ir-l-note'); n.hidden = false; n.textContent = 'Drafted by AI from this incident. Check every statement before you save it.';
+        } finally { t.disabled = false; t.textContent = 'Generate update'; }
+        return;
+      }
+      case 'lsave': {
+        const text = $('ir-l-text').value.trim();
+        if (!text) { msg('Write the update first.', true); return; }
+        await call(`${base}/updates`, { method: 'POST', body: JSON.stringify({ text, status: $('ir-l-status').value || null, ai_drafted: lead.drafted }) });
+        msg('Leadership update saved.');
+        await leadership();
+        return;
+      }
+      case 'lcopy': {
+        const u = lead.updates.find(x => x.id === lid);
+        if (u) await navigator.clipboard.writeText(u.text).then(() => msg('Copied.'), () => msg('Copy failed.', true));
+        return;
+      }
+      case 'lrm': {
+        if (!confirm('Remove this leadership update?')) return;
+        await call(`${base}/updates/${encodeURIComponent(lid)}`, { method: 'DELETE' });
+        await leadership();
+        return;
+      }
       case 'add': {
         const text = $('ir-a-text').value.trim();
         if (!text) return;
@@ -187,10 +251,46 @@
       case 'move': if (ev.type !== 'change') return; await put({ phase: t.value }); break;
       case 'edit': {
         const e = inc.entries.find(x => x.id === eid);
-        const text = prompt('Edit', e ? e.text : '');
-        if (text === null || !text.trim()) return;
-        await put({ text: text.trim() });
-        break;
+        if (!e || row.querySelector('.ir-edit')) return;
+        const box = row.querySelector('.ir-text');
+        box.hidden = true;
+        box.insertAdjacentHTML('afterend', `<form class="ir-edit" style="margin-top:8px">
+            <label class="text-sm" for="ir-edit-${esc(e.id)}">Edit ${esc(((KINDS.find(k => k[0] === e.kind) || [])[1] || e.kind).toLowerCase())}</label>
+            <textarea id="ir-edit-${esc(e.id)}" class="form-input" maxlength="4000" style="width:100%;min-height:9em;resize:vertical;margin-top:4px"></textarea>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
+              <button type="submit" class="btn btn--primary btn--sm">Save</button>
+              <button type="button" class="btn btn--ghost btn--sm" data-act="ecancel">Cancel</button>
+              <span class="text-sm text-muted" data-count></span>
+              <span class="text-sm text-muted" style="margin-left:auto">Ctrl+Enter saves, Esc cancels</span></div></form>`);
+        const form = row.querySelector('.ir-edit'), ta = form.querySelector('textarea'), count = form.querySelector('[data-count]');
+        ta.value = e.text;
+        ta.rows = Math.min(30, Math.max(6, e.text.split('\n').length + 2));
+        const tally = () => { count.textContent = `${ta.value.length.toLocaleString()} / 4,000`; };
+        tally();
+        ta.addEventListener('input', tally);
+        ta.addEventListener('keydown', k => {
+          if (k.key === 'Escape') { k.preventDefault(); form.remove(); box.hidden = false; }
+          if (k.key === 'Enter' && (k.ctrlKey || k.metaKey)) { k.preventDefault(); form.requestSubmit(); }
+        });
+        form.addEventListener('submit', async s => {
+          s.preventDefault();
+          const text = ta.value.trim();
+          if (!text) { msg('The text can\'t be empty.', true); return; }
+          form.querySelector('[type=submit]').disabled = true;
+          try {
+            await put({ text });
+            await load(inc.id);
+          } catch (err) { msg(err.message, true); form.querySelector('[type=submit]').disabled = false; }
+        });
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+        return;
+      }
+      case 'ecancel': {
+        const form = row.querySelector('.ir-edit');
+        if (form) form.remove();
+        row.querySelector('.ir-text').hidden = false;
+        return;
       }
       case 'remove': if (!confirm('Remove this entry? The activity log keeps a record that it was removed.')) return;
         await call(`${base}/entries/${encodeURIComponent(eid)}`, { method: 'DELETE' }); break;
@@ -234,7 +334,7 @@
     wire();
     const id = (location.pathname.match(/^\/threat\/incidents\/([0-9a-f-]{36})$/) || [])[1];
     const hash = location.hash.slice(1);
-    if (['overview', 'activity', ...PHASES.map(p => p[0])].includes(hash)) tab = hash;
+    if (['overview', 'leadership', 'activity', ...PHASES.map(p => p[0])].includes(hash)) tab = hash;
     try {
       if (id) await load(id);
       else {

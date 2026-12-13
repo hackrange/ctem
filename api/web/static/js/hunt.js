@@ -173,7 +173,7 @@ function issueCard(issue, lookups, idx) {
     <div class="issue__head"><span class="chip chip--${esc(issue.severity)}">${esc(issue.severity)}</span>
       <h3 class="issue__title">${esc(issue.title)}</h3>
       <span class="text-sm text-muted">${esc(SURE[issue.confidence] || '')}</span></div>
-    <h4>What happened</h4><p>${esc(issue.what_happened)}</p>
+    <h4>What happened</h4><p style="white-space:pre-line">${esc(issue.what_happened)}</p>
     ${issue.why_it_matters ? `<h4>Why it matters</h4><p>${esc(issue.why_it_matters)}</p>` : ''}
     ${issue.timeline && issue.timeline.length ? `<h4>How it unfolded <span class="text-muted text-sm">(click a step or a box to follow its path)</span></h4>${currentSource
       ? `<div class="agp agp--hunt" data-hunt-map="${idx}"><div class="agp__steps"></div><div class="agp__mapbox"></div></div>`
