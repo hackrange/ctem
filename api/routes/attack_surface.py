@@ -48,7 +48,7 @@ def _filter(items: list[dict], show: str | None, q: str | None, tag: str | None 
     else:
         items = [i for i in items if i["ours"]]
         if show == "open":
-            items = [i for i in items if i["internet_ports"] or i["admin_access"]]
+            items = [i for i in items if i["internet_ports"] or i["admin_access"] or i.get("outside") or i.get("shodan_ports")]
         elif show:
             items = [i for i in items if i["source"] == show]
     if tag:
@@ -82,12 +82,14 @@ async def surface_export(_: User = Depends(require("cloud.view")), db: AsyncSess
     rows = _filter(await surf.build(db), show, q, tag, only, link)
     header = ["Address", "Hostname", "Source", "Name", "Provider", "Account", "Region", "Kind", "Open to the internet",
               "People", "Devices", "Ours", "ISP", "ASN", "Link type", "Registered to", "Network name", "Block", "Country", "Last seen (GMT)", "Sources",
-              "Admin access on it"]
+              "Admin access on it",
+              "Answered the outside check", "Outside check (GMT)", "Shodan open ports", "Shodan CVEs", "Shodan checked (GMT)"]
 
     async def fetch(offset: int, limit: int) -> list[list]:
         return [[i["address"], i["hostname"], i["source"], i["name"], i["provider"], i["account"], i["region"], i["kind"],
                  " ".join(i["internet_ports"]), i["people"], i["devices"], i["ours"], i["isp"], (f"AS{i['asn']}" if i.get("asn") else None), i["link"], i["owner"], i["netname"], i["block"],
-                 i["country"], i["seen"], " ".join(i["tags"]), " ".join(i["admin_access"])] for i in rows[offset:offset + limit]]
+                 i["country"], i["seen"], " ".join(i["tags"]), " ".join(i["admin_access"]),
+                 " ".join(i["outside"]), i["outside_at"], " ".join(i["shodan_ports"]), " ".join(i["shodan_vulns"]), i["shodan_at"]] for i in rows[offset:offset + limit]]
 
     return await csv_paged_response("attack-surface", header, fetch)
 
@@ -145,3 +147,62 @@ async def decide_egress(ip_hash: str, body: DecisionBody, u: User = Depends(requ
            {True: "marked ours", False: "marked not ours", None: "decision undone"}[body.ours])
     await db.commit()
     return {"ours": True if body.ours is None else body.ours}
+
+
+
+class OutsideCheckBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    tcp: str = Field("", max_length=600)
+    udp: str = Field("", max_length=200)
+
+
+@router.get("/outside-check")
+async def outside_check_get(_: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    from api.core import outside_check as oc
+    cfg = await oc.settings(db)
+    return {**cfg, "tcp": ",".join(map(str, cfg["tcp"])), "udp": ",".join(map(str, cfg["udp"]))}
+
+
+@router.put("/outside-check")
+async def outside_check_put(body: OutsideCheckBody, u: User = Depends(require("cloud.surface")),
+                            db: AsyncSession = Depends(get_session)):
+    from api.core import outside_check as oc
+    try:
+        tcp = oc.parse_ports(body.tcp)
+        udp = oc.parse_ports(body.udp, set(oc.UDP_PROBES))
+    except ValueError as e:
+        raise HTTPException(400, str(e)[:200]) from None
+    if body.enabled and not (tcp or udp):
+        raise HTTPException(400, "Pick at least one TCP or UDP port")
+    await oc.save(db, body.enabled, tcp, udp)
+    _audit(db, u, "attack_surface.outside_check", "settings",
+           f"{'on' if body.enabled else 'off'}; tcp {','.join(map(str, tcp)) or 'none'}; udp {','.join(map(str, udp)) or 'none'}")
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/outside-check/run", status_code=202)
+async def outside_check_run(u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """Queue one check now. At most once every 15 minutes, so a double click can't start two."""
+    from datetime import datetime, timedelta, timezone
+
+    from api.models.settings import AppSetting
+    key = "outside_check_queued"
+    row = (await db.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if row and row.value:
+        try:
+            if now - datetime.fromisoformat(row.value) < timedelta(minutes=15):
+                raise HTTPException(429, "A check was started in the last 15 minutes")
+        except ValueError:
+            pass
+    if row is None:
+        db.add(AppSetting(key=key, value=now.isoformat(), is_sensitive=False))
+    else:
+        row.value = now.isoformat()
+    _audit(db, u, "attack_surface.outside_check_run", "run", "outside check started by hand")
+    await db.commit()
+    from api.core.tasks_surface import outside_check
+    outside_check.delay(True)
+    return {"queued": True}

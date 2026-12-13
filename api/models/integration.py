@@ -52,6 +52,7 @@ class Vendor(str, enum.Enum):
     netprobe = "netprobe"   # the shipper's network discovery (ping and common ports)
     fortimanager = "fortimanager"   # FortiGates and their live WAN links, through the shipper (read only)
     maxmind = "maxmind"         # GeoLite2 ASN database: ISP names for public addresses (api/integrations/maxmind.py)
+    shodan = "shodan"           # what the internet has seen on our public addresses (api/integrations/shodan.py, read only)
     email = "email"             # outgoing mail: SMTP or Microsoft 365 Graph (api/core/email.py)
     aws = "aws"                 # cloud exposure (api/cloud/)
     azure = "azure"

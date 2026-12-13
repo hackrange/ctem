@@ -12,7 +12,7 @@ NAMES = {
     "tanium": "Tanium", "servicenow": "ServiceNow", "snyk": "Snyk", "github_advanced": "GitHub Advanced Security",
     "forgerepo": "Forgejo / Gitea", "github_code_review": "GitHub Code Review", "anthropic": "Anthropic Claude",
     "openai": "OpenAI", "custom_ai": "Custom AI (OpenAI-compatible)", "bedrock": "Amazon Bedrock", "gcr_ai": "GitHub Code Review AI", "zscaler": "Zscaler",
-    "fairtprm": "FairTPRM", "netprobe": "Network discovery", "fortimanager": "FortiManager", "maxmind": "MaxMind GeoLite2 ASN", "email": "Email", "aws": "AWS", "azure": "Azure",
+    "fairtprm": "FairTPRM", "netprobe": "Network discovery", "fortimanager": "FortiManager", "maxmind": "MaxMind GeoLite2 ASN", "shodan": "Shodan", "email": "Email", "aws": "AWS", "azure": "Azure",
     "oci": "Oracle Cloud OCI", "okta": "Okta", "persona": "Persona", "twilio": "Twilio", "manual": "Manual entry",
     "ups": "UPS", "fedex": "FedEx", "usps": "USPS", "dhl": "DHL",
 }
@@ -24,7 +24,8 @@ MENU = {**NAMES, "email": "Email (SMTP or Microsoft 365)", "github_code_review":
         "twilio": "Twilio (SMS for identity verification)", "tanium": "Tanium (endpoints, patches, vulnerabilities; read only)",
         "ups": "UPS (shipment tracking; read only)", "fedex": "FedEx (shipment tracking; read only)",
         "usps": "USPS (shipment tracking; read only)", "dhl": "DHL (shipment tracking; read only)",
-        "maxmind": "MaxMind GeoLite2 ASN (ISP names for public addresses; free)"}
+        "maxmind": "MaxMind GeoLite2 ASN (ISP names for public addresses; free)",
+        "shodan": "Shodan (what the internet sees on our public addresses; read only)"}
 
 # never added by hand: the legacy "ai" slug and the shipper's own network discovery
 HIDDEN = {"ai", "netprobe", "fortimanager"}   # FortiManager: a shipper source (Settings > Shippers)

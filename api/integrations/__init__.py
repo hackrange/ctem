@@ -27,6 +27,7 @@ from api.integrations import (  # noqa: F401
     rapid7_insightvm,
     sentinelone,
     servicenow,
+    shodan,
     snyk,
     splunk,
     tanium,

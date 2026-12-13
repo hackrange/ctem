@@ -48,7 +48,7 @@ _UP_BASE = {"rdap.arin.net": "https://rdap.arin.net/registry/ips/rirSearch1/rdap
 CELLULAR = re.compile(r"t-mobile|verizon wireless|cellco|at&t mobility|att-mobility|new cingular wireless|united states cellular|"
                       r"\bus cellular|sprint|dish wireless|rogers wireless|bell mobility|telus mobility|vodafone (?:mobile|libertel)|"
                       r"telcel|\bmovistar|claro (?:movil|móvil)", re.I)
-SATELLITE = re.compile(r"spacex|starlink|hughes network|viasat|echostar|oneweb|inmarsat|iridium", re.I)
+SATELLITE = re.compile(r"spacex|space exploration tech|starlink|hughes network|viasat|echostar|oneweb|inmarsat|iridium", re.I)
 
 
 def link_type(isp: str | None) -> str | None:

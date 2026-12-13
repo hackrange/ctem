@@ -62,6 +62,10 @@ const CLOUD_VENDOR_FIELDS = {
     {key:'api_key', label:'API key (a DHL app with Shipment Tracking - Unified; read-only tracking)', type:'password', placeholder:'', required:true},
   ],
   // a free database of which network carries each public address: ISP names on the External Attack Surface
+  // what Shodan has seen open on our current public addresses (one read per address, about one a second)
+  shodan: [
+    {key:'api_key', label:'Shodan API key (Account > API key). Daily is plenty, e.g. 40 4 * * *', type:'password', placeholder:'', required:true},
+  ],
   maxmind: [
     {key:'account_id',  label:'MaxMind account ID (Account > Account Information)', type:'text', placeholder:'123456', required:true},
     {key:'license_key', label:'License key (Account > Manage License Keys). Set the schedule to weekly, e.g. 30 3 * * 3', type:'password', placeholder:'', required:true},

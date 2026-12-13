@@ -272,7 +272,7 @@ def probe(dry_run):
     return 0
 
 
-def fortimanager_check():
+def fortimanager_check(device=None):
     """Read-only check of the approved FortiManager source with this box's key; prints counts and shapes, ships nothing."""
     import collector_fortimanager as fm
     sh = core.Shipper()
@@ -291,7 +291,7 @@ def fortimanager_check():
         cc.say(f"  {problems.get('fortimanager') or 'no FortiManager API key set in CTEM yet'}")
         return 1
     try:
-        fm.check(s, key, cc.say)
+        fm.check(s, key, cc.say, device)
         return 0
     except Exception as e:  # noqa: BLE001 -- say what failed, briefly
         cc.say(f"  FortiManager check failed: {cc.short_error(e)}")
@@ -366,7 +366,8 @@ def main(argv=None):
     sub.add_parser("daemon")
     pr = sub.add_parser("probe", help="network discovery: show what it would touch (--dry-run) or run it now")
     pr.add_argument("--dry-run", action="store_true", help="list the addresses and ports, probe nothing")
-    sub.add_parser("fortimanager-check", help="FortiManager: what the API admin can read (counts and shapes only; sends nothing to CTEM)")
+    fc = sub.add_parser("fortimanager-check", help="FortiManager: what the API admin can read (counts and shapes only; sends nothing to CTEM)")
+    fc.add_argument("--device", default=None, help="check this FortiGate (its name in FortiManager) instead of the first one")
     args = p.parse_args(argv)
     cc.say(f"open-ctem shipper {core.AGENT_VERSION}")   # first line of every command, run and log
     if args.cmd in ("setup", "approve", "secrets", "set-url"):
@@ -397,7 +398,7 @@ def main(argv=None):
     if args.cmd == "probe":
         return probe(args.dry_run)
     if args.cmd == "fortimanager-check":
-        return fortimanager_check()
+        return fortimanager_check(args.device)
     return daemon() if args.cmd == "daemon" else test()
 
 

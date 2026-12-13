@@ -239,10 +239,16 @@ def live(s, secret, targets):
         if isinstance(st, dict) and st.get("code", 0) != 0:
             msg = str(st.get("message") or "")
             out[tgt] = ("offline" if "tunnel" in msg.lower() else "error", msg[:200])
-        elif isinstance(resp, dict) and resp.get("http_status") not in (None, 200):
-            out[tgt] = ("error", f"FortiGate answered HTTP {resp.get('http_status')}")
         else:
-            out[tgt] = ("ok", resp.get("results") if isinstance(resp, dict) else None)
+            # A FortiGate with VDOMs answers a global request with a list: one response per VDOM, each with its own
+            # status and results. One without VDOMs answers with one response.
+            parts = resp if isinstance(resp, list) else [resp]
+            good = [x.get("results") for x in parts if isinstance(x, dict) and x.get("http_status") in (None, 200)]
+            bad = next((x.get("http_status") for x in parts if isinstance(x, dict) and x.get("http_status") not in (None, 200)), None)
+            if good:
+                out[tgt] = ("ok", good[0] if len(good) == 1 and not isinstance(resp, list) else good)
+            else:
+                out[tgt] = ("error", f"FortiGate answered HTTP {bad}" if bad is not None else "FortiGate sent no interface status")
     return out
 
 
@@ -283,9 +289,9 @@ def collect(s, secret, state):
         yield {"devices": out, "warnings": warnings[:10]}
 
 
-def check(s, secret, say):
-    """`open-ctem-collector fortimanager-check`: what this API admin can read, shown as shapes and counts (never an
-    address, name or value). Nothing is sent to CTEM."""
+def check(s, secret, say, device=None):
+    """`open-ctem-collector fortimanager-check [--device NAME]`: what this API admin can read, shown as shapes and
+    counts (never an address or value). Nothing is sent to CTEM. --device checks that FortiGate instead of the first."""
     st = _rpc(s, secret, "get", "/sys/status") or {}
     say(f"  FortiManager {_s(st.get('Version'), 40) or '?'} (platform {_s(st.get('Platform Type'), 40) or '?'})")
     adoms = _adoms(s, secret)
@@ -294,9 +300,12 @@ def check(s, secret, say):
     for a in adoms:
         devs = _devices(s, secret, a)
         total += len(devs)
-        first = first or (devs and (a, devs[0]))
+        pick = [x for x in devs if x["name"] == device] if device else devs
+        first = first or (pick and (a, pick[0]))
     say(f"  FortiGates: {total}")
     if not first:
+        if device:
+            say("  that FortiGate isn't in any ADOM this API admin can read (names are case-sensitive)")
         return
     a, d = first
     kinds = {"public": 0, "private": 0, "none": 0}
@@ -317,6 +326,9 @@ def check(s, secret, say):
             sample = next(iter(res.values())) if isinstance(res, dict) and res else (res[0] if isinstance(res, list) and res else None)
             say(f"  answer shape: {shape} of {len(res) if hasattr(res, '__len__') else '?'}; one entry's fields: "
                 f"{sorted(sample)[:25] if isinstance(sample, dict) else type(sample).__name__}")
+            if isinstance(res, list):
+                per = [len(live_interfaces(x)) for x in res]
+                say(f"  VDOM responses: {len(res)}; addresses read in each: {per}")
             got = live_interfaces(res)
             pub = sum(1 for v in got.values() if ipaddress.ip_address(v['address']).is_global)
             wan = sum(1 for n, v in got.items() if _wan(ifaces.get(n, {}), v["address"]))

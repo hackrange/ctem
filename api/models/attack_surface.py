@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, LargeBinary, String
+from sqlalchemy import JSON, Boolean, DateTime, Integer, LargeBinary, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.core.encryption import EncryptedString
@@ -68,3 +68,18 @@ class GeoDatabase(Base, UUIDPrimaryKey, TimestampMixin):
     built_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))           # the database's own build time
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)                     # the .mmdb file
+
+
+class SurfaceExposure(Base, UUIDPrimaryKey, TimestampMixin):
+    """What answers on one of our public addresses from the internet: CTEM's own outside check (source "check",
+    api/core/outside_check.py) or what Shodan has seen (source "shodan", api/integrations/shodan.py). Current only:
+    an address that leaves the attack surface loses its row at the next run."""
+    __tablename__ = "surface_exposures"
+    __table_args__ = (UniqueConstraint("source", "ip_hash", name="uq_surface_exposure_source_ip"),)
+
+    source: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
+    ip: Mapped[str] = mapped_column(EncryptedString, nullable=False)
+    ip_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    ports: Mapped[list | None] = mapped_column(JSON)          # ["tcp/443", "udp/500"]
+    detail: Mapped[dict | None] = mapped_column(JSON)         # Shodan: vulns, products, last_update
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

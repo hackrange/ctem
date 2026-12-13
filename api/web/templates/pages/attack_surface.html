@@ -26,6 +26,28 @@
   </div>
 </div>
 
+<div class="panel" id="as-outside" hidden>
+  <div class="panel__header"><h2 class="panel__title">Outside check</h2></div>
+  <div style="padding:12px 16px">
+    <p class="text-sm text-muted">Once a day, CTEM checks from outside your network which ports answer on the addresses listed here as ours right now
+      (live FortiGate WAN links, offices, cloud, and ranges up to /28). TCP: a connect, closed at once. UDP: one harmless request per service; only a reply counts, since a silent UDP port may be open or filtered.
+      SNMP is never asked (that would be a community-string guess).</p>
+    <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="oc-enabled"> Run the outside check daily</label>
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin-top:8px">
+      <label for="oc-tcp" class="text-sm">TCP ports</label>
+      <input id="oc-tcp" type="text" class="search-bar" maxlength="600" style="font-family:var(--font-mono, monospace)">
+      <label for="oc-udp" class="text-sm">UDP ports</label>
+      <input id="oc-udp" type="text" class="search-bar" maxlength="200" style="font-family:var(--font-mono, monospace)">
+    </div>
+    <div class="text-sm text-muted" id="oc-hint" style="margin-top:4px"></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+      <button type="button" class="btn btn--primary" id="oc-save">Save</button>
+      <button type="button" class="btn btn--ghost" id="oc-run">Run now</button>
+      <span id="oc-msg" class="text-sm" role="status"></span>
+    </div>
+  </div>
+</div>
+
 <div class="panel" style="padding:0">
   <div class="panel__header" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <div class="search-bar-wrap" style="flex:1 1 220px;min-width:0">
@@ -34,7 +56,7 @@
     </div>
     <select id="as-show" class="filter-select" style="max-width:16em;min-width:0" aria-label="Show">
       <option value="">Everything that's ours</option>
-      <option value="open">Open to the internet (cloud rules)</option>
+      <option value="open">Open to the internet</option>
       <option value="cloud">Cloud</option>
       <option value="range">Ranges added</option>
       <option value="office">Offices (shared addresses)</option>

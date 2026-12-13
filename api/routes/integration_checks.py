@@ -94,6 +94,13 @@ def _check_vendor_config(vendor: Vendor, config: dict) -> None:
         except ValueError as exc:
             raise HTTPException(400, str(exc)[:200]) from exc
         return
+    if vendor == Vendor.shodan:
+        from api.integrations.shodan import check_config as check_shodan
+        try:
+            check_shodan(config)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)[:200]) from exc
+        return
     if vendor == Vendor.maxmind:
         from api.integrations.maxmind import check_config as check_maxmind
         try:

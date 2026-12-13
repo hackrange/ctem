@@ -60,6 +60,11 @@ class Item:
     seen: str | None = None          # an office: when the EDR last saw a device behind it; a WAN link: when it was reported
     tags: list[str] = field(default_factory=list)          # which sources saw it: CS, ZS, FG, AWS, AZ, OCI, Added
     admin_access: list[str] = field(default_factory=list)  # a FortiGate WAN link: admin access allowed on it (https, ssh, fgfm...)
+    outside: list[str] = field(default_factory=list)        # what answered CTEM's outside check ("tcp/443"; "a.b.c.d tcp/443" in a range)
+    outside_at: str | None = None
+    shodan_ports: list[str] = field(default_factory=list)   # what Shodan has seen open (same form)
+    shodan_vulns: list[str] = field(default_factory=list)   # CVEs Shodan lists for it
+    shodan_at: str | None = None
 
 
 def proxy_owner(owner: str | None) -> bool:
@@ -244,8 +249,34 @@ def _merge(cloud: list[Item], ranges: list[Item], offices: list[Item], wans: lis
     return out
 
 
+def _exposed(items: list[Item], seen: dict[str, dict]) -> None:
+    """What answered from outside (CTEM's check) and what Shodan saw, on each row's address (each address in a range)."""
+    if not seen:
+        return
+    for i in items:
+        if not i.address:
+            continue
+        try:
+            net = ipaddress.ip_network(i.address, strict=False)
+        except ValueError:
+            continue
+        one = net.num_addresses == 1
+        addrs = [str(net.network_address)] if one else ([str(h) for h in net.hosts()] if net.prefixlen >= 28 else [])
+        for a in addrs:
+            got = seen.get(a) or {}
+            pre = "" if one else f"{a} "
+            if "check" in got:
+                i.outside += [pre + p for p in got["check"]["ports"]]
+                i.outside_at = max(filter(None, [i.outside_at, got["check"]["at"]]), default=None)
+            if "shodan" in got:
+                i.shodan_ports += [pre + p for p in got["shodan"]["ports"]]
+                i.shodan_vulns += [v for v in (got["shodan"]["detail"].get("vulns") or []) if v not in i.shodan_vulns]
+                i.shodan_at = max(filter(None, [i.shodan_at, got["shodan"]["at"]]), default=None)
+
+
 async def build(db: AsyncSession) -> list[dict]:
     """The whole list, monitored first (most people, then internet-open ports), then what was marked not ours."""
+    from api.core import outside_check
     from api.enrichment import asn, rdap
     items = _merge(await _cloud(db), await _ranges(db), await _offices(db), await _fortigates(db))
     nets = await rdap.known(db)
@@ -260,6 +291,7 @@ async def build(db: AsyncSession) -> list[dict]:
         if carrier and carrier[1]:
             i.asn, i.isp = carrier
         i.link = rdap.link_type(i.isp)
+    _exposed(items, await outside_check.exposures(db))
     # an "office" behind a cloud security proxy is the proxy's egress (the EDR often reports it for tunneled devices)
     items = [i for i in items if not (i.source == "office" and (proxy_owner(i.owner) or proxy_owner(i.isp)))]
     items.sort(key=lambda i: (not i.ours, -len(i.admin_access), -(i.people or 0), -len(i.internet_ports), i.source,

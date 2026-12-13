@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.98.0] - 2026-12-13
+
+### Added
+- **Outside check.** External IP Addresses has an Outside check panel for admins (cloud.surface): once a day, or on Run now (at most every 15 minutes), the CTEM server checks from outside the network which ports answer on the addresses the list shows as ours right now: live FortiGate WAN links, offices, cloud addresses, and added ranges up to /28. Never an address typed in for it. TCP is a plain connect, closed at once. UDP has its own line and sends one harmless, well-formed request per supported service (DNS, NTP, NetBIOS name status, IKE and IKE over NAT-T, SSDP, STUN, memcached version), counting only a reply, since a silent UDP port may be open or filtered. SNMP is never asked: that needs a community string, which is a password guess. Off until an admin turns it on; every change and every manual run is in the audit log. What answered shows in the Open to the internet column ("Answers from outside") and in the CSV, and the Open to the internet filter includes it.
+- **Shodan integration.** Settings > Integrations > Shodan (read only): one host lookup per current public address of ours, about one a second (no query credits), keeping only the open ports, the CVE ids Shodan lists and when it last saw the address. Shown next to the outside check, in the CSV, and in the Open to the internet filter. Shodan takes its key in the URL, so CTEM blanks keys and signed links in its HTTP log lines.
+- **Shipper 1.10.1: FortiGates with VDOMs.** A FortiGate with VDOMs answers FortiManager's live status request with one response per VDOM; the shipper read only a single response, so those FortiGates (typically data-center and cloud firewalls) showed no WAN links. Every VDOM's interfaces are read now, and a VDOM that refuses is reported as an error, never as old addresses. `open-ctem-collector fortimanager-check` is in the helper (it was missing), and takes `--device NAME` to check one FortiGate, still printing only counts and shapes, never addresses. Upgrade the shipper with `--upgrade`.
+
+### Fixed
+- Link type chips on External IP Addresses used styles that didn't exist; they're colored now. "Space Exploration Technologies" (how MaxMind names Starlink) counts as Satellite.
+
 ## [1.97.0] - 2026-12-13
 
 ### Added

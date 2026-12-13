@@ -11,7 +11,7 @@
     Added: 'Inside a range an admin added' };
   const tags = i => (i.tags || []).map(t => `<span class="chip chip--info" title="${esc(TAG[t] || t)}">${esc(t)}</span>`).join(' ');
   const initial = new URLSearchParams(location.search);
-  const LINK_CHIP = { Cellular: 'chip--warn', Satellite: 'chip--warn', Wired: 'chip--ok' };
+  const LINK_CHIP = { Cellular: 'chip--medium', Satellite: 'chip--medium', Wired: 'chip--low' };
   const LINK_TIP = { Cellular: 'A mobile carrier: often a backup link', Satellite: 'A satellite provider such as Starlink',
     Wired: 'A wired ISP (cable, fiber, DSL or a dedicated circuit)' };
   let canManage = false;
@@ -95,7 +95,13 @@
             ? `<span class="chip chip--critical">Admin access</span><div class="text-sm text-mono">${esc(i.admin_access.join(' '))}</div>` : '')
             + (i.internet_ports.length
             ? `<span class="chip chip--critical">Open</span><div class="text-sm text-mono">${esc(i.internet_ports.join(' '))}</div>`
-            : (i.admin_access.length ? '' : '<span class="text-muted text-sm">None known</span>')) },
+            : '')
+            + (i.outside.length
+            ? `<span class="chip chip--critical" title="Answered CTEM's outside check ${esc(i.outside_at ? new Date(i.outside_at).toLocaleString() : '')}">Answers from outside</span><div class="text-sm text-mono">${esc(i.outside.join(' '))}</div>` : '')
+            + (i.shodan_ports.length
+            ? `<span class="chip chip--high" title="What Shodan has seen ${esc(i.shodan_at ? new Date(i.shodan_at).toLocaleString() : '')}">Shodan</span><div class="text-sm text-mono">${esc(i.shodan_ports.join(' '))}</div>`
+              + (i.shodan_vulns.length ? `<div class="text-sm" style="color:var(--severity-critical)">${esc(String(i.shodan_vulns.length))} CVE${i.shodan_vulns.length === 1 ? '' : 's'}: ${esc(i.shodan_vulns.slice(0, 5).join(' '))}${i.shodan_vulns.length > 5 ? ' ...' : ''}</div>` : '') : '')
+            + ((i.admin_access.length || i.internet_ports.length || i.outside.length || i.shodan_ports.length) ? '' : '<span class="text-muted text-sm">None known</span>') },
         { label: 'People', render: i => (i.people ? `${Number(i.people).toLocaleString()}<div class="text-sm text-muted">${Number(i.devices || 0).toLocaleString()} devices</div>`
             + (i.seen ? `<div class="text-sm text-muted">seen ${esc(new Date(i.seen).toLocaleString())}</div>` : '') : '--') },
         { label: '', render: actions },
@@ -110,6 +116,8 @@
       cards(first.summary || {});
     } catch (e) { /* the table still loads and says what went wrong */ }
     $('as-manage').hidden = !canManage;
+    $('as-outside').hidden = !canManage;
+    if (canManage) loadOutside();
     if (initial.get('q')) $('as-search').value = initial.get('q');
     if (initial.get('show')) $('as-show').value = initial.get('show');
     if (initial.get('tag')) $('as-tag').value = initial.get('tag');
@@ -131,6 +139,31 @@
     table.reload();
   });
   $('as-cards').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('[data-show]')?.click(); });
+
+  async function loadOutside() {
+    try {
+      const c = await send(`${API}/outside-check`, 'GET');
+      $('oc-enabled').checked = !!c.enabled;
+      $('oc-tcp').value = c.tcp || '';
+      $('oc-udp').value = c.udp || '';
+      $('oc-hint').textContent = `UDP ports with a safe request: ${(c.udp_supported || []).join(', ')}.` + (c.last ? ` Last check: ${c.last}.` : ' Not run yet.');
+    } catch (e) { $('oc-msg').textContent = e.message; }
+  }
+
+  async function ocDo(btn, fn) {
+    const msg = $('oc-msg');
+    btn.disabled = true;
+    try { msg.style.color = ''; msg.textContent = await fn(); } catch (e) { msg.style.color = 'var(--severity-critical)'; msg.textContent = e.message; }
+    finally { btn.disabled = false; }
+  }
+  $('oc-save').addEventListener('click', () => ocDo($('oc-save'), async () => {
+    await send(`${API}/outside-check`, 'PUT', { enabled: $('oc-enabled').checked, tcp: $('oc-tcp').value, udp: $('oc-udp').value });
+    return 'Saved.';
+  }));
+  $('oc-run').addEventListener('click', () => ocDo($('oc-run'), async () => {
+    await send(`${API}/outside-check/run`, 'POST');
+    return 'Started. Results show here when it finishes (usually 10 to 30 minutes).';
+  }));
 
   $('as-add').addEventListener('click', async () => {
     const msg = $('as-msg');

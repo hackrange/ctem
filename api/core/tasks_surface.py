@@ -46,3 +46,20 @@ async def _run():
         items = await surf.build(db)
         addresses = list(dict.fromkeys(surf.first_address(i["address"]) for i in items if i["ours"] and i["address"]))
         return await rdap.enrich(db, [a for a in addresses if a])
+
+
+# The outside check (api/core/outside_check.py): daily, only while an admin has it on; "Run now" queues it with force
+celery_app.conf.beat_schedule["surface-outside-check"] = {"task": "api.core.tasks_surface.outside_check",
+                                                          "schedule": crontab(hour=4, minute=10), "options": {"expires": 7200}}
+
+
+@celery_app.task(name="api.core.tasks_surface.outside_check", ignore_result=True, time_limit=3600, soft_time_limit=3300)
+def outside_check(force: bool = False):
+    asyncio.run(_outside(bool(force)))
+
+
+async def _outside(force: bool):
+    from api.core import outside_check as oc
+    from api.core.db import session_scope
+    async with session_scope() as db:
+        return await oc.run(db, force=force)
