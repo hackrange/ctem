@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.96.1] - 2026-12-13
+
+### Fixed
+- **Shippers: a fifth source couldn't be added.** A shipper was limited to four sources, so adding FortiManager (or any fifth source) to a shipper that already had four was refused. A shipper can now carry one of each source type. Unknown source types are still refused.
+- **Shippers: readable errors.** When the server refused a shipper's settings, the page showed "[object Object]". It now shows the reason.
+
 ## [1.96.0] - 2026-12-13
 
 ### Added

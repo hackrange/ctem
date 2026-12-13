@@ -74,7 +74,9 @@ async function api(path, opts = {}) {
   const res = await fetch(API + path, { headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, ...opts });
   if (!res.ok) {
     const e = await res.json().catch(() => ({}));
-    throw new Error(e.detail || `Request failed (${res.status})`);
+    // A validation refusal's detail is a list of {loc, msg}: show its messages, never "[object Object]"
+    const d = Array.isArray(e.detail) ? e.detail.map(x => (x && x.msg) || '').filter(Boolean).join('; ') : (typeof e.detail === 'string' ? e.detail : '');
+    throw new Error(d || `Request failed (${res.status})`);
   }
   return res;
 }

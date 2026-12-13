@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.auth.rbac import require
 from api.collector import ingest, service
 from api.collector.installer import public_url, render_installer
+from api.collector.profile import DEST_KEYS
 from api.collector.schemas import SecretsUpload
 from api.core.db import get_session
 from api.models.collector import CollectorEnrollment, CollectorProfile, CollectorSecret, CollectorToken
@@ -27,12 +28,12 @@ router = APIRouter(prefix="/api/v1/collectors", tags=["collectors"])
 class ProfileCreate(BaseModel):
     name: str = Field(pattern=r"^[A-Za-z0-9._-]{1,64}$")
     schedule_minutes: int = 60
-    modules: dict[str, dict] = Field(min_length=1, max_length=4)
+    modules: dict[str, dict] = Field(min_length=1, max_length=len(DEST_KEYS))   # one of each source type; unknown types are refused by name
 
 
 class ProfileUpdate(BaseModel):
     schedule_minutes: int | None = None
-    modules: dict[str, dict] | None = Field(None, min_length=1, max_length=4)
+    modules: dict[str, dict] | None = Field(None, min_length=1, max_length=len(DEST_KEYS))
 
 
 class InstallerRequest(BaseModel):
