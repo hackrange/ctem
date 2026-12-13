@@ -125,6 +125,7 @@ if [[ "$MODE" == upgrade ]]; then
   BACKUP_FILE=""
   if _compose ps --status running --services 2>/dev/null | grep -qx db; then
     do_backup 0 "${INSTALL_DIR}/backups"   # dies on failure, so nothing gets upgraded without one
+    catalog_backup "$BACKUP_FILE" upgrade   # listed on the Maintenance page as "Before an upgrade", server password
   else
     warn "Database container not running -- skipping the pre-upgrade backup."
   fi

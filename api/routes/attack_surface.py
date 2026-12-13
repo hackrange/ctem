@@ -206,3 +206,27 @@ async def outside_check_run(u: User = Depends(require("cloud.surface")), db: Asy
     from api.core.tasks_surface import outside_check
     outside_check.delay(True)
     return {"queued": True}
+
+
+
+_ROW_KEY = re.compile(r"^[a-z]{2,8}:[A-Za-z0-9:./-]{1,160}$")
+
+
+@router.get("/rows/{key:path}/devices")
+async def surface_row_devices(key: str, u: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session)):
+    """The devices behind one row's address: computer, who is signed in, private address, and (for people who may
+    view identity data) their title and UPN. Only rows the list shows and devices the viewer may see; anything else,
+    including a viewer without device access, is the same 404."""
+    from api.auth.device_scope import device_scope
+    from api.auth.role_grants import can
+    from api.core import surface_devices
+    from api.core.device_scope_exempt import in_scope
+    from api.models.device import HIDDEN_BY_DEFAULT, Device
+    if not _ROW_KEY.match(key) or not can(u, "devices.people"):
+        raise HTTPException(404)
+    item = next((i for i in await surf.build(db) if i["key"] == key and i["ours"]), None)
+    if item is None:
+        raise HTTPException(404)
+    scope = await device_scope(u, db)
+    where = [Device.device_type.not_in(HIDDEN_BY_DEFAULT), in_scope()] + ([scope] if scope is not None else [])
+    return await surface_devices.devices(db, where, item, can(u, "identity.view"))

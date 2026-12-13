@@ -102,7 +102,9 @@
             ? `<span class="chip chip--high" title="What Shodan has seen ${esc(i.shodan_at ? new Date(i.shodan_at).toLocaleString() : '')}">Shodan</span><div class="text-sm text-mono">${esc(i.shodan_ports.join(' '))}</div>`
               + (i.shodan_vulns.length ? `<div class="text-sm" style="color:var(--severity-critical)">${esc(String(i.shodan_vulns.length))} CVE${i.shodan_vulns.length === 1 ? '' : 's'}: ${esc(i.shodan_vulns.slice(0, 5).join(' '))}${i.shodan_vulns.length > 5 ? ' ...' : ''}</div>` : '') : '')
             + ((i.admin_access.length || i.internet_ports.length || i.outside.length || i.shodan_ports.length) ? '' : '<span class="text-muted text-sm">None known</span>') },
-        { label: 'People', render: i => (i.people ? `${Number(i.people).toLocaleString()}<div class="text-sm text-muted">${Number(i.devices || 0).toLocaleString()} devices</div>`
+        { label: 'People', render: i => (i.people ? `${Number(i.people).toLocaleString()}<div class="text-sm text-muted">${i.devices
+              ? `<button type="button" class="dt-link" style="background:none;border:0;padding:0;cursor:pointer" data-devices="${esc(i.key)}" title="Show the devices behind this address">${Number(i.devices).toLocaleString()} devices</button>`
+              : '0 devices'}</div>`
             + (i.seen ? `<div class="text-sm text-muted">seen ${esc(new Date(i.seen).toLocaleString())}</div>` : '') : '--') },
         { label: '', render: actions },
       ],
@@ -183,7 +185,55 @@
     } finally { $('as-add').disabled = false; }
   });
 
+  let devDlg;
+  function devModal() {
+    if (devDlg) return devDlg;
+    devDlg = document.createElement('dialog');
+    devDlg.className = 'modal';
+    devDlg.setAttribute('aria-labelledby', 'as-dev-title');
+    devDlg.innerHTML = `<div style="padding:16px 20px;min-width:360px;max-width:960px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div><h2 id="as-dev-title" class="panel__title text-mono" style="margin:0"></h2><div id="as-dev-sub" class="text-sm text-muted"></div></div>
+        <button type="button" class="btn btn--ghost btn--sm" data-close aria-label="Close">&#10005;</button></div>
+      <div id="as-dev-body" style="margin-top:10px;max-height:70vh;overflow:auto"></div></div>`;
+    devDlg.addEventListener('click', e => { if (e.target === devDlg || e.target.closest('[data-close]')) devDlg.close(); });
+    document.body.appendChild(devDlg);
+    return devDlg;
+  }
+
+  async function showDevices(key) {
+    const m = devModal(), body = m.querySelector('#as-dev-body');
+    m.querySelector('#as-dev-title').textContent = 'Loading...';
+    m.querySelector('#as-dev-sub').textContent = '';
+    body.innerHTML = '';
+    m.showModal();
+    try {
+      const d = await send(`${API}/rows/${encodeURIComponent(key)}/devices`, 'GET');
+      m.querySelector('#as-dev-title').textContent = d.address || '';
+      m.querySelector('#as-dev-sub').textContent = [d.isp ? `${d.isp}${d.asn ? ` (AS${d.asn})` : ''}` : null, d.name,
+        `${d.devices.length}${d.more ? '+' : ''} device${d.devices.length === 1 ? '' : 's'} seen behind it in the last 24 hours`].filter(Boolean).join(' · ');
+      const range = d.devices.some(x => x.public_ip);
+      const rows = d.devices.map(x => `<tr>
+        ${range ? `<td class="text-mono">${esc(x.public_ip || '')}</td>` : ''}
+        <td><a class="dt-link" href="/devices/${encodeURIComponent(x.id)}">${esc(x.hostname)}</a></td>
+        <td>${esc(x.user || '--')}${x.person ? `<div class="text-sm text-muted">${esc(x.person)}</div>` : ''}</td>
+        ${d.people_details ? `<td>${esc(x.title || '--')}</td><td class="text-mono text-sm">${esc(x.upn || '--')}</td>` : ''}
+        <td class="text-mono">${esc(x.private_ips.join(' ') || '--')}</td></tr>`).join('');
+      body.innerHTML = d.devices.length ? `<table class="data-table" style="width:100%"><thead><tr>
+          ${range ? '<th>Public IP</th>' : ''}<th>Computer</th><th>Logged-in user</th>${d.people_details ? '<th>Title</th><th>UPN</th>' : ''}<th>Private IP (RFC 1918)</th></tr></thead>
+          <tbody>${rows}</tbody></table>`
+          + (d.more ? '<p class="text-sm text-muted">Showing the first 500.</p>' : '')
+        : `<p class="text-sm text-muted">${d.zscaler_only ? 'Only Zscaler counts the people behind this address; no EDR device was seen behind it in the last 24 hours.'
+            : 'No device you can see was behind this address in the last 24 hours.'}</p>`;
+    } catch (e) {
+      m.querySelector('#as-dev-title').textContent = 'Devices';
+      body.innerHTML = `<p class="text-sm" style="color:var(--severity-critical)">${esc(e.message)}</p>`;
+    }
+  }
+
   $('as-table').addEventListener('click', async e => {
+    const dev = e.target.closest('button[data-devices]');
+    if (dev) { e.stopPropagation(); showDevices(dev.dataset.devices); return; }
     const rm = e.target.closest('button[data-remove]');
     const ours = e.target.closest('button[data-ours]');
     if (!rm && !ours) return;

@@ -20,7 +20,7 @@ FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.ctembak$")
 UPLOAD_RE = re.compile(r"^upload-\d{8}-\d{6}-[0-9a-f]{8}\.ctembak$")
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
 ALIVE_SECONDS = 15 * 60
-KINDS = {"manual", "scheduled", "safety", "uploaded"}
+KINDS = {"manual", "scheduled", "safety", "uploaded", "upgrade"}
 
 
 class AgentUnavailable(Exception):

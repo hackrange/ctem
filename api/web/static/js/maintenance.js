@@ -75,7 +75,7 @@
   }
 
   // ── rendering ──────────────────────────────────────────────────────────────
-  const KIND = { manual: 'By hand', scheduled: 'Daily', safety: 'Safety (before a restore)', uploaded: 'Uploaded', other: 'Copied in' };
+  const KIND = { manual: 'By hand', scheduled: 'Daily', safety: 'Safety (before a restore)', uploaded: 'Uploaded', upgrade: 'Before an upgrade', other: 'Copied in' };
   const PW = { default: 'Server password', custom: 'Its own password', unknown: 'Unknown' };
   const ACTION = { backup: 'Backup', restore: 'Restore', delete: 'Delete backup', schedule: 'Change schedule', unknown: 'Request' };
   const STATUS = { ok: ['mt-ok', 'Done'], failed: ['mt-bad', 'Failed'], running: ['mt-meh', 'Running'], queued: ['mt-meh', 'Waiting'] };

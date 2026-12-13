@@ -87,3 +87,45 @@ do_backup() {
 app_version() {
   grep -oE 'app_version: str = "[^"]+"' "${INSTALL_DIR}/api/core/config.py" 2>/dev/null | cut -d'"' -f2
 }
+
+# Record a backup this script made in the maintenance catalog, the way the host agent records its own, so the
+# Maintenance page shows its kind and that it opens with the server password instead of "Copied in" / "Unknown".
+# Also keeps the newest KEEP_UPGRADE_BACKUPS upgrade backups (each is a full copy). Under the agent's own lock, with a
+# time limit; skipped quietly when the agent isn't installed. Never called from a job the agent runs (it would wait
+# on its own lock).
+KEEP_UPGRADE_BACKUPS=3
+catalog_backup() {
+  local file="$1" kind="$2" lock=default state="${INSTALL_DIR}/run/state"
+  [[ -n "${CTEM_BACKUP_PASSWORD:-}" ]] && lock=custom
+  [[ -f "$file" && -f "$state/catalog.json" ]] || return 0
+  command -v python3 >/dev/null 2>&1 && command -v flock >/dev/null 2>&1 || return 0
+  (
+    flock -w 60 9 || { warn "The maintenance agent is busy: the backup isn't listed with its kind on the Maintenance page."; exit 0; }
+    python3 - "$state/catalog.json" "${INSTALL_DIR}/backups" "$(basename "$file")" "$kind" "$lock" "$KEEP_UPGRADE_BACKUPS" <<'PY' || true
+import json, os, re, sys, time
+path, folder, name, kind, lock, keep = sys.argv[1:7]
+if not re.fullmatch(r"[A-Za-z0-9._-]{1,200}\.ctembak", name):
+    sys.exit(0)
+try:
+    with open(path) as f:
+        cat = json.load(f)
+except (OSError, ValueError):
+    cat = {}
+cat = cat if isinstance(cat, dict) else {}
+cat[name] = {"kind": kind, "by": kind, "lock": lock, "added": int(time.time())}
+if kind == "upgrade":
+    mine = sorted((k for k, v in cat.items() if isinstance(v, dict) and v.get("kind") == "upgrade"),
+                  key=lambda k: (cat[k].get("added", 0), k), reverse=True)   # same second: the name has the time
+    for old in mine[max(1, int(keep)):]:
+        p = os.path.join(folder, old)
+        if re.fullmatch(r"[A-Za-z0-9._-]{1,200}\.ctembak", old) and os.path.isfile(p) and not os.path.islink(p):
+            os.unlink(p)
+        cat.pop(old, None)
+tmp = path + ".tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
+with os.fdopen(fd, "w") as f:
+    json.dump(cat, f)
+os.replace(tmp, path)
+PY
+  ) 9>"${INSTALL_DIR}/run/.agent.lock"
+}

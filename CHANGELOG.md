@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.99.0] - 2026-12-13
+
+### Added
+- **Devices behind a public address.** On External IP Addresses, a row's device count opens a window with the public address (its ISP and AS number) at the top, then each device the EDR saw behind it in the last 24 hours: computer (linked to the device), logged-in user, private RFC 1918 address, and that person's title and UPN from the directory, matched by sAMAccountName, DOMAIN\name or UPN. A range shows which of its addresses each device used. Only rows the list shows and devices the viewer may see; title and UPN only for people who may view identity data; anything else is the same "not found". At most 500 devices.
+
+### Fixed
+- **Upgrade backups on the Maintenance page.** The backup `install.sh --upgrade` makes first showed as "Copied in" with an unknown password, because only backups the maintenance agent made were recorded. It's now listed as "Before an upgrade", with the server password (or its own, when one was given), under the agent's lock. The newest 3 upgrade backups are kept and older ones removed (each is a full copy); daily, manual, safety and uploaded backups are untouched. Backups made by earlier upgrades stay listed as "Copied in".
+
 ## [1.98.0] - 2026-12-13
 
 ### Added
