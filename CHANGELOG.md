@@ -7,6 +7,21 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.93.0] - 2026-12-13
+
+### Added
+- Identity hunts over Okta's System Log, each raised on the Identity page with what was found and what to do, people named masked:
+  - **Password spray followed by a successful sign-in:** one address fails the password of 10 or more accounts within an hour, and one of those accounts then signs in from it. An address where more than 3 accounts sign in (an office or VPN connection, where failures are typos) is left out.
+  - **New MFA factor after someone else removed one:** a person's factor is removed by another person (the help desk, or an attacker with admin access), a new factor is enrolled within a day, and Okta scored the session that enrolled it as high risk, from a new country, or a new device from a new place. A help desk replacing a lost phone enrolls from the person's usual device and is not raised.
+  - **Okta Verify push approved after repeated denials:** 2 or more denials within an hour, then an approval within the hour after (MFA fatigue).
+  - **Account active after it was deactivated:** a sign-in or app access more than 5 minutes after the account was deactivated, for deactivations in the last 2 days.
+  - **Network zone widened:** a person adds a range of 256 or more addresses to a network zone, or creates a zone that holds one. Only hashes of the ranges are kept between syncs, and a zone's first change after this release only records it.
+  - **Sign-in policy turned off:** a person deactivates or deletes a sign-on, app access, MFA enrollment or password policy or rule (medium).
+  - **Okta API token created** (medium).
+  - **Dormant account signs in:** an account neither Okta nor Active Directory (the directory integration's last logon) saw for 90 days or more signs in to Okta; accounts created within 90 days are new, not dormant (medium).
+  
+  Every read is a GET of the System Log through the connector's allow-list and rate limit, at most 60 targeted reads per sync, from where the last sync stopped (a week back at most).
+
 ## [1.92.4] - 2026-12-12
 
 ### Added

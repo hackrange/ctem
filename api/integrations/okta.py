@@ -208,6 +208,12 @@ class OktaConnector(BaseConnector):
             n += await okta_apps.sign_ins(self, client, db, people)
             n += await okta_signals.posture(self, db, people)
             n += await okta_signals.threats(self, client, db, people)
+            try:   # sequences in the System Log Okta doesn't flag itself (api/integrations/okta_hunts.py)
+                from api.integrations import okta_hunts
+                n += await okta_hunts.run(self, client, db, people)
+            except OktaError as e:
+                await db.rollback()
+                self.warnings.append(f"identity hunts stopped ({e}); they run again next sync")
             try:   # where another ITDR tool's brute-force alerts came from and what they reached
                 from api.integrations import okta_bruteforce
                 await okta_bruteforce.enrich(self, client, db)

@@ -36,6 +36,7 @@ class People:
     conflicts: list[str] = field(default_factory=list)   # names claimed by computers with different serial numbers
     skipped: set[str] = field(default_factory=set)       # names CTEM holds for a server or other non-computer
     devices_pulled: bool = False                          # the slow device pull ran this sync
+    revived: dict[str, dict] = field(default_factory=dict)   # Okta id -> sign-in after DORMANT without one
 
 
 def when(s) -> datetime | None:
@@ -100,12 +101,40 @@ async def users(conn, client, db: AsyncSession) -> People:
                 or (not v["by_upn"] and user.upn and user.upn.lower() != v["login"].lower())):
             v["uid"] = None
             continue
+        note_revived(people, v, when((user.idp or {}).get("last_login")), user.ad_last_logon, user.ad_created)
         merge_user(user, v)
     await db.commit()
     return people
 
 
 _OKTA_ID = re.compile(r"^[A-Za-z0-9]{10,40}$")
+
+
+DORMANT = timedelta(days=90)
+
+
+def _utc(d: datetime | None) -> datetime | None:
+    return d.replace(tzinfo=timezone.utc) if d is not None and d.tzinfo is None else d
+
+
+def note_revived(people: People, v: dict, okta_before: datetime | None, ad_last: datetime | None = None,
+                 ad_created: datetime | None = None) -> None:
+    """A sign-in in the last two days by an account neither Okta (its last sign-in as the previous sync saw it) nor
+    Active Directory (its last logon, from the directory integration) saw for DORMANT. An AD logon within two days
+    before this sign-in is the same return (AD's last-logon date replicates late), and an account created within
+    DORMANT is new, not dormant."""
+    now, at = datetime.now(timezone.utc), _utc(v.get("last_login"))
+    okta_before, ad_last, ad_created = _utc(okta_before), _utc(ad_last), _utc(ad_created)
+    if not at or now - at > timedelta(days=2) or (ad_created and at - ad_created < DORMANT):
+        return
+    seen = [d for d in (okta_before, ad_last) if d and d < at - timedelta(days=2)]
+    if (okta_before and okta_before >= at - timedelta(days=2)) or not seen:
+        return   # Okta already saw this sign-in last sync, or nothing older to compare with
+    before = max(seen)
+    if at - before >= DORMANT:
+        people.revived[v["oid"]] = {"login": v["login"], "before": before, "now": at,
+                                    "seen_by": "Okta and Active Directory" if okta_before and ad_last else
+                                    "Okta" if okta_before else "Active Directory"}
 
 
 def merge_user(user, v: dict) -> None:
