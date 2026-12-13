@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set active_nav = 'attack-surface' %}
+
+{% block title %}Attack Surface -- open-ctem{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Attack Surface</h1>
+    <p class="page-header__sub">Every public address and internet-facing name: from the cloud connectors, the ranges you add, and the addresses several people's devices go out from (offices)</p>
+  </div>
+</div>
+
+<div class="summary-grid" id="as-cards"></div>
+
+<div class="panel" id="as-manage" hidden>
+  <div class="panel__header"><h2 class="panel__title">Add public ranges</h2></div>
+  <div style="padding:12px 16px">
+    <p class="text-sm text-muted">One per line: an address or range, optionally followed by a comma and a label ("203.0.113.8/29, Dallas office").
+      A firewall export of "device","interface","address","mask" works too: each interface's own address is added. Private addresses and ranges wider than /22 are left out.</p>
+    <textarea id="as-paste" rows="5" style="width:100%;font-family:var(--font-mono, monospace)" maxlength="200000" aria-label="Public ranges to add"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+      <button type="button" class="btn btn--primary" id="as-add">Add ranges</button>
+      <span id="as-msg" class="text-sm" role="status"></span>
+    </div>
+  </div>
+</div>
+
+<div class="panel" style="padding:0">
+  <div class="panel__header" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <div class="search-bar-wrap" style="flex:1 1 220px;min-width:0">
+      <svg class="search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+      <input id="as-search" type="search" class="search-bar" placeholder="Address, hostname, name, account or ISP" aria-label="Search the attack surface">
+    </div>
+    <select id="as-show" class="filter-select" style="max-width:16em;min-width:0" aria-label="Show">
+      <option value="">Everything that's ours</option>
+      <option value="open">Open to the internet (cloud rules)</option>
+      <option value="cloud">Cloud</option>
+      <option value="range">Ranges added</option>
+      <option value="office">Offices (shared addresses)</option>
+      <option value="not_ours">Marked not ours</option>
+    </select>
+  </div>
+  <div id="as-table"></div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ static('js/data_table.js') }}"></script>
+<script src="{{ static('js/attack_surface.js') }}"></script>
+{% endblock %}

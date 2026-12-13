@@ -151,7 +151,7 @@ def rule_openings(rules: list[dict], label: str) -> list[Opening]:
     return out
 
 
-async def collect(config: dict, failed: dict[str, str] | None = None) -> list[Instance]:
+async def collect(config: dict, failed: dict[str, str] | None = None, warnings: list[str] | None = None) -> list[Instance]:
     """Every region's instances. A region Oracle keeps failing is left out and named in `failed` (region: error), so
     the others still sync; with no `failed` to report into, the first error stops the run."""
     out = []
@@ -161,7 +161,7 @@ async def collect(config: dict, failed: dict[str, str] | None = None) -> list[In
             if not _REGION.match(region):
                 continue
             try:
-                out += await _region(api, config["tenancy_ocid"], region)
+                out += await _region(api, config["tenancy_ocid"], region, warnings if warnings is not None else [])
             except Exception as e:
                 # only a passing failure keeps a region's instances: a 401/403/404 (policy removed, region dropped)
                 # must fail the run, or that region's instances would look exposed forever
@@ -185,7 +185,8 @@ def _why(e: Exception) -> str:
     return type(e).__name__
 
 
-async def _region(api, tenancy: str, region: str) -> list[Instance]:
+async def _region(api, tenancy: str, region: str, warnings: list[str]) -> list[Instance]:
+    from api.cloud import oci_public
     out = []
     iaas, ident = f"https://iaas.{region}.oraclecloud.com/20160918", f"https://identity.{region}.oci.oraclecloud.com/20160918"
     comps = [tenancy] + [c["id"] for c in await api.list(
@@ -231,7 +232,8 @@ async def _region(api, tenancy: str, region: str) -> list[Instance]:
                     inst.add_firewall("OCI network security group", nsg)
                     inst.openings += nsgrules.get(nsg, [])
             out.append(inst)
-    return out
+    known = {ip for i in out for ip in i.public_ips}
+    return out + await oci_public.extras(api, tenancy, region, comps, known, warnings)
 
 
 @register(Vendor.oci)
@@ -252,12 +254,13 @@ class OciConnector(BaseConnector):
     async def sync(self, db: AsyncSession) -> int:
         check(self.config)
         failed: dict[str, str] = {}
-        found = await collect(self.config, failed)
+        extra: list[str] = []
+        found = await collect(self.config, failed, extra)
         wanted = [r for r in regions_of(self.config) if _REGION.match(r)]
         if failed and len(failed) == len(wanted):
             raise RuntimeError("every region failed: " + "; ".join(f"{r}: {w}" for r, w in failed.items()))
         # a failed region's instances were not seen this run, not terminated: keep them
         n = await store(db, self.integration_id or "oci", found, bool(self.config.get("create_devices", True)),
                         keep_regions=set(failed))
-        self.warnings = [f"region {r} skipped this run ({w}); its instances are kept as they were" for r, w in failed.items()]
+        self.warnings = [f"region {r} skipped this run ({w}); its instances are kept as they were" for r, w in failed.items()] + extra
         return n

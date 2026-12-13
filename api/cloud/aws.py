@@ -1,9 +1,11 @@
-"""AWS: EC2 instances, their public IPs, and what their security groups and network ACLs let in. Read-only.
+"""AWS: EC2 instances, their public IPs, and what their security groups and network ACLs let in; plus the other
+public addresses and endpoints of the account (api/cloud/aws_public.py). Read-only.
 
-Credentials: an access key (optionally with a role to assume, for other accounts). IAM needs only
+Credentials: an access key (optionally with a role to assume, for other accounts). IAM needs
 ec2:DescribeRegions, ec2:DescribeInstances, ec2:DescribeNetworkInterfaces, ec2:DescribeSecurityGroups and
-ec2:DescribeNetworkAcls (plus sts:AssumeRole when a role is given). Endpoints are AWS's own, chosen by the
-SDK from an allow-listed region name."""
+ec2:DescribeNetworkAcls (plus sts:AssumeRole when a role is given). Optional, for the External Attack Surface:
+cloudfront:ListDistributions and apigateway:GET; without them those are skipped with a warning. Endpoints are
+AWS's own, chosen by the SDK from an allow-listed region name."""
 from __future__ import annotations
 
 import asyncio
@@ -40,7 +42,8 @@ def regions_of(config: dict) -> list[str]:
 
 # The only AWS actions CTEM may call. The SDK signs them all as POST, so the action is what's checked
 READ_ONLY = frozenset({"AssumeRole", "GetCallerIdentity", "DescribeRegions", "DescribeInstances",
-                       "DescribeNetworkInterfaces", "DescribeSecurityGroups", "DescribeNetworkAcls"})
+                       "DescribeNetworkInterfaces", "DescribeSecurityGroups", "DescribeNetworkAcls",
+                       "ListDistributions", "GetRestApis", "GetApis"})
 
 
 def _only_reads(model, **_):
@@ -104,7 +107,27 @@ def _nacl_blocks_internet(nacl: dict | None, op: Opening) -> bool:
     return True   # nothing allows it: the ACL's final rule denies
 
 
-def _collect(config: dict) -> list[Instance]:
+def eni_rules(inst: Instance, e: dict, sgs: dict, nacls: dict) -> None:
+    """Add one network interface's addresses, firewalls and inbound openings to the instance or resource."""
+    inst.private_ips += [p.get("PrivateIpAddress") for p in e.get("PrivateIpAddresses", []) if p.get("PrivateIpAddress")]
+    inst.public_ips += [p["Association"]["PublicIp"] for p in e.get("PrivateIpAddresses", [])
+                        if (p.get("Association") or {}).get("PublicIp")]
+    nacl = nacls.get(e.get("SubnetId"))
+    for g in e.get("Groups", []):
+        inst.add_firewall("AWS security group", g.get("GroupId"), (sgs.get(g.get("GroupId")) or {}).get("GroupName"))
+    if nacl:
+        inst.add_firewall("AWS network ACL", nacl.get("NetworkAclId"), "default (allows everything)" if nacl.get("IsDefault") else None)
+    for g in e.get("Groups", []):
+        for op in _sg_openings(sgs.get(g.get("GroupId"), {})):
+            if any(is_any(x) for x in op.sources) and _nacl_blocks_internet(nacl, op):
+                op = Opening(op.proto, op.lo, op.hi, [x for x in op.sources if not is_any(x)] or ["(blocked by network ACL)"],
+                             op.via + " / NACL denies the internet")
+            inst.openings.append(op)
+
+
+def _collect(config: dict, warnings: list[str] | None = None) -> list[Instance]:
+    from api.cloud import aws_public
+    warnings = warnings if warnings is not None else []
     s = _session(config)
     account = s.client("sts", region_name="us-east-1").get_caller_identity()["Account"]
     regions = regions_of(config) or [r["RegionName"] for r in s.client("ec2", region_name="us-east-1")
@@ -120,10 +143,13 @@ def _collect(config: dict) -> list[Instance]:
             for a in n.get("Associations", []):
                 nacls[a.get("SubnetId")] = n
         enis: dict[str, list[dict]] = {}
+        others: list[dict] = []   # interfaces of load balancers, NAT gateways, databases, functions, endpoints
         for e in _pages(ec2, "describe_network_interfaces", "NetworkInterfaces"):
             iid = (e.get("Attachment") or {}).get("InstanceId")
             if iid:
                 enis.setdefault(iid, []).append(e)
+            else:
+                others.append(e)
         for r in _pages(ec2, "describe_instances", "Reservations"):
             for i in r.get("Instances", []):
                 if (i.get("State") or {}).get("Name") in ("terminated", "shutting-down"):
@@ -133,25 +159,14 @@ def _collect(config: dict) -> list[Instance]:
                                 region=region, hostname=(i.get("PrivateDnsName") or None), tags=tags)
                 for e in enis.get(i["InstanceId"], []) or [{"PrivateIpAddresses": [{"PrivateIpAddress": i.get("PrivateIpAddress")}],
                                                              "Groups": i.get("SecurityGroups", []), "SubnetId": i.get("SubnetId")}]:
-                    inst.private_ips += [p.get("PrivateIpAddress") for p in e.get("PrivateIpAddresses", []) if p.get("PrivateIpAddress")]
-                    inst.public_ips += [p["Association"]["PublicIp"] for p in e.get("PrivateIpAddresses", [])
-                                        if (p.get("Association") or {}).get("PublicIp")]
-                    nacl = nacls.get(e.get("SubnetId"))
-                    for g in e.get("Groups", []):
-                        inst.add_firewall("AWS security group", g.get("GroupId"), (sgs.get(g.get("GroupId")) or {}).get("GroupName"))
-                    if nacl:
-                        inst.add_firewall("AWS network ACL", nacl.get("NetworkAclId"),
-                                          "default (allows everything)" if nacl.get("IsDefault") else None)
-                    for g in e.get("Groups", []):
-                        for op in _sg_openings(sgs.get(g.get("GroupId"), {})):
-                            if any(is_any(x) for x in op.sources) and _nacl_blocks_internet(nacl, op):
-                                op = Opening(op.proto, op.lo, op.hi, [x for x in op.sources if not is_any(x)] or ["(blocked by network ACL)"],
-                                             op.via + " / NACL denies the internet")
-                            inst.openings.append(op)
+                    eni_rules(inst, e, sgs, nacls)
                 if i.get("PublicIpAddress"):
                     inst.public_ips.append(i["PublicIpAddress"])
                 inst.public_ips = sorted(set(inst.public_ips))
                 out.append(inst)
+        out += aws_public.interfaces(others, account, region, lambda r, e: eni_rules(r, e, sgs, nacls))
+        out += aws_public.api_gateways(s, account, region, warnings)
+    out += aws_public.distributions(s, account, warnings)
     return out
 
 
@@ -169,5 +184,6 @@ class AwsConnector(BaseConnector):
 
     async def sync(self, db: AsyncSession) -> int:
         check(self.config)
-        instances = await asyncio.to_thread(_collect, self.config)
+        self.warnings = []   # shown on the integration's card
+        instances = await asyncio.to_thread(_collect, self.config, self.warnings)
         return await store(db, self.integration_id or "aws", instances, bool(self.config.get("create_devices", True)))

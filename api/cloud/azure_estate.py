@@ -183,3 +183,27 @@ async def api_gateways(api, sub: str, warnings: list[str]) -> list[Instance]:
             inst.openings.append(Opening("tcp", 443, 443, ["0.0.0.0/0"], "API Management gateway"))
         out.append(inst)
     return out
+
+
+_OWNER = {"applicationgateways": "Application Gateway", "azurefirewalls": "Azure Firewall", "bastionhosts": "Bastion",
+          "virtualnetworkgateways": "VPN or ExpressRoute gateway", "natgateways": "NAT gateway", "frontdoors": "Front Door",
+          "publicipprefixes": "Public IP prefix", "virtualhubs": "Virtual WAN hub", "managedclusters": "AKS cluster"}
+
+
+def other_public_ips(sub: str, pips: dict) -> list[Instance]:
+    """Public IP addresses that are in use by something other than a VM's network interface or a load balancer (read
+    with them above): gateways, firewalls, Bastion, NAT. From the list the VMs already needed; no new call. Their
+    rules aren't read, so no ports are claimed; the outside check says what answers."""
+    out = []
+    for pid, pip in pips.items():
+        p = pip.get("properties") or {}
+        ip, cfg = p.get("ipAddress"), str((p.get("ipConfiguration") or {}).get("id") or "").lower()
+        if not ip or not cfg or "/networkinterfaces/" in cfg or "/loadbalancers/" in cfg:
+            continue
+        parts = cfg.split("/providers/")[-1].split("/")
+        owner_type = parts[1] if len(parts) > 2 else ""
+        owner = parts[2] if len(parts) > 2 else pip.get("name")
+        label = _OWNER.get(owner_type, owner_type or "resource")
+        out.append(Instance("azure", pip["id"], name=f"{label} {owner}"[:255], account=sub, region=pip.get("location"),
+                            public_ips=[ip], tags=dict(pip.get("tags") or {}), kind="resource"))
+    return out

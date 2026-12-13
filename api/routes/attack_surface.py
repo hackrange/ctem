@@ -1,0 +1,136 @@
+"""External Attack Surface API (api/core/attack_surface.py). Reading needs cloud.view (the estate's internet-facing
+surface); adding or removing ranges and deciding on shared addresses needs cloud.surface (admins), audited."""
+from __future__ import annotations
+
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.auth.rbac import require
+from api.core import attack_surface as surf
+from api.core.csv_export import csv_paged_response
+from api.core.db import get_session
+from api.core.encryption import search_hash
+from api.models.attack_surface import EgressDecision, SurfaceRange
+from api.models.settings import AuditLog
+from api.models.user import User
+
+router = APIRouter(prefix="/api/v1/attack-surface", tags=["attack-surface"])
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_HASH = re.compile(r"^[0-9a-f]{64}$")
+_SOURCE = Query(None, pattern="^(cloud|range|office|not_ours|open)$")
+
+
+class RangesBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(..., min_length=1, max_length=200_000)   # one per line, or a firewall export
+
+
+class DecisionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ours: bool | None   # None: undo the decision (back to counted as an office)
+
+
+def _audit(db: AsyncSession, u: User, action: str, rid: str, detail: str) -> None:
+    db.add(AuditLog(actor_user_id=str(u.id), actor_username=u.username, action=action,
+                    resource_type="attack_surface", resource_id=rid[:64], detail=detail[:300]))
+
+
+def _filter(items: list[dict], show: str | None, q: str | None) -> list[dict]:
+    if show == "not_ours":
+        items = [i for i in items if not i["ours"]]
+    else:
+        items = [i for i in items if i["ours"]]
+        if show == "open":
+            items = [i for i in items if i["internet_ports"]]
+        elif show:
+            items = [i for i in items if i["source"] == show]
+    if q:
+        needle = q.strip().lower()
+        items = [i for i in items if any(needle in str(i.get(k) or "").lower()
+                                         for k in ("address", "hostname", "name", "provider", "account", "region", "owner", "netname"))]
+    return items
+
+
+@router.get("")
+async def surface_list(u: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session),
+                       show: str | None = _SOURCE, q: str | None = Query(None, max_length=128),
+                       limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000)):
+    items = await surf.build(db)
+    rows = _filter(items, show, q)
+    from api.auth.role_grants import can
+    return {"summary": surf.summary(items), "items": rows[offset:offset + limit], "total": len(rows),
+            "limit": limit, "offset": offset, "can_manage": can(u, "cloud.surface")}
+
+
+@router.get("/export")
+async def surface_export(_: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session),
+                         show: str | None = _SOURCE, q: str | None = Query(None, max_length=128)):
+    rows = _filter(await surf.build(db), show, q)
+    header = ["Address", "Hostname", "Source", "Name", "Provider", "Account", "Region", "Kind", "Open to the internet",
+              "People", "Devices", "Ours", "Registered to", "Network name", "Block", "Country", "Last seen (GMT)"]
+
+    async def fetch(offset: int, limit: int) -> list[list]:
+        return [[i["address"], i["hostname"], i["source"], i["name"], i["provider"], i["account"], i["region"], i["kind"],
+                 " ".join(i["internet_ports"]), i["people"], i["devices"], i["ours"], i["owner"], i["netname"], i["block"],
+                 i["country"], i["seen"]] for i in rows[offset:offset + limit]]
+
+    return await csv_paged_response("attack-surface", header, fetch)
+
+
+@router.post("/ranges")
+async def add_ranges(body: RangesBody, u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    found, problems = surf.parse_paste(body.text)
+    have = (await db.execute(select(func.count()).select_from(SurfaceRange))).scalar_one()
+    known = set((await db.execute(select(SurfaceRange.cidr_hash))).scalars())
+    added = 0
+    for cidr, label in found:
+        h = search_hash(cidr)
+        if h in known:
+            continue
+        if have + added >= surf.MAX_RANGES:
+            problems.append(f"stopped at {surf.MAX_RANGES} ranges")
+            break
+        db.add(SurfaceRange(cidr=cidr, cidr_hash=h, label=label, added_by=u.username[:128]))
+        known.add(h)
+        added += 1
+    if added:
+        _audit(db, u, "attack_surface.ranges_added", "ranges", f"{added} range(s) added")
+    await db.commit()
+    return {"added": added, "already_listed": len(found) - added, "problems": problems[:50]}
+
+
+@router.delete("/ranges/{range_id}")
+async def remove_range(range_id: str, u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    if not _UUID.match(range_id):
+        raise HTTPException(404, detail="Not found")
+    row = await db.get(SurfaceRange, range_id)
+    if row is None:
+        raise HTTPException(404, detail="Not found")
+    _audit(db, u, "attack_surface.range_removed", range_id, f"removed {row.cidr}")
+    await db.delete(row)
+    await db.commit()
+    return {"removed": True}
+
+
+@router.put("/egress/{ip_hash}")
+async def decide_egress(ip_hash: str, body: DecisionBody, u: User = Depends(require("cloud.surface")),
+                        db: AsyncSession = Depends(get_session)):
+    """Mark a shared address ours or not ours; only an address the list shows (3 or more people) can be decided."""
+    if not _HASH.match(ip_hash) or not any(i["ref"] == ip_hash for i in await surf.build(db) if i["source"] == "office"):
+        raise HTTPException(404, detail="Not found")
+    row = (await db.execute(select(EgressDecision).where(EgressDecision.ip_hash == ip_hash))).scalar_one_or_none()
+    if body.ours is None:
+        if row is not None:
+            await db.delete(row)
+    elif row is None:
+        db.add(EgressDecision(ip_hash=ip_hash, ours=body.ours, decided_by=u.username[:128]))
+    else:
+        row.ours, row.decided_by = body.ours, u.username[:128]
+    _audit(db, u, "attack_surface.egress_decided", ip_hash[:16],
+           {True: "marked ours", False: "marked not ours", None: "decision undone"}[body.ours])
+    await db.commit()
+    return {"ours": True if body.ours is None else body.ours}

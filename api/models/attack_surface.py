@@ -1,0 +1,43 @@
+"""External Attack Surface (api/core/attack_surface.py): the public address ranges an admin says are the
+organization's (an office's internet line, a firewall's WAN address), and the decisions on shared egress
+addresses (an address 3 or more people's devices go out from: an office, unless someone marks it not ours)."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import DateTime, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from api.core.encryption import EncryptedString
+from api.models.base import Base, TimestampMixin, UUIDPrimaryKey
+
+
+class SurfaceRange(Base, UUIDPrimaryKey, TimestampMixin):
+    __tablename__ = "surface_ranges"
+
+    cidr: Mapped[str] = mapped_column(EncryptedString, nullable=False)        # "203.0.113.8/29" or one address "/32"
+    cidr_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)   # one row per range
+    label: Mapped[str | None] = mapped_column(String(120))                   # "Dallas office, wan1"
+    added_by: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
+class EgressDecision(Base, UUIDPrimaryKey, TimestampMixin):
+    __tablename__ = "surface_egress_decisions"
+
+    ip_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)   # search_hash of the address
+    ours: Mapped[bool] = mapped_column(nullable=False)                        # False: not ours (a hotel, a carrier, a proxy)
+    decided_by: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
+class SurfaceNetwork(Base, UUIDPrimaryKey):
+    """A network block's registration (api/enrichment/rdap.py): who holds it. A failed lookup is kept as a one-address
+    row without an owner, so it isn't retried for a week."""
+    __tablename__ = "surface_networks"
+
+    first: Mapped[str] = mapped_column(String(45), nullable=False, index=True)
+    last: Mapped[str] = mapped_column(String(45), nullable=False)
+    netname: Mapped[str | None] = mapped_column(String(120))
+    owner: Mapped[str | None] = mapped_column(String(200))      # the ISP, or the customer it reassigned the block to
+    country: Mapped[str | None] = mapped_column(String(8))
+    registry: Mapped[str | None] = mapped_column(String(8))     # ARIN, RIPE, APNIC, LACNIC, AFRINIC
+    looked_up_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

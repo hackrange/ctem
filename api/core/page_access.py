@@ -46,6 +46,7 @@ _PAGES: dict[str, PagePolicy] = {p.slug: p for p in [
     PagePolicy("/attack-paths",    "attack_paths.view", tags=["threat", "vuln"]),
     PagePolicy("/grc",             "grc.view", tags=["grc", "risk", "compliance"]),
     PagePolicy("/cloud",           "cloud.view"),                    # the whole estate's exposure
+    PagePolicy("/attack-surface",  "cloud.view"),                    # every public address and internet-facing name
     PagePolicy("/cmdb",            "cmdb.view", tags=["cmdb", "devices"]),
     PagePolicy("/tools",           "tools.use"),                     # admin and cyber; no page tag opens it
     PagePolicy("/settings/integrations", "integrations.manage", admin_only=True),

@@ -230,6 +230,7 @@ async def collect(config: dict, warnings: list[str] | None = None) -> list[Insta
             out += await estate.load_balancers(api, sub, warnings, nics, nsgs, pips, subnet_nsg)
             out += await estate.web_apps(api, sub, warnings)
             out += await estate.api_gateways(api, sub, warnings)
+            out += estate.other_public_ips(sub, pips)
         return out
 
 

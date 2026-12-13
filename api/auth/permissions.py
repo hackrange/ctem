@@ -76,6 +76,7 @@ SECTIONS: dict[str, list[Perm]] = {
     ],
     "Cloud": [
         Perm("cloud.view", "Cloud exposure", ("cyber",)),
+        Perm("cloud.surface", "Attack Surface: add and remove public ranges, mark shared addresses ours or not ours", ()),
     ],
     "GRC": [
         Perm("grc.view", "View frameworks, controls, evidence, checks, assessments, audits, risks and suppliers",

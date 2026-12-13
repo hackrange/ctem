@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.93.0  
+> Version: 1.94.0  
 > License: MIT
 
 ## Install
@@ -71,6 +71,8 @@ impact       = CVSS and asset criticality                                       
 **Evidence over theory** (Admin > Risk model, off until an admin turns it on) scores what is known about a flaw ahead of what is predicted, using the same sources and order as the Priority Calculator. Proof counts as exploitation: KEV, NodeZero exploiting it on the host, CISA rating it actively exploited, or NodeZero exploiting the same CVE elsewhere in the estate. A public exploit (CISA proof of concept, or the scanner says one exists) is a middle rung. Whether attacks can be automated, as NodeZero proved or CISA rated it, raises a likelihood that rests on prediction (EPSS, a public exploit) and known not automatable lowers it; proof is never lowered, and neither the CVSS vector's own reading nor a likelihood that is only a CVSS guess is moved. The severity half of impact uses the technical impact NodeZero proved or CISA rated, and the CVSS score only when neither exists. A finding the Priority Matrix rates Act (actively exploited, internet-facing, High criticality) scores at least 81, unless a pentest showed it can't be reached there. Each source is named in the score's reasons.
 
 **Cloud Inventory.** The Cloud page lists every AWS, Azure and OCI instance with its internet reachability (ports and the firewall that allows them), scanner and EDR coverage and findings, and singles out the ones breachable now.
+
+**Attack Surface.** One list of every public address and internet-facing name: the cloud connectors' load balancers, gateways, NAT and endpoints as well as instances, the public ranges admins add, and the offices CTEM finds from addresses several people's devices share. Each address shows who its network block is registered to, from the registries' public RDAP data.
 
 **Utilization.** Admin > Utilization shows CPU, memory and disk live and over a year, where storage goes (databases, biggest tables, WAL, Redis), and warns before the disk fills (once it has 3 days of history; a one-off jump such as a first import isn't read as steady growth). **Background workers** run in two pools: one for syncs, rescores and scheduled jobs, and one for what people click and wait on (Hunt, threat analysis), so a long sync never holds up a person. The same page shows each pool's busy slots and queue, and admins set how many jobs each runs at once (1 to 16, audited, applied without a restart).
 

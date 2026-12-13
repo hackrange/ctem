@@ -1,0 +1,149 @@
+// Attack Surface: cards that filter, a table of every public address and internet-facing name with who it's
+// registered to, and (for admins) adding ranges, removing them and marking shared addresses ours or not ours.
+// Everything goes through esc(); changes go to the API, which checks the permission and audits them.
+(() => {
+  const $ = id => document.getElementById(id);
+  const API = '/api/v1/attack-surface';
+  const PROVIDER = { aws: 'AWS', azure: 'Azure', oci: 'OCI', gcp: 'GCP' };
+  const SOURCE = { cloud: 'Cloud', range: 'Range added', office: 'Office' };
+  const initial = new URLSearchParams(location.search);
+  let canManage = false;
+  let table = null;
+
+  async function send(url, method, body) {
+    const r = await fetch(url, { method, credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const d = data.detail;
+      throw new Error(Array.isArray(d) ? d.map(x => x.msg).join('; ') : (d || `Request failed (${r.status})`));
+    }
+    return data;
+  }
+
+  function cards(s) {
+    const card = (key, cls, title, value, label) => `<div class="summary-card summary-card--${cls} stat-card--link" data-show="${key}" role="button" tabindex="0"
+      title="Show these"><p class="summary-card__eyebrow">${esc(title)}</p><p class="summary-card__value">${Number(value || 0).toLocaleString()}</p>
+      <p class="summary-card__label">${esc(label)}</p></div>`;
+    $('as-cards').innerHTML = [
+      card('', 'info', 'Public addresses and names', s.total, 'Everything that is ours'),
+      card('open', s.internet_ports ? 'high' : 'low', 'Open to the internet', s.internet_ports, 'A cloud firewall rule allows anyone'),
+      card('cloud', 'info', 'Cloud', s.cloud, 'From the cloud connectors'),
+      card('range', 'info', 'Ranges added', s.ranges, 'Offices, firewalls, data centers'),
+      card('office', 'medium', 'Offices', s.offices, '3 or more people there in the last 24 hours'),
+      card('not_ours', 'info', 'Marked not ours', s.not_ours, 'Hotels, carriers, proxies'),
+    ].join('');
+  }
+
+  const what = i => {
+    if (i.source === 'cloud') {
+      return `<span class="chip chip--info">${esc(PROVIDER[i.provider] || i.provider || 'Cloud')}</span>
+        <div class="text-sm text-muted nowrap">${esc(i.account || '')}</div><div class="text-sm text-muted">${esc(i.region || '')}</div>`;
+    }
+    return `<span class="chip chip--${i.source === 'office' ? 'medium' : 'info'}">${esc(SOURCE[i.source] || i.source)}</span>`;
+  };
+
+  const actions = i => {
+    if (!canManage) return '';
+    if (i.source === 'range') return `<button type="button" class="btn btn--ghost btn--sm" data-remove="${esc(i.ref)}">Remove</button>`;
+    if (i.source === 'office') {
+      return i.ours ? `<button type="button" class="btn btn--ghost btn--sm" data-ours="${esc(i.ref)}" data-value="false">Not ours</button>`
+                    : `<button type="button" class="btn btn--ghost btn--sm" data-ours="${esc(i.ref)}" data-value="undo">Count it again</button>`;
+    }
+    return '';
+  };
+
+  function makeTable() {
+    table = DataTable.create({
+      mount: $('as-table'),
+      endpoint: API,
+      exportUrl: `${API}/export`,
+      listKey: 'items',
+      syncUrl: true,
+      emptyText: 'Nothing here yet. Connect AWS, Azure or OCI under Integrations, or add your public ranges above.',
+      params: () => ({ q: $('as-search').value.trim(), show: $('as-show').value }),
+      onLoad: data => { if (data.summary) cards(data.summary); },
+      columns: [
+        { label: 'Address or name', render: i => (i.address ? `<div class="text-mono"><b>${esc(i.address)}</b></div>` : '')
+            + (i.hostname ? `<div class="text-sm">${esc(i.hostname)}</div>` : '') },
+        { label: 'What it is', render: i => `<div>${esc(i.name || '--')}</div>` },
+        { label: 'Where', render: what },
+        { label: 'Registered to', render: i => (i.owner
+            ? `<div>${esc(i.owner)}</div><div class="text-sm text-muted">${esc([i.netname, i.country].filter(Boolean).join(' · '))}</div>`
+              + (i.block ? `<div class="text-sm text-muted text-mono">${esc(i.block)}</div>` : '')
+            : '<span class="text-muted text-sm">Not looked up yet</span>') },
+        { label: 'Open to the internet', render: i => (i.internet_ports.length
+            ? `<span class="chip chip--critical">Open</span><div class="text-sm text-mono">${esc(i.internet_ports.join(' '))}</div>`
+            : '<span class="text-muted text-sm">None known</span>') },
+        { label: 'People', render: i => (i.people ? `${Number(i.people).toLocaleString()}<div class="text-sm text-muted">${Number(i.devices || 0).toLocaleString()} devices</div>`
+            + (i.seen ? `<div class="text-sm text-muted">seen ${esc(new Date(i.seen).toLocaleString())}</div>` : '') : '--') },
+        { label: '', render: actions },
+      ],
+    });
+  }
+
+  async function start() {
+    try {
+      const first = await send(`${API}?limit=1`, 'GET');
+      canManage = !!first.can_manage;
+      cards(first.summary || {});
+    } catch (e) { /* the table still loads and says what went wrong */ }
+    $('as-manage').hidden = !canManage;
+    if (initial.get('q')) $('as-search').value = initial.get('q');
+    if (initial.get('show')) $('as-show').value = initial.get('show');
+    makeTable();
+  }
+
+  let timer;
+  $('as-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table && table.reload(), 300); });
+  $('as-show').addEventListener('change', () => table && table.reload());
+  $('as-cards').addEventListener('click', e => {
+    const c = e.target.closest('[data-show]');
+    if (!c || !table) return;
+    $('as-show').value = c.dataset.show;
+    table.reload();
+  });
+  $('as-cards').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('[data-show]')?.click(); });
+
+  $('as-add').addEventListener('click', async () => {
+    const msg = $('as-msg');
+    const text = $('as-paste').value.trim();
+    if (!text) { msg.textContent = 'Paste at least one address or range.'; return; }
+    $('as-add').disabled = true;
+    try {
+      const r = await send(`${API}/ranges`, 'POST', { text });
+      msg.style.color = '';
+      msg.textContent = `Added ${r.added}` + (r.already_listed ? `, ${r.already_listed} already listed` : '')
+        + (r.problems.length ? `. Left out: ${r.problems.slice(0, 5).join('; ')}${r.problems.length > 5 ? ` and ${r.problems.length - 5} more` : ''}` : '');
+      if (r.added) $('as-paste').value = '';
+      table.reload();
+    } catch (e) {
+      msg.style.color = 'var(--severity-critical)';
+      msg.textContent = e.message;
+    } finally { $('as-add').disabled = false; }
+  });
+
+  $('as-table').addEventListener('click', async e => {
+    const rm = e.target.closest('button[data-remove]');
+    const ours = e.target.closest('button[data-ours]');
+    if (!rm && !ours) return;
+    e.stopPropagation();
+    const b = rm || ours;
+    b.disabled = true;
+    try {
+      if (rm) {
+        if (!confirm('Remove this range from the attack surface?')) { b.disabled = false; return; }
+        await send(`${API}/ranges/${encodeURIComponent(rm.dataset.remove)}`, 'DELETE');
+      } else {
+        const v = ours.dataset.value;
+        await send(`${API}/egress/${encodeURIComponent(ours.dataset.ours)}`, 'PUT', { ours: v === 'undo' ? null : v === 'true' });
+      }
+      table.reload();
+    } catch (err) {
+      b.disabled = false;
+      alert(err.message);
+    }
+  });
+
+  start();
+})();

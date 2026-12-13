@@ -7,6 +7,19 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.94.0] - 2026-12-13
+
+### Added
+- **Attack Surface page** (sidebar, for people who can see Cloud): every public address and internet-facing name the organization has, in one list with a CSV export.
+  - **Cloud:** the cloud connectors now bring in every public resource, not only instances:
+    - **AWS:** load balancers (one row per load balancer, its interfaces grouped, its security groups and network ACLs evaluated like an instance's), NAT gateways, databases, functions and endpoints with a public address, from the network-interface list the connector already reads. CloudFront distributions and API Gateway APIs need `cloudfront:ListDistributions` and `apigateway:GET`; without them they're skipped with a warning on the integration card.
+    - **Azure:** public IP addresses on Application Gateways, Azure Firewalls, VPN and ExpressRoute gateways, Bastion and NAT gateways, from the list the connector already reads.
+    - **OCI:** reserved public IPs, NAT gateway addresses and public load balancers, under the read policy the connector already needs.
+  - **Ranges you add:** admins paste public addresses or ranges (one per line with an optional label, or a firewall's interface export). Private addresses and anything wider than /22 are left out.
+  - **Offices:** a public address that 3 or more people's devices go out from now (the EDR's view of each device's public address, counting only devices it saw in the last 24 hours, because public addresses change often) is listed as an office, with when it was last seen. Published egress ranges of cloud security proxies are left out. Admins can mark any other address not ours, and undo that.
+  - **Registered to:** who each address's network block is registered to (the ISP, or the customer it reassigned the block to), with the block, its name and country, from the regional internet registries' public RDAP service. Looked up once a day for new addresses, one lookup per block, kept 30 days. Only the five registries' hosts are called, every redirect checked. Off with the other public feeds.
+  - A new permission, `cloud.surface` (admins), adds and removes ranges and decides on shared addresses. Every change is audited.
+
 ## [1.93.0] - 2026-12-13
 
 ### Added
