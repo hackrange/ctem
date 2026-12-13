@@ -182,13 +182,18 @@ async def get_threat_alert_more(
     db: AsyncSession = Depends(get_session),
 ):
     """What the alert's own row leaves out, from one read-only follow-up search in the SIEM, kept for 6 hours."""
+    alert = await _one(db, id)
+    return await _with_risk(db, me, alert, await _more(db, alert, id, again))
+
+
+async def _more(db: AsyncSession, alert: dict, id: str, again: bool, run: bool = True) -> dict:
+    """The follow-up lookup, from the 6-hour copy when there is one; run=False: never search, only the copy."""
     import hashlib
     import json
     import logging
 
     from api.core import alert_summary
     from api.models.settings import AppSetting
-    alert = await _one(db, id)
     key = "alert_more_" + hashlib.sha256(id.encode()).hexdigest()[:40]
     row = (await db.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none()
     now = datetime.now(timezone.utc)
@@ -199,6 +204,8 @@ async def get_threat_alert_more(
                 return json.loads(row.value)
             except ValueError:
                 pass
+    if not run:
+        return {"ok": False, "reason": "Not looked up yet."}
     try:
         out = await alert_summary.more(db, alert)
     except Exception as e:  # noqa: BLE001 -- the SIEM's own words stay in the log
@@ -210,6 +217,15 @@ async def get_threat_alert_more(
         row.updated_at = now.replace(tzinfo=None)
         db.add(row)
         await db.commit()
+    return out
+
+
+async def _with_risk(db: AsyncSession, me: User, alert: dict, out: dict) -> dict:
+    from api.core.alert_risk import assess
+    from api.core.alert_summary import raw_item
+    if out.get("ok"):
+        s = await get_threat_alert_summary(id=alert["id"], me=me, db=db)
+        out = {**out, "risk": assess(alert, s, out, (await raw_item(db, alert["id"])).get("raw") or {})}
     return out
 
 

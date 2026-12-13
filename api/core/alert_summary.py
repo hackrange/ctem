@@ -302,7 +302,7 @@ async def build(db: AsyncSession, alert: dict, detail: dict, *, details: bool, s
     if any(p.get("internet") and p["role"] == "Source" for p in places):
         why.append("It came from the internet")
 
-    return {
+    out = {
         "who": who,
         "what": {"title": alert.get("title"), "description": alert.get("description"), "severity": alert.get("severity"),
                  "source": alert.get("source")},
@@ -313,6 +313,9 @@ async def build(db: AsyncSession, alert: dict, detail: dict, *, details: bool, s
         "people_details": details,
         "more": more_kind(alert, item) is not None,
     }
+    from api.core.alert_risk import assess
+    out["risk"] = assess(alert, out, None, raw)
+    return out
 
 
 # --- One read-only follow-up search, for alerts whose own row leaves out where it came from ---------------------------

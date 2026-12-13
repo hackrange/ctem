@@ -91,6 +91,11 @@ async def alert_pdf(me: User = Depends(require("threat.alerts")), db: AsyncSessi
     from api.main import _get_branding
     from api.routes.threat import get_threat_alert
     a = await get_threat_alert(id=id, me=me, db=db)
+    from api.routes.threat import _more, _one, _with_risk, get_threat_alert_summary
+    a["summary"] = await get_threat_alert_summary(id=id, me=me, db=db)
+    more = await _with_risk(db, me, await _one(db, id), await _more(db, await _one(db, id), id, False, run=False))
+    if more.get("risk"):
+        a["summary"]["risk"] = more["risk"]
     brand = await _get_branding(db)
     meta = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "prepared_by": me.username,
             "app_title": brand.get("title", "open-ctem"), "org_name": brand.get("org_name"), "accent_color": brand.get("accent_color", "#f5a623"),

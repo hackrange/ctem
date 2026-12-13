@@ -49,9 +49,11 @@
       row('When', when),
       row('Where', s.where.length ? s.where.map(place).join('') : none('No address or host is named in this alert.')),
       row('Why', s.why.length ? `<ul style="margin:0;padding-left:18px">${s.why.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : none('The tool gave no reason.')),
+      row('Risk', '<div id="al-risk"></div>'),
       s.more ? row('More', '<div id="al-more">' + none('Looking up where it came from in the SIEM...') + '</div>') : '',
     ].join('');
     $('al-sum-panel').style.display = '';
+    risk(s.risk);
     if (s.more) more(false);
   }
 
@@ -64,6 +66,21 @@
     return `${esc(x.device || '--')}${g ? ' ' + chip('our FortiGate', 'info') : ''}${via}${ips}`;
   }
 
+  const LEVEL = { Low: 'low', Medium: 'medium', High: 'high', Critical: 'critical' };
+  let said = '';
+  function risk(k) {
+    if (!k) return;
+    said = k.say || '';
+    const list = (title, items) => (items && items.length ? `<div class="text-sm" style="margin-top:6px"><b>${esc(title)}</b><ul style="margin:2px 0 0;padding-left:18px">${items.map(i => `<li>${i}</li>`).join('')}</ul></div>` : '');
+    const effect = e => (e > 0 ? ' <span class="text-muted">(raises it)</span>' : e < 0 ? ' <span class="text-muted">(lowers it)</span>' : '');
+    $('al-risk').innerHTML = `<div>${chip(k.level, LEVEL[k.level] || 'medium')} <span class="text-sm text-muted">${esc(k.label || '')}</span></div>
+      ${said ? `<p style="margin:6px 0 0">${esc(said)}</p><button type="button" class="btn btn--ghost btn--sm" id="al-risk-copy" style="margin-top:6px">Copy for a message</button>` : ''}
+      ${list('An attacker could', (k.could || []).map(esc))}
+      ${k.real_if ? `<div class="text-sm" style="margin-top:6px"><b>It becomes real if</b> ${esc(k.real_if)}</div>` : ''}
+      ${list('Why this level', (k.reasons || []).map(r => esc(r.text) + effect(r.effect)))}
+      ${list('Next steps', (k.next || []).map(esc))}`;
+  }
+
   let current = null;
   async function more(again) {
     const box = $('al-more');
@@ -71,6 +88,7 @@
       const r = await fetch(`/api/v1/threat/alerts/summary/more?id=${encodeURIComponent(current)}${again ? '&again=1' : ''}`, { headers: { Accept: 'application/json' } });
       const m = r.ok ? await r.json() : { ok: false, reason: 'The lookup failed.' };
       if (!m.ok) { box.innerHTML = none(m.reason || 'Nothing more was found.'); return; }
+      if (m.risk) risk(m.risk);
       const nets = m.networks || {}, gates = m.fortigates || {};
       const rows = m.sessions.map(x => `<tr><td class="text-mono text-sm">${esc(x.caller || '--')}${nets[x.caller] ? `<div class="text-sm text-muted">${esc(nets[x.caller].network || '')}${nets[x.caller].asn ? ` AS${esc(nets[x.caller].asn)}` : ''}</div>` : ''}</td>
         <td class="text-sm">${gateCell(x, gates)}</td>
@@ -90,6 +108,9 @@
     }
   }
   document.addEventListener('click', e => {
+    if (e.target.id === 'al-risk-copy' && said) {
+      navigator.clipboard.writeText(said).then(() => { e.target.textContent = 'Copied'; }, () => { e.target.textContent = 'Copy failed'; });
+    }
     if (e.target.id === 'al-more-again') { e.preventDefault(); $('al-more').innerHTML = none('Looking again...'); more(true); }
   });
 

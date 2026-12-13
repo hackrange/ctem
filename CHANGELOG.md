@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.101.0] - 2026-12-13
+
+### Added
+- Cyber Threats > alert: a Risk section in the who, what, when, where, why panel, so a SOC analyst can tell someone else what the alert means.
+  - It shows what a threat actor could do and what would make that real, with next steps. These come from fixed, reviewable playbooks, not an AI guess. The playbooks cover password guessing and lockouts, application consent, mailbox rules and forwarding, security tool changes, privilege changes, cloud exposure, attacks let through, connections to known-bad addresses, malicious software and policy violations. Any other alert falls back to its MITRE tactic.
+  - A level (Low, Medium, High, Critical) starts at the tool's severity and moves only for facts it lists:
+    - raised by a sign-in accepted around the alert, an account in an admin group, a service account, or a device that allows admin sign-in from the internet;
+    - lowered when every attempt was rejected, every account is disabled, no account tried exists, or the tool says it stopped the activity.
+  - A paragraph ready to paste into a message, with a copy button.
+- The alert PDF opens with the risk and the people involved. It uses the follow-up lookup only from its saved copy, so printing never runs a search.
+
 ## [1.100.0] - 2026-12-13
 
 ### Added

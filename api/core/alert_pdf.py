@@ -52,6 +52,24 @@ def build(a: dict, meta: dict) -> bytes:
     if a.get("accepted_by"):
         e = a["accepted_by"]
         story.append(r.p(f"Accepted as expected by {e.get('created_by')} until {str(e.get('expires_at') or '')[:10]}: {e.get('reason')}", "meta"))
+    sm = a.get("summary") or {}
+    risk = sm.get("risk") or {}
+    if risk.get("say"):
+        story.append(r.p(f"RISK: {str(risk.get('level') or '').upper()}", "h2"))
+        story.append(r.p(risk["say"]))
+        for title, items in (("An attacker could", risk.get("could") or []),
+                             ("Why this level", [x.get("text") for x in risk.get("reasons") or []]),
+                             ("Next steps", risk.get("next") or [])):
+            if items:
+                story.append(Paragraph(f"<b>{r.t(title)}:</b> " + "; ".join(r.t(i) for i in items), s["body"]))
+    if sm.get("who"):
+        story.append(r.p("WHO", "h2"))
+        for w in sm["who"][:25]:
+            per = w.get("person") or {}
+            bits = [per.get("name"), per.get("title"), per.get("department"), per.get("location"),
+                    "locked out" if per.get("locked") else None, "disabled" if per.get("disabled") else None]
+            story.append(Paragraph(f"<b>{r.t(w.get('account'))}</b> &nbsp; " + r.t(", ".join(b for b in bits if b))
+                                   + f' &nbsp; <font color="#5f6b7a">{r.t(w.get("how"))}</font>', s["body"]))
     read = (a.get("ai") or {}).get("read")
     if read:
         story.append(r.p("AI READ", "h2"))
