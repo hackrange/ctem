@@ -146,9 +146,7 @@ if [[ "$MODE" == upgrade ]]; then
   _compose pull --quiet --ignore-buildable
   _compose build --pull || die "Build failed. Still running ${PRE_REV:0:8}; code is at ${POST_REV:0:8}."
   say "Restarting services..."
-  _compose up -d --remove-orphans
-  # compose doesn't always notice a rebuilt image on worker and beat, so make sure all of them run the new code
-  _compose up -d --no-deps --force-recreate app worker worker-interactive beat
+  restart_app_services
   if ! wait_healthy 300; then
     BACK_REV=$(rollback_rev "${PRE_REV}" "${POST_REV}")
     if [[ -z "$BACK_REV" ]]; then
@@ -158,7 +156,7 @@ if [[ "$MODE" == upgrade ]]; then
     [[ "$BACK_REV" == "$PRE_REV" ]] || warn "${PRE_REV:0:8} can't read secrets this version has re-encrypted; rolling back to ${BACK_REV:0:8} instead."
     warn "App did not come up healthy. Rolling back code to ${BACK_REV:0:8}..."
     git checkout "${BACK_REV}" -- .
-    _compose build && _compose up -d --remove-orphans && _compose up -d --no-deps --force-recreate app worker worker-interactive beat
+    _compose build && restart_app_services
     die "Upgrade rolled back. Backup: ${BACKUP_FILE:-none}"
   fi
   seal_once

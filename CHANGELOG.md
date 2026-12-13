@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.101.1] - 2026-12-13
+
+### Fixed
+- An upgrade restarts the app, workers and scheduler once instead of twice. It used to bring everything up and then recreate those four again, so a request made during the second restart failed with 502. Now only a container still running an older image than its tag is recreated a second time. The change takes effect from the next upgrade after this one.
+- An alert's Risk section picks its playbook from the alert's title, rule and ATT&CK technique before its description, so a remediation step in a long description (an "AWS security group") no longer labels an exposed service as cloud data exposure. A new "Exposed internet service" playbook covers services that answer from the internet (outside check findings, admin access on internet-facing interfaces, Exploit Public-Facing Application).
+
 ## [1.101.0] - 2026-12-13
 
 ### Added

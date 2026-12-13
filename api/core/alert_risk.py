@@ -51,6 +51,16 @@ PLAYBOOKS: list[dict] = [
      "real_if": "the change wasn't requested and approved",
      "next": ["Confirm the change with the person's manager or the change record", "Remove it if it isn't approved",
               "Check what the account did with the new rights"]},
+    {"kind": "exposed_service", "label": "Exposed internet service",
+     "match": r"exploit public-facing|answers? from (the whole )?(the )?internet|open to the internet|admin access .{0,60}internet-facing|"
+              r"outside check",
+     "could": ["Break in through a flaw in the exposed service, often with no password at all",
+               "Guess or reuse passwords on its sign-in page",
+               "Use the device as a way into the network behind it, or take over the systems it manages"],
+     "real_if": "the service has an unpatched flaw or a weak password, and nothing limits who can reach it",
+     "next": ["Take the service off the internet, or limit it to known source addresses",
+              "Patch it to the latest fixed version", "Check its logs for sign-ins or changes from unknown addresses",
+              "Re-run the outside check to prove it no longer answers"]},
     {"kind": "cloud_exposure", "label": "Cloud exposure",
      "match": r"public access|bucket|security group|0\.0\.0\.0/0|publicly accessible|exposed to the internet",
      "could": ["Read or download the data from the internet", "Change or delete it if writing is open too"],
@@ -95,12 +105,14 @@ _MITIGATED = re.compile(r"\b(blocked|prevented|quarantined|killed|denied|dropped
 
 
 def playbook(alert: dict, item_raw: dict | None = None) -> dict | None:
-    words = " ".join(str(x or "") for x in (
-        alert.get("title"), alert.get("description"), alert.get("technique"), alert.get("tactic"),
-        (item_raw or {}).get("search_name"), (item_raw or {}).get("description")))
-    for p in PLAYBOOKS:
-        if re.search(p["match"], words, re.I):
-            return p
+    """The first playbook the alert's name matches (title, rule, technique), else the first its description does: a
+    remediation step in a long description (an "AWS security group") never outranks what the alert is about."""
+    head = " ".join(str(x or "") for x in (alert.get("title"), alert.get("technique"), (item_raw or {}).get("search_name")))
+    body = " ".join(str(x or "") for x in (alert.get("description"), alert.get("tactic"), (item_raw or {}).get("description")))
+    for words in (head, body):
+        for p in PLAYBOOKS:
+            if re.search(p["match"], words, re.I):
+                return p
     return None
 
 

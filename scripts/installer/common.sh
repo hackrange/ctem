@@ -23,6 +23,26 @@ _compose() {
   docker compose "${files[@]}" --env-file "${ENV_FILE}" "$@"
 }
 
+# Bring every service up on the new images with one restart. compose doesn't always notice a rebuilt image on worker
+# and beat, so any of app, worker, worker-interactive and beat still on an older image than its tag is recreated
+# again, and only those: recreating all four unconditionally restarted the app twice per upgrade, and requests that
+# landed in the second restart failed (502).
+restart_app_services() {
+  _compose up -d --remove-orphans </dev/null
+  local s cid tag have want stale=()
+  for s in app worker worker-interactive beat; do
+    cid=$(_compose ps -q "$s" </dev/null 2>/dev/null | head -n1)
+    [[ -n "$cid" ]] || { stale+=("$s"); continue; }
+    have=$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null)
+    tag=$(docker inspect -f '{{.Config.Image}}' "$cid" 2>/dev/null)
+    want=$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null)
+    [[ -n "$want" && "$have" == "$want" ]] || stale+=("$s")
+  done
+  if (( ${#stale[@]} )); then
+    _compose up -d --no-deps --force-recreate "${stale[@]}" </dev/null
+  fi
+}
+
 archive() { python3 -I "${ARCHIVE_PY}" "$@"; }
 
 # XXXXX-XXXXXX-NNNN-XXXXXX, no look-alike letters and no zero
