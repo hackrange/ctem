@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.96.0] - 2026-12-13
+
+### Added
+- **Attack Surface: ISP and link type.** Each address shows its ISP. When an ISP registered the block in its customer's name (ARIN REASSIGNED, RIPE ASSIGNED PA, APNIC ASSIGNED NON-PORTABLE), the ISP is the holder of the block above it, found with the registries' standard "up" search (RFC 9910), at most two steps, and a parent already looked up is reused. A block a company holds on its own names no ISP: it's left blank, never guessed. The link type (Wired, Cellular or Satellite) comes from the ISP's name. Filter by link type, search by ISP, and both are in the CSV export. Only the regional registries are asked, as before, and the walk counts toward the same paced daily lookups. Addresses looked up before this release get their ISP at their 30-day refresh.
+- **Sites: sortable columns and CSV export.** Click any column of Places or Subnets to sort (again to reverse); coverage columns sort by their share of the place's assets. Export CSV on each gives the same rows, with each tool's count and percentage, limited to the assets the viewer may see.
+
 ## [1.95.0] - 2026-12-13
 
 ### Added

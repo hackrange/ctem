@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.95.0  
+> Version: 1.96.0  
 > License: MIT
 
 ## Install
@@ -72,7 +72,7 @@ impact       = CVSS and asset criticality                                       
 
 **Cloud Inventory.** The Cloud page lists every AWS, Azure and OCI instance with its internet reachability (ports and the firewall that allows them), scanner and EDR coverage and findings, and singles out the ones breachable now.
 
-**External Attack Surface (EAS).** The EAS section of the sidebar opens External IP Addresses, one list of every public address and internet-facing name: the cloud connectors' load balancers, gateways, NAT and endpoints as well as instances, every FortiGate's live WAN links from FortiManager, the public ranges admins add, and the offices CTEM finds from addresses several people share now (the EDR's view of each device, and Zscaler's real client ISP address from Splunk). Each row carries source tags (CS, ZS, FG, AWS, AZ, OCI, Added) that filter, alone or as "only this source", and shows who its network block is registered to, from the registries' public RDAP data. Addresses are current only: an office counts devices seen in the last 24 hours, a FortiGate link is listed only while the FortiGate reports it, and a FortiGate that doesn't answer shows no addresses.
+**External Attack Surface (EAS).** The EAS section of the sidebar opens External IP Addresses, one list of every public address and internet-facing name: the cloud connectors' load balancers, gateways, NAT and endpoints as well as instances, every FortiGate's live WAN links from FortiManager, the public ranges admins add, and the offices CTEM finds from addresses several people share now (the EDR's view of each device, and Zscaler's real client ISP address from Splunk). Each row carries source tags (CS, ZS, FG, AWS, AZ, OCI, Added) that filter, alone or as "only this source", and shows who its network block is registered to and its ISP (the holder of the block above, when the ISP registered it in its customer's name) with the link type (Wired, Cellular or Satellite), from the registries' public RDAP data. Addresses are current only: an office counts devices seen in the last 24 hours, a FortiGate link is listed only while the FortiGate reports it, and a FortiGate that doesn't answer shows no addresses.
 
 **Utilization.** Admin > Utilization shows CPU, memory and disk live and over a year, where storage goes (databases, biggest tables, WAL, Redis), and warns before the disk fills (once it has 3 days of history; a one-off jump such as a first import isn't read as steady growth). **Background workers** run in two pools: one for syncs, rescores and scheduled jobs, and one for what people click and wait on (Hunt, threat analysis), so a long sync never holds up a person. The same page shows each pool's busy slots and queue, and admins set how many jobs each runs at once (1 to 16, audited, applied without a restart).
 
@@ -96,7 +96,7 @@ impact       = CVSS and asset criticality                                       
 | View as | Admins see CTEM as one person does to check their access: read-only, 30 minutes at most, never as another admin, all in the Audit Log (Admin > Users) |
 | Discovered user details | Click a person for their profile, office, AD account (when it was created, last logon, password expiry), groups, machines and risk; filter by passwords expiring soon or accounts created in the last 7, 30, 90 or 365 days; sort by when the account was created; search by name or phone |
 | Data retention | Hosts no tool has seen in N days lose their findings only after the network probe confirms they don't answer. A host only NodeZero or the probe ever reported is then deleted too; one a scanner, EDR or directory still lists keeps its record so the stale-record check can tell you to retire it there. A NodeZero weakness last seen before the cut-off never brings back a confirmed-gone host or makes an asset for one nothing else knows. Fixed pentest results are removed (Admin > Data retention); a fixed attack impact keeps only its type, severity and pentest date, for reports |
-| Sites and neighborhoods | Each asset's likely office, city and state (from EDR AD sites, people's offices, and its /24 and public-address neighbors), with evidence; a Sites page with per-place tool coverage and pentest-only gaps; location filters on Devices and Vulnerabilities |
+| Sites and neighborhoods | Each asset's likely office, city and state (from EDR AD sites, people's offices, and its /24 and public-address neighbors), with evidence; a Sites page with per-place tool coverage and pentest-only gaps, sortable and exportable to CSV; location filters on Devices and Vulnerabilities |
 | Compensating controls | Firewall, EDR, Zscaler, Guardicore policies auto-adjust scores |
 | CISA KEV override | The default risk model rates a KEV flaw at the top of likelihood; with the classic model turned on, KEV findings floor at 75/100 |
 | KEV + EPSS enrichment | Daily CISA KEV flags and FIRST EPSS scores, refreshed again after every sync (`THREAT_FEEDS_ENABLED=false` to turn off) |

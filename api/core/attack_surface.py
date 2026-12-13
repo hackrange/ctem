@@ -54,6 +54,8 @@ class Item:
     netname: str | None = None
     block: str | None = None
     country: str | None = None
+    isp: str | None = None           # the ISP (RDAP): the holder, or the holder of the block above a customer's block
+    link: str | None = None          # Cellular, Satellite or Wired, from the ISP's name
     seen: str | None = None          # an office: when the EDR last saw a device behind it; a WAN link: when it was reported
     tags: list[str] = field(default_factory=list)          # which sources saw it: CS, ZS, FG, AWS, AZ, OCI, Added
     admin_access: list[str] = field(default_factory=list)  # a FortiGate WAN link: admin access allowed on it (https, ssh, fgfm...)
@@ -250,8 +252,9 @@ async def build(db: AsyncSession) -> list[dict]:
         hit = rdap.covering(nets, first_address(i.address)) if i.address else None
         if hit and hit["owner"]:
             i.owner, i.netname, i.block, i.country = hit["owner"], hit["netname"], hit["block"], hit["country"]
+            i.isp, i.link = hit["isp"], rdap.link_type(hit["isp"])
     # an "office" behind a cloud security proxy is the proxy's egress (the EDR often reports it for tunneled devices)
-    items = [i for i in items if not (i.source == "office" and proxy_owner(i.owner))]
+    items = [i for i in items if not (i.source == "office" and (proxy_owner(i.owner) or proxy_owner(i.isp)))]
     items.sort(key=lambda i: (not i.ours, -len(i.admin_access), -(i.people or 0), -len(i.internet_ports), i.source,
                               i.address or i.hostname or ""))
     return [asdict(i) for i in items]

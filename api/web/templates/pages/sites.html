@@ -10,9 +10,13 @@
     <p class="page-header__sub">Where assets are (inferred from AD sites, people's offices and neighbors), which tools cover each place, and what only the pentest knows</p>
   </div>
 </div>
-<div class="panel"><div id="sites-body" style="overflow:auto"><p class="text-muted text-sm" style="padding:14px">Loading...</p></div></div>
+<div class="panel">
+  <div class="panel__header"><span class="panel__title">Places</span>
+    <a class="btn btn--ghost btn--sm" href="/api/v1/locations/export" download>Export CSV</a></div>
+  <div id="sites-body" style="overflow:auto"><p class="text-muted text-sm" style="padding:14px">Loading...</p></div></div>
 <div class="panel" id="subnets-panel" hidden style="margin-top:16px">
-  <div class="panel__header"><span class="panel__title" id="subnets-title">Subnets</span></div>
+  <div class="panel__header"><span class="panel__title" id="subnets-title">Subnets</span>
+    <a class="btn btn--ghost btn--sm" id="subnets-export" href="/api/v1/locations/subnets/export" download>Export CSV</a></div>
   <div id="subnets-body" style="overflow:auto"></div>
 </div>
 {% endblock %}

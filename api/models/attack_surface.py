@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import Boolean, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.core.encryption import EncryptedString
@@ -40,6 +40,9 @@ class SurfaceNetwork(Base, UUIDPrimaryKey):
     owner: Mapped[str | None] = mapped_column(String(200))      # the ISP, or the customer it reassigned the block to
     country: Mapped[str | None] = mapped_column(String(8))
     registry: Mapped[str | None] = mapped_column(String(8))     # ARIN, RIPE, APNIC, LACNIC, AFRINIC
+    net_type: Mapped[str | None] = mapped_column(String(40))    # the registry's type: REASSIGNED, ALLOCATED PA, ...
+    isp: Mapped[str | None] = mapped_column(String(200))        # the ISP: the holder, or the holder of the block above
+    from_up: Mapped[bool | None] = mapped_column(Boolean)       # fetched walking up for an ISP, not for an address of ours
     looked_up_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
 

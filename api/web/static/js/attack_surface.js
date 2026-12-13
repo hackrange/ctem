@@ -11,6 +11,9 @@
     Added: 'Inside a range an admin added' };
   const tags = i => (i.tags || []).map(t => `<span class="chip chip--info" title="${esc(TAG[t] || t)}">${esc(t)}</span>`).join(' ');
   const initial = new URLSearchParams(location.search);
+  const LINK_CHIP = { Cellular: 'chip--warn', Satellite: 'chip--warn', Wired: 'chip--ok' };
+  const LINK_TIP = { Cellular: 'A mobile carrier: often a backup link', Satellite: 'A satellite provider such as Starlink',
+    Wired: 'A wired ISP (cable, fiber, DSL or a dedicated circuit)' };
   let canManage = false;
   let table = null;
 
@@ -73,7 +76,7 @@
       syncUrl: true,
       emptyText: 'Nothing here yet. Connect AWS, Azure or OCI under Integrations, or add your public ranges above.',
       params: () => ({ q: $('as-search').value.trim(), show: $('as-show').value, tag: $('as-tag').value,
-        only: $('as-tag').value && $('as-only').checked ? 'true' : '' }),
+        only: $('as-tag').value && $('as-only').checked ? 'true' : '', link: $('as-link').value }),
       onLoad: data => { if (data.summary) cards(data.summary); },
       columns: [
         { label: 'Address or name', render: i => (i.address ? `<div class="text-mono"><b>${esc(i.address)}</b></div>` : '')
@@ -81,8 +84,11 @@
         { label: 'What it is', render: i => `<div>${esc(i.name || '--')}</div>` },
         { label: 'Where', render: what },
         { label: 'Sources', render: tags },
+        { label: 'ISP', render: i => (i.isp
+            ? `<div>${esc(i.isp)}</div>` + (i.link ? `<span class="chip ${LINK_CHIP[i.link] || 'chip--info'}" title="${esc(LINK_TIP[i.link] || '')}">${esc(i.link)}</span>` : '')
+            : `<span class="text-muted text-sm" title="The block is held independently, or its registry gives no ISP">${i.owner ? 'Not named' : '--'}</span>`) },
         { label: 'Registered to', render: i => (i.owner
-            ? `<div>${esc(i.owner)}</div><div class="text-sm text-muted">${esc([i.netname, i.country].filter(Boolean).join(' · '))}</div>`
+            ? (i.owner !== i.isp ? `<div>${esc(i.owner)}</div>` : '') + `<div class="text-sm text-muted">${esc([i.netname, i.country].filter(Boolean).join(' · '))}</div>`
               + (i.block ? `<div class="text-sm text-muted text-mono">${esc(i.block)}</div>` : '')
             : '<span class="text-muted text-sm">Not looked up yet</span>') },
         { label: 'Open to the internet', render: i => (i.admin_access.length
@@ -108,6 +114,7 @@
     if (initial.get('show')) $('as-show').value = initial.get('show');
     if (initial.get('tag')) $('as-tag').value = initial.get('tag');
     if (initial.get('only') === 'true') $('as-only').checked = true;
+    if (initial.get('link')) $('as-link').value = initial.get('link');
     makeTable();
   }
 
@@ -115,6 +122,7 @@
   $('as-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table && table.reload(), 300); });
   $('as-show').addEventListener('change', () => table && table.reload());
   $('as-tag').addEventListener('change', () => table && table.reload());
+  $('as-link').addEventListener('change', () => table && table.reload());
   $('as-only').addEventListener('change', () => table && $('as-tag').value && table.reload());
   $('as-cards').addEventListener('click', e => {
     const c = e.target.closest('[data-show]');
