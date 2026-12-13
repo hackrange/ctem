@@ -7,6 +7,23 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.100.0] - 2026-12-13
+
+### Added
+- Cyber Threats > alert: a "Who, what, when, where, why" panel at the top of every alert, from every source.
+  - **Who:** each account the alert names, the accounts it saw tried, the EDR's user, and the person last signed in to each host it names. Each is matched to the directory: name, title, department, location, locked, disabled, service account, admin groups and last sign-in. Person details need identity.view; signed-in people need devices.people and follow device scope.
+  - **When:** first and last seen, and how many times. **Where:** each address (internet or private, with the owning network and AS number for public ones) and each host, marked when it is one of your FortiGates. **Why:** the rule, the tool's reason, MITRE ATT&CK, whether it came from the internet, and any named FortiGate that allows admin sign-in on an internet-facing interface.
+- For a RADIUS (Microsoft NPS) lockout or failure with an account, one read-only follow-up search, run through the hunt's SPL gate, in the indexes the hunt's data map found NPS logs in (never index=*). The NPS log keeps the caller's address and the device on a different line of the same session, so the alert can't carry them. The panel shows:
+  - where each attempt came from, with its network;
+  - the device it was meant for, with the RADIUS client's name and its own address, and that FortiGate's internet and private addresses;
+  - whether any sign-in was accepted;
+  - how many accounts each internet caller tried in the last day.
+  The result is kept 6 hours, and "Look again" is allowed after 10 minutes.
+- The Cyber Threats alert list shows the account an alert names under its device.
+
+### Changed
+- External IP Addresses: "Add public ranges" and "Outside check" are folded away behind an "Edit settings" button, shown only to people who may change them.
+
 ## [1.99.0] - 2026-12-13
 
 ### Added

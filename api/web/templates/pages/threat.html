@@ -102,7 +102,7 @@ const table = DataTable.create({
     { label: 'Alert', sort: 'title', render: a => `<span style="display:inline-block;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom" title="${esc(a.title || '')}">${R.link(T.href(a), a.title || a.id)}</span>${TT.repeats(a)}` },
     { label: 'Source', sort: 'source', render: a => T.sourceChip(a) },
     { label: 'Severity', sort: 'severity', firstOrder: 'desc', render: a => T.sevChip(a.severity) },
-    { label: 'Device', sort: 'hostname', render: a => T.device(a) },
+    { label: 'Device / user', sort: 'hostname', render: a => T.device(a) + (a.ends && a.ends.user ? `<div class="text-sm text-muted text-mono" title="The account the alert names">${esc(a.ends.user)}</div>` : '') },
     { label: 'MITRE', sort: 'technique_id', render: a => T.mitre(a) },
     { label: 'Detected', sort: 'detected_at', firstOrder: 'desc', render: a => T.when(a) },
     { label: 'Status', sort: 'status', render: a => T.statusChip(a.status) + (a.accepted ? ' <span class="chip chip--low" title="On the allow list: it raises no findings">Accepted</span>' : '') + TT.suppressedNote(a) },

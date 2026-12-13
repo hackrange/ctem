@@ -179,6 +179,7 @@
     indicators(d);
     network(d);
     related(a);
+    if (window.AlertSummary) window.AlertSummary.render(a);
     if (window.AlertUpdate) window.AlertUpdate.render(a);
     if (window.AlertAI) window.AlertAI.render(a);
     if (window.AlertInvestigate) window.AlertInvestigate.render(a);

@@ -136,6 +136,83 @@ async def get_threat_alert(
             **await _updates(db, alert, everything)}
 
 
+async def _one(db: AsyncSession, id: str) -> dict:
+    """One alert by id, or 404 (the same answer for one that never existed)."""
+    found = [a for a in await _alerts(db, id.partition("#")[0]) if a["id"] == id]
+    if not found:
+        raise HTTPException(404, detail="Alert not found")
+    return found[0]
+
+
+async def _people_scope(me: User, db: AsyncSession) -> list | None:
+    """Where-clauses for the devices whose signed-in person the viewer may see; None: not allowed."""
+    if not can(me, "devices.people"):
+        return None
+    from api.auth.device_scope import device_scope
+    from api.core.device_scope_exempt import in_scope
+    from api.models.device import HIDDEN_BY_DEFAULT, Device
+    scope = await device_scope(me, db)
+    return [Device.device_type.not_in(HIDDEN_BY_DEFAULT), in_scope()] + ([scope] if scope is not None else [])
+
+
+@router.get("/alerts/summary")
+async def get_threat_alert_summary(
+    id: str = Query(..., min_length=14, max_length=300, pattern=r"^threat_alert_[^#\s]+(#\d{1,4})?$"),
+    me: User = Depends(require("threat.alerts")),
+    db: AsyncSession = Depends(get_session),
+):
+    """Who, what, when, where and why for one alert (api/core/alert_summary.py)."""
+    from api.core import alert_summary
+    alert = await _one(db, id)
+    detail = await _detail(db, id.partition("#")[0]) if alert.get("has_detail") else {}
+    scope = await _people_scope(me, db)
+    return await alert_summary.build(db, alert, detail,
+                                     details=can(me, "identity.view"), scope=scope)
+
+
+_MORE_FRESH = 6 * 3600      # a lookup is reused this long
+_MORE_AGAIN = 600           # and can be run again by hand after this long
+
+
+@router.get("/alerts/summary/more")
+async def get_threat_alert_more(
+    id: str = Query(..., min_length=14, max_length=300, pattern=r"^threat_alert_[^#\s]+(#\d{1,4})?$"),
+    again: bool = Query(False),
+    me: User = Depends(require("threat.alerts")),
+    db: AsyncSession = Depends(get_session),
+):
+    """What the alert's own row leaves out, from one read-only follow-up search in the SIEM, kept for 6 hours."""
+    import hashlib
+    import json
+    import logging
+
+    from api.core import alert_summary
+    from api.models.settings import AppSetting
+    alert = await _one(db, id)
+    key = "alert_more_" + hashlib.sha256(id.encode()).hexdigest()[:40]
+    row = (await db.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if row and row.value and row.updated_at:
+        age = (now - (row.updated_at if row.updated_at.tzinfo else row.updated_at.replace(tzinfo=timezone.utc))).total_seconds()
+        if age < (_MORE_AGAIN if again else _MORE_FRESH):
+            try:
+                return json.loads(row.value)
+            except ValueError:
+                pass
+    try:
+        out = await alert_summary.more(db, alert)
+    except Exception as e:  # noqa: BLE001 -- the SIEM's own words stay in the log
+        logging.getLogger("open-ctem.threat").warning("alert lookup failed: %s", type(e).__name__)
+        return {"ok": False, "reason": "The SIEM didn't answer. Try again in a few minutes."}
+    if out.get("ok"):
+        row = row or AppSetting(key=key, is_sensitive=True)
+        row.value = json.dumps(out)
+        row.updated_at = now.replace(tzinfo=None)
+        db.add(row)
+        await db.commit()
+    return out
+
+
 def _console_links(alert: dict, related: list[dict], everything: list[dict]) -> dict:
     """Each story step's own CrowdStrike console link (made like the others' when it was saved without one)."""
     from api.core import cs_alert_actions as act

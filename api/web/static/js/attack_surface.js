@@ -111,15 +111,23 @@
     });
   }
 
+  let outsideLoaded = false;
   async function start() {
     try {
       const first = await send(`${API}?limit=1`, 'GET');
       canManage = !!first.can_manage;
       cards(first.summary || {});
     } catch (e) { /* the table still loads and says what went wrong */ }
-    $('as-manage').hidden = !canManage;
-    $('as-outside').hidden = !canManage;
-    if (canManage) loadOutside();
+    // Public ranges and the outside check stay folded away until an admin asks for them (the server still decides)
+    $('as-edit').hidden = !canManage;
+    $('as-edit').onclick = () => {
+      const open = $('as-manage').hidden;
+      $('as-manage').hidden = !open;
+      $('as-outside').hidden = !open;
+      $('as-edit').textContent = open ? 'Done editing' : 'Edit settings';
+      $('as-edit').setAttribute('aria-expanded', String(open));
+      if (open && !outsideLoaded) { outsideLoaded = true; loadOutside(); }
+    };
     if (initial.get('q')) $('as-search').value = initial.get('q');
     if (initial.get('show')) $('as-show').value = initial.get('show');
     if (initial.get('tag')) $('as-tag').value = initial.get('tag');

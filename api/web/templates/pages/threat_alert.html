@@ -15,6 +15,11 @@
   <div id="al-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"></div>
 </div>
 
+<div class="panel" id="al-sum-panel" style="margin-bottom:16px;display:none">
+  <div class="panel__header"><span class="panel__title">Who, what, when, where, why</span></div>
+  <div class="panel__body" id="al-sum"></div>
+</div>
+
 <div class="panel" id="al-story-panel" style="margin-bottom:16px;display:none;border-left:4px solid var(--severity-high)">
   <div class="panel__header"><span class="panel__title">What happened</span></div>
   <div class="panel__body" id="al-story"></div>
@@ -111,6 +116,7 @@
 
 {% block extra_scripts %}
 <script src="{{ static('js/threat_common.js') }}"></script>
+<script src="{{ static('js/threat_alert_summary.js') }}"></script>
 <script src="{{ static('js/threat_alert_update.js') }}"></script>
 <script src="{{ static('js/threat_alert_ai.js') }}"></script>
 <script src="{{ static('js/threat_alert_investigate.js') }}"></script>
