@@ -85,7 +85,7 @@
         { label: 'Where', render: what },
         { label: 'Sources', render: tags },
         { label: 'ISP', render: i => (i.isp
-            ? `<div>${esc(i.isp)}</div>` + (i.link ? `<span class="chip ${LINK_CHIP[i.link] || 'chip--info'}" title="${esc(LINK_TIP[i.link] || '')}">${esc(i.link)}</span>` : '')
+            ? `<div${i.asn ? ` title="AS${esc(String(i.asn))}"` : ''}>${esc(i.isp)}</div>` + (i.link ? `<span class="chip ${LINK_CHIP[i.link] || 'chip--info'}" title="${esc(LINK_TIP[i.link] || '')}">${esc(i.link)}</span>` : '')
             : `<span class="text-muted text-sm" title="The block is held independently, or its registry gives no ISP">${i.owner ? 'Not named' : '--'}</span>`) },
         { label: 'Registered to', render: i => (i.owner
             ? (i.owner !== i.isp ? `<div>${esc(i.owner)}</div>` : '') + `<div class="text-sm text-muted">${esc([i.netname, i.country].filter(Boolean).join(' · '))}</div>`

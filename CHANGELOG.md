@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.97.0] - 2026-12-13
+
+### Added
+- **ISP names from MaxMind GeoLite2 ASN.** A new integration, MaxMind GeoLite2 ASN (free; an account ID and license key), downloads MaxMind's database of which network carries each public address, on the schedule you set (weekly is plenty). CTEM fetches the published SHA-256 first and downloads only when it changed, checks the download against it, reads the database file in memory and keeps one copy in its own database for the app and workers. The account credentials go to MaxMind only and never follow a redirect to its storage. External IP Addresses then names each address's ISP and shows its AS number (on hover, and in the CSV as a new ASN column), looked up locally: no address is sent anywhere. The link type comes from that name. The registries' RDAP data still says who each block is registered to, and names the ISP when no MaxMind database is set up.
+
+### Changed
+- A saved field named license_key is treated as a secret (never sent back to the browser), like other keys.
+
 ## [1.96.1] - 2026-12-13
 
 ### Fixed

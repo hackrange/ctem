@@ -81,12 +81,12 @@ async def surface_export(_: User = Depends(require("cloud.view")), db: AsyncSess
                          tag: str | None = _TAG, only: bool = False, link: str | None = _LINK):
     rows = _filter(await surf.build(db), show, q, tag, only, link)
     header = ["Address", "Hostname", "Source", "Name", "Provider", "Account", "Region", "Kind", "Open to the internet",
-              "People", "Devices", "Ours", "ISP", "Link type", "Registered to", "Network name", "Block", "Country", "Last seen (GMT)", "Sources",
+              "People", "Devices", "Ours", "ISP", "ASN", "Link type", "Registered to", "Network name", "Block", "Country", "Last seen (GMT)", "Sources",
               "Admin access on it"]
 
     async def fetch(offset: int, limit: int) -> list[list]:
         return [[i["address"], i["hostname"], i["source"], i["name"], i["provider"], i["account"], i["region"], i["kind"],
-                 " ".join(i["internet_ports"]), i["people"], i["devices"], i["ours"], i["isp"], i["link"], i["owner"], i["netname"], i["block"],
+                 " ".join(i["internet_ports"]), i["people"], i["devices"], i["ours"], i["isp"], (f"AS{i['asn']}" if i.get("asn") else None), i["link"], i["owner"], i["netname"], i["block"],
                  i["country"], i["seen"], " ".join(i["tags"]), " ".join(i["admin_access"])] for i in rows[offset:offset + limit]]
 
     return await csv_paged_response("attack-surface", header, fetch)

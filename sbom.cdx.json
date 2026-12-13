@@ -595,7 +595,7 @@
       "version": "1.44.8"
     },
     {
-      "bom-ref": "botocore==1.44.18",
+      "bom-ref": "botocore==1.44.23",
       "description": "Low-level, data-driven core of boto 3.",
       "externalReferences": [
         {
@@ -619,9 +619,9 @@
           "value": "crt"
         }
       ],
-      "purl": "pkg:pypi/botocore@1.44.18",
+      "purl": "pkg:pypi/botocore@1.44.23",
       "type": "library",
-      "version": "1.44.18"
+      "version": "1.44.23"
     },
     {
       "bom-ref": "celery==5.5.3",
@@ -1180,7 +1180,7 @@
       "version": "1.0.9"
     },
     {
-      "bom-ref": "httpcore2==2.17.1",
+      "bom-ref": "httpcore2==2.18.1",
       "description": "A minimal low-level HTTP client.",
       "externalReferences": [
         {
@@ -1208,9 +1208,9 @@
         }
       ],
       "name": "httpcore2",
-      "purl": "pkg:pypi/httpcore2@2.17.1",
+      "purl": "pkg:pypi/httpcore2@2.18.1",
       "type": "library",
-      "version": "2.17.1"
+      "version": "2.18.1"
     },
     {
       "bom-ref": "httptools==0.9.0",
@@ -1274,7 +1274,7 @@
       "version": "0.27.2"
     },
     {
-      "bom-ref": "httpx2==2.17.1",
+      "bom-ref": "httpx2==2.18.1",
       "description": "The next generation HTTP client.",
       "externalReferences": [
         {
@@ -1302,12 +1302,12 @@
         }
       ],
       "name": "httpx2",
-      "purl": "pkg:pypi/httpx2@2.17.1",
+      "purl": "pkg:pypi/httpx2@2.18.1",
       "type": "library",
-      "version": "2.17.1"
+      "version": "2.18.1"
     },
     {
-      "bom-ref": "idna==3.20",
+      "bom-ref": "idna==3.22",
       "description": "Internationalized Domain Names in Applications (IDNA)",
       "externalReferences": [
         {
@@ -1335,9 +1335,9 @@
         }
       ],
       "name": "idna",
-      "purl": "pkg:pypi/idna@3.20",
+      "purl": "pkg:pypi/idna@3.22",
       "type": "library",
-      "version": "3.20"
+      "version": "3.22"
     },
     {
       "bom-ref": "itsdangerous==2.2.0",
@@ -1589,7 +1589,45 @@
       "version": "6.2.1"
     },
     {
-      "bom-ref": "opentelemetry-api==1.45.3",
+      "bom-ref": "maxminddb==3.3.0",
+      "description": "Reader for the MaxMind DB format",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://maxminddb.readthedocs.io/en/latest/"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Issue Tracker",
+          "type": "issue-tracker",
+          "url": "https://github.com/maxmind/MaxMind-DB-Reader-python/issues"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Source Code",
+          "type": "other",
+          "url": "https://github.com/maxmind/MaxMind-DB-Reader-python"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
+          "type": "website",
+          "url": "https://www.maxmind.com/en/home"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "maxminddb",
+      "purl": "pkg:pypi/maxminddb@3.3.0",
+      "type": "library",
+      "version": "3.3.0"
+    },
+    {
+      "bom-ref": "opentelemetry-api==1.46.1",
       "description": "OpenTelemetry Python API",
       "externalReferences": [
         {
@@ -1612,9 +1650,9 @@
         }
       ],
       "name": "opentelemetry-api",
-      "purl": "pkg:pypi/opentelemetry-api@1.45.3",
+      "purl": "pkg:pypi/opentelemetry-api@1.46.1",
       "type": "library",
-      "version": "1.45.3"
+      "version": "1.46.1"
     },
     {
       "bom-ref": "packaging==26.4",
@@ -2787,7 +2825,7 @@
       "version": "0.32.1"
     },
     {
-      "bom-ref": "uvloop==0.23.0",
+      "bom-ref": "uvloop==0.24.0",
       "description": "Fast implementation of asyncio event loop on top of libuv",
       "externalReferences": [
         {
@@ -2811,9 +2849,9 @@
         }
       ],
       "name": "uvloop",
-      "purl": "pkg:pypi/uvloop@0.23.0",
+      "purl": "pkg:pypi/uvloop@0.24.0",
       "type": "library",
-      "version": "0.23.0"
+      "version": "0.24.0"
     },
     {
       "bom-ref": "vine==5.1.0",
@@ -3048,11 +3086,11 @@
       "dependsOn": [
         "anyio==4.16.0",
         "boto3==1.44.8",
-        "botocore==1.44.18",
+        "botocore==1.44.23",
         "docstring_parser==0.18.0",
-        "httpx2==2.17.1",
+        "httpx2==2.18.1",
         "jiter==0.19.0",
-        "opentelemetry-api==1.45.3",
+        "opentelemetry-api==1.46.1",
         "pydantic==2.14.4",
         "sniffio==1.3.1",
         "typing_extensions==4.16.0"
@@ -3061,7 +3099,7 @@
     },
     {
       "dependsOn": [
-        "idna==3.20",
+        "idna==3.22",
         "typing_extensions==4.16.0"
       ],
       "ref": "anyio==4.16.0"
@@ -3081,7 +3119,7 @@
     },
     {
       "dependsOn": [
-        "uvloop==0.23.0"
+        "uvloop==0.24.0"
       ],
       "ref": "asyncpg==0.30.0"
     },
@@ -3090,7 +3128,7 @@
     },
     {
       "dependsOn": [
-        "botocore==1.44.18",
+        "botocore==1.44.23",
         "jmespath==1.1.0",
         "s3transfer==0.19.3"
       ],
@@ -3102,7 +3140,7 @@
         "python-dateutil==2.9.0.post0",
         "urllib3==2.8.0"
       ],
-      "ref": "botocore==1.44.18"
+      "ref": "botocore==1.44.23"
     },
     {
       "dependsOn": [
@@ -3182,10 +3220,10 @@
         "PyYAML==6.0.4",
         "annotated-doc==0.0.7",
         "anyio==4.16.0",
-        "httpx2==2.17.1",
+        "httpx2==2.18.1",
         "httpx==0.27.2",
         "itsdangerous==2.2.0",
-        "opentelemetry-api==1.45.3",
+        "opentelemetry-api==1.46.1",
         "pydantic-settings==2.6.1",
         "pydantic==2.14.4",
         "python-multipart==0.0.34",
@@ -3208,7 +3246,7 @@
         "h11==0.16.0",
         "truststore==0.10.5"
       ],
-      "ref": "httpcore2==2.17.1"
+      "ref": "httpcore2==2.18.1"
     },
     {
       "dependsOn": [
@@ -3225,12 +3263,12 @@
       "dependsOn": [
         "anyio==4.16.0",
         "click==8.5.1",
-        "httpcore2==2.17.1",
-        "idna==3.20",
+        "httpcore2==2.18.1",
+        "idna==3.22",
         "truststore==0.10.5",
         "typing_extensions==4.16.0"
       ],
-      "ref": "httpx2==2.17.1"
+      "ref": "httpx2==2.18.1"
     },
     {
       "dependsOn": [
@@ -3238,13 +3276,13 @@
         "certifi==2026.11.20",
         "click==8.5.1",
         "httpcore==1.0.9",
-        "idna==3.20",
+        "idna==3.22",
         "sniffio==1.3.1"
       ],
       "ref": "httpx==0.27.2"
     },
     {
-      "ref": "idna==3.20"
+      "ref": "idna==3.22"
     },
     {
       "ref": "itsdangerous==2.2.0"
@@ -3285,10 +3323,13 @@
       "ref": "lxml==6.2.1"
     },
     {
+      "ref": "maxminddb==3.3.0"
+    },
+    {
       "dependsOn": [
         "typing_extensions==4.16.0"
       ],
-      "ref": "opentelemetry-api==1.45.3"
+      "ref": "opentelemetry-api==1.46.1"
     },
     {
       "ref": "packaging==26.4"
@@ -3405,7 +3446,7 @@
     },
     {
       "dependsOn": [
-        "botocore==1.44.18"
+        "botocore==1.44.23"
       ],
       "ref": "s3transfer==0.19.3"
     },
@@ -3420,10 +3461,10 @@
         "Jinja2==3.1.6",
         "PyYAML==6.0.4",
         "anyio==4.16.0",
-        "httpx2==2.17.1",
+        "httpx2==2.18.1",
         "httpx==0.27.2",
         "itsdangerous==2.2.0",
-        "opentelemetry-api==1.45.3",
+        "opentelemetry-api==1.46.1",
         "python-multipart==0.0.34",
         "typing_extensions==4.16.0"
       ],
@@ -3455,7 +3496,7 @@
         "httptools==0.9.0",
         "python-dotenv==1.2.4",
         "typing_extensions==4.16.0",
-        "uvloop==0.23.0",
+        "uvloop==0.24.0",
         "watchfiles==1.3.0",
         "websockets==17.4"
       ],
@@ -3465,7 +3506,7 @@
       "dependsOn": [
         "packaging==26.4"
       ],
-      "ref": "uvloop==0.23.0"
+      "ref": "uvloop==0.24.0"
     },
     {
       "ref": "vine==5.1.0"
@@ -3487,7 +3528,7 @@
     }
   ],
   "metadata": {
-    "timestamp": "2026-12-03T16:51:29.491847+00:00",
+    "timestamp": "2026-12-13T11:17:21.706527+00:00",
     "tools": {
       "components": [
         {
@@ -3591,7 +3632,7 @@
       ]
     }
   },
-  "serialNumber": "urn:uuid:af50fd5f-65fb-4c52-b8bf-be7488cb5095",
+  "serialNumber": "urn:uuid:911758f7-2a7a-4cbf-ac95-f028a9819a39",
   "version": 1,
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",

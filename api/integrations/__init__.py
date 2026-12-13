@@ -16,6 +16,7 @@ from api.integrations import (  # noqa: F401
     guardicore,
     horizon3,
     ldap,
+    maxmind,
     msdefender,
     okta,
     paloalto_ngfw,

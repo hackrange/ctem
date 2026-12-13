@@ -45,7 +45,7 @@ _UP_BASE = {"rdap.arin.net": "https://rdap.arin.net/registry/ips/rirSearch1/rdap
             "rdap.db.ripe.net": "https://rdap.db.ripe.net/ips/rirSearch1/rdap-up/",
             "rdap.apnic.net": "https://rdap.apnic.net/ips/rirSearch1/rdap-up/"}
 # What kind of link an ISP's name says it is; anything else from a known ISP is wired
-CELLULAR = re.compile(r"t-mobile|verizon wireless|cellco partnership|at&t mobility|new cingular wireless|united states cellular|"
+CELLULAR = re.compile(r"t-mobile|verizon wireless|cellco|at&t mobility|att-mobility|new cingular wireless|united states cellular|"
                       r"\bus cellular|sprint|dish wireless|rogers wireless|bell mobility|telus mobility|vodafone (?:mobile|libertel)|"
                       r"telcel|\bmovistar|claro (?:movil|móvil)", re.I)
 SATELLITE = re.compile(r"spacex|starlink|hughes network|viasat|echostar|oneweb|inmarsat|iridium", re.I)

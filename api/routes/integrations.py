@@ -375,7 +375,7 @@ async def _collector_recent(cfg: IntegrationConfig, db: AsyncSession) -> bool:
 
 
 # extra_headers can carry an Authorization header (the AI connector merges it into requests), so it's a secret too
-_SECRET_RE = re.compile(r"(secret|passw|pass$|passphrase|token|api_?key|private_?key|credential|headers)", re.I)
+_SECRET_RE = re.compile(r"(secret|passw|pass$|passphrase|token|api_?key|license_?key|private_?key|credential|headers)", re.I)
 # base_url, hec_url, console_host, vanity_domain, domain, instance_url, tenant_id...; not internal_domains (a list)
 _ENDPOINT_RE = re.compile(r"(^|_)(url|host|server|endpoint|domain|instance|tenant_id)$", re.I)
 # ...and how they travel: a saved password must not be reused once it would go in the clear or to another port

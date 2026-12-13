@@ -27,3 +27,4 @@ python-pptx==1.0.2   # PowerPoint decks from report templates (MIT; reads and wr
 XlsxWriter==3.3.5    # python-pptx: the workbook behind each chart
 defusedxml==0.7.1
 croniter==3.0.3
+maxminddb==3.3.0    # GeoLite2 ASN: ISP names for public addresses, read in memory (Apache-2.0; no network)

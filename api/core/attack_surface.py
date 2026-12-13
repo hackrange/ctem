@@ -54,7 +54,8 @@ class Item:
     netname: str | None = None
     block: str | None = None
     country: str | None = None
-    isp: str | None = None           # the ISP (RDAP): the holder, or the holder of the block above a customer's block
+    isp: str | None = None           # the ISP: the network that carries it (GeoLite2 ASN), else from the registries (RDAP)
+    asn: int | None = None           # that network's AS number (GeoLite2 ASN)
     link: str | None = None          # Cellular, Satellite or Wired, from the ISP's name
     seen: str | None = None          # an office: when the EDR last saw a device behind it; a WAN link: when it was reported
     tags: list[str] = field(default_factory=list)          # which sources saw it: CS, ZS, FG, AWS, AZ, OCI, Added
@@ -245,14 +246,20 @@ def _merge(cloud: list[Item], ranges: list[Item], offices: list[Item], wans: lis
 
 async def build(db: AsyncSession) -> list[dict]:
     """The whole list, monitored first (most people, then internet-open ports), then what was marked not ours."""
-    from api.enrichment import rdap
+    from api.enrichment import asn, rdap
     items = _merge(await _cloud(db), await _ranges(db), await _offices(db), await _fortigates(db))
     nets = await rdap.known(db)
+    networks = await asn.reader(db)
     for i in items:
-        hit = rdap.covering(nets, first_address(i.address)) if i.address else None
+        first = first_address(i.address) if i.address else None
+        hit = rdap.covering(nets, first) if first else None
         if hit and hit["owner"]:
             i.owner, i.netname, i.block, i.country = hit["owner"], hit["netname"], hit["block"], hit["country"]
-            i.isp, i.link = hit["isp"], rdap.link_type(hit["isp"])
+            i.isp = hit["isp"]
+        carrier = asn.lookup(networks, first)   # the network that carries it: the ISP, even on a block in our name
+        if carrier and carrier[1]:
+            i.asn, i.isp = carrier
+        i.link = rdap.link_type(i.isp)
     # an "office" behind a cloud security proxy is the proxy's egress (the EDR often reports it for tunneled devices)
     items = [i for i in items if not (i.source == "office" and (proxy_owner(i.owner) or proxy_owner(i.isp)))]
     items.sort(key=lambda i: (not i.ours, -len(i.admin_access), -(i.people or 0), -len(i.internet_ports), i.source,

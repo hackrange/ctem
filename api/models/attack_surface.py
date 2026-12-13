@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy import Boolean, DateTime, Integer, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.core.encryption import EncryptedString
@@ -56,3 +56,15 @@ class SharedEgress(Base, UUIDPrimaryKey):
     ip_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)    # search_hash, to match the EDR's
     people: Mapped[int] = mapped_column(nullable=False)
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class GeoDatabase(Base, UUIDPrimaryKey, TimestampMixin):
+    """A downloaded IP-to-network database (MaxMind GeoLite2 ASN, api/enrichment/asn.py): one row per edition, kept in
+    the database so the app and the workers read the same copy. Public data: no addresses of ours are in it."""
+    __tablename__ = "geo_databases"
+
+    edition: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)       # GeoLite2-ASN
+    source_sha256: Mapped[str] = mapped_column(String(64), nullable=False)               # the archive's published SHA-256
+    built_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))           # the database's own build time
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)                     # the .mmdb file

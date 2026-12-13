@@ -61,6 +61,11 @@ const CLOUD_VENDOR_FIELDS = {
   dhl: [
     {key:'api_key', label:'API key (a DHL app with Shipment Tracking - Unified; read-only tracking)', type:'password', placeholder:'', required:true},
   ],
+  // a free database of which network carries each public address: ISP names on the External Attack Surface
+  maxmind: [
+    {key:'account_id',  label:'MaxMind account ID (Account > Account Information)', type:'text', placeholder:'123456', required:true},
+    {key:'license_key', label:'License key (Account > Manage License Keys). Set the schedule to weekly, e.g. 30 3 * * 3', type:'password', placeholder:'', required:true},
+  ],
   grip: [
     {key:'base_url', label:'Grip tenant API URL (your tenant, e.g. https://acme.dep.grip.security/public)', type:'text', placeholder:'https://acme.dep.grip.security/public', required:true},
     {key:'api_key',  label:'Grip API token (read access)', type:'password', placeholder:'', required:true},
