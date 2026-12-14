@@ -32,7 +32,7 @@ _NAMED = re.compile(r"^\s*([0-9a-f:.]+)\s*\(([^()\s]{1,253})\)\s*$", re.I)   # "
 _EXPLOITABLE = ("EXPLOITABLE", "REGRESSED")
 
 PROVED_WEAK = """query q($op_id: String!, $page_input: PageInput) { weaknesses_page(input: {op_id: $op_id}, page_input: $page_input) {
-  weaknesses { vuln_id vuln_name vuln_aliases ip host_name has_proof affected_asset_text created_at } } }"""
+  weaknesses { vuln_id vuln_name vuln_aliases ip host_name has_proof affected_asset_text created_at severity context_severity score } } }"""
 RESPONSES = """query q($page_input: PageInput) { rapid_responses_page(page_input: $page_input) {
   rapid_responses { uuid name vuln_id asset_status_counts { status count } } } }"""
 RR_ASSETS = """query q($page_input: PageInput) { rapid_response_assets_page(page_input: $page_input) {
@@ -41,6 +41,21 @@ RR_ASSETS = """query q($page_input: PageInput) { rapid_response_assets_page(page
 
 # NodeZero's own wording for a result it couldn't confirm ("PHP Possibly Affected by ... (Inconclusive)")
 _UNSURE = re.compile(r"\b(inconclusive|possibly affected|potentially affected)\b", re.I)
+
+
+_LEVELS = ("low", "medium", "high", "critical")
+
+
+def _level(word=None, score=None) -> str | None:
+    """NodeZero's rating ("CRITICAL", "HIGH"... or a 0-10 score) as an incident severity; None when it gives neither."""
+    w = str(word or "").lower()
+    if w in _LEVELS:
+        return w
+    if w in ("info", "informational", "none"):
+        return "low"
+    if isinstance(score, (int, float)) and 0 <= score <= 10:
+        return "critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low"
+    return None
 
 
 def _dt(v) -> datetime | None:
@@ -100,6 +115,7 @@ async def collect(conn, client, ops: list[dict], since: datetime) -> list[dict]:
             if vid and w.get("has_proof") and (public(ip) or host):
                 out.append({"host": host, "ip": ip if public(ip) else None, "vuln_id": vid, "cve": _cve(vid, w.get("vuln_aliases")),
                             "title": str(w.get("vuln_name") or vid)[:300], "at": _dt(w.get("created_at")) or _dt(op.get("launched_at")),
+                            "severity": _level(w.get("context_severity") or w.get("severity"), w.get("score")),
                             "via": "external pentest", "what": str(op.get("name") or "External pentest")[:200]})
     responses = await conn._pages(client, RESPONSES, "rapid_responses_page", "rapid_responses", {}, cap=20)
     for r in responses:
@@ -204,12 +220,19 @@ async def apply(db, exposures: list[dict], iid: str | None) -> set:
     from api.integrations.horizon3_series import scope
     mine = await scope(db, iid)
     now, kept, done = datetime.now(timezone.utc), set(), set()
-    for e in exposures:
-        e = await _trusted(db, e)
+    trusted = [await _trusted(db, e) for e in exposures]
+    worst = {}   # one exposure reported by two NodeZero sources: the higher rating stands
+    for e in trusted:
+        k = f"{e['host'] or e['ip']}|{e['vuln_id']}".lower()
+        rated, now_k = e.get("severity"), worst.get(k)
+        if now_k is None or (rated and _LEVELS.index(rated) > _LEVELS.index(now_k)):
+            worst[k] = rated or now_k
+    for e in trusted:
         key = f"{e['host'] or e['ip']}|{e['vuln_id']}".lower()
         if key in done:
             continue
         done.add(key)
+        e = {**e, "severity": worst.get(key)}
         edge = await facing(db, e["host"], e["ip"])
         inner, how, sure = await behind(db, e["host"], e["ip"], e["cve"], e["vuln_id"], edge.id)
         d = inner or edge
@@ -219,6 +242,11 @@ async def apply(db, exposures: list[dict], iid: str | None) -> set:
             db.add(v)
         v.cve_id = v.cve_id or e["cve"]
         v.exploit_available = True
+        if e.get("severity") is None:   # a Rapid Response has no rating of its own: the vulnerability's CVSS, else critical
+            score = v.cvss_base if v.cvss_base is not None else (await db.execute(
+                select(func.max(Vulnerability.cvss_base)).where(Vulnerability.cve_id == e["cve"]))).scalar() if e["cve"] else None
+            e = {**e, "severity": _level(None, score) or "critical"}
+        v.severity = v.severity or e["severity"].capitalize()
         await db.flush()
         sid = f"{d.id}:{e['vuln_id']}"[:256]
         f = (await db.execute(select(Finding).where(Finding.source == SOURCE, Finding.source_id == sid, mine).limit(1))).scalar_one_or_none()
@@ -260,7 +288,7 @@ async def incident(db, key: str, e: dict, inner, edge, how, sure) -> None:
                f"{', found ' + e['at'].strftime('%Y-%m-%d %H:%M UTC') if e['at'] else ''}. "
                + (f"It reaches {server}: {how} ({'certain' if sure == 'confirmed' else 'likely, confirm it'})."
                   if server else "No internal server could be matched to it yet."))
-    inc = Incident(title=title, severity="critical", summary=summary[:4000], phase="identification", created_by=AUTHOR,
+    inc = Incident(title=title, severity=e.get("severity") or "critical", summary=summary[:4000], phase="identification", created_by=AUTHOR,
                    origin={"kind": "nodezero_external", "host": e["host"], "ip": e["ip"], "labelled": e.get("labelled"), "vuln": vname, "title": e["title"],
                            "via": e["via"], "what": e["what"], "at": e["at"].isoformat() if e["at"] else None,
                            "facing": str(edge.id), "server": str(inner.id) if inner is not None else None,

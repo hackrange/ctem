@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.114.0] - 2026-12-14
+
+### Changed
+- NodeZero internet exploits: the Cyber Incident's severity follows NodeZero's own rating of the weakness (critical, high, medium or low), not critical for everything, so an information leak such as a short-name disclosure opens a low incident. A Rapid Response, which NodeZero doesn't rate, takes the CVSS score CTEM already has for its CVE, else critical. When an external pentest and a Rapid Response report the same exposure, the higher rating stands. The vulnerability keeps NodeZero's rating too.
+
 ## [1.113.0] - 2026-12-14
 
 ### Fixed
