@@ -34,8 +34,9 @@ async def _device(db, ip: str | None, name: str | None, cache: dict, create: boo
         if k in cache and (cache[k] is not None or not create):
             return cache[k]
     d = None
-    if ips:
-        d = (await db.execute(select(Device).where(Device.ip_hash.in_([search_hash(i) for i in ips])).limit(1))).scalars().first()
+    if ips:   # an address several assets share (a CDN or a load balancer in front of many sites) names none of them
+        held = (await db.execute(select(Device).where(Device.ip_hash.in_([search_hash(i) for i in ips])).limit(2))).scalars().all()
+        d = held[0] if len(held) == 1 else None
     if d is None and ips:   # a cloud instance CTEM knows by its private IP
         if "cloud_ips" not in cache:   # once per pentest: private IP -> the instance's asset
             cache["cloud_ips"] = {i: dev for dev, pips in (await db.execute(select(CloudAsset.device_id, CloudAsset.private_ips).where(

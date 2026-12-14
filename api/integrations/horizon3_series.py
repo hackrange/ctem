@@ -32,6 +32,15 @@ def _dt(v):
     return t.replace(tzinfo=timezone.utc) if t is not None and t.tzinfo is None else t   # NodeZero's times are UTC
 
 
+_IPISH = re.compile(r"^[0-9a-f:.]+$", re.I)
+
+
+def host_of(s: dict) -> str | None:
+    """The host name in a series' asset ("portal.example.com : 443"), or None when that is only an address."""
+    head = str(s.get("affected_asset_short_name") or "").split(" : ", 1)[0].split(" (", 1)[0].strip().lower()
+    return head if head and not _IPISH.match(head) and "." in head and len(head) <= 253 and " " not in head else None
+
+
 def group(series: list[dict]) -> dict:
     """(ip, weakness id) -> one finding's worth: a weakness open on several ports of a host is one finding."""
     out: dict[tuple, dict] = {}
@@ -78,10 +87,11 @@ async def apply(db, series: list[dict], proof: dict, find, iid: str | None = Non
     cuts = await cutoffs(db)
     for (ip, vid), g in group(series).items():
         old = cuts is not None and g["last"] is not None and _utc(g["last"]) < cuts[0]
-        d = await (known or find)(ip) if old else await find(ip)
+        name = host_of(s := g["s"])   # "portal.example.com : 443": the name decides when the address is shared
+        d = await (known or find)(ip, name) if old else await find(ip, name)
         if d is None or (old and gone(d, *cuts)):
             continue
-        s, va = g["s"], g["s"].get("vuln") or {}
+        va = s.get("vuln") or {}
         cves = [a for a in (va.get("aliases") or []) if isinstance(a, str) and _CVE.match(a)]
         cve = vid if _CVE.match(vid) else (cves[0] if cves else None)
         v = vulns.get(vid)

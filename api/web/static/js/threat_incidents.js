@@ -44,7 +44,7 @@
     const rows = d.incidents || [];
     $('ir-root').innerHTML = `<div class="panel" id="ir-new-form" hidden></div><div class="panel" style="padding:0"><div style="overflow:auto">
       <table class="data-table"><thead><tr><th>Incident</th><th>Severity</th><th>Status</th><th>Phase</th><th>Open tasks</th><th>Opened</th></tr></thead>
-      <tbody>${rows.length ? rows.map(i => `<tr><td><a class="dt-link" href="${PAGE}/${encodeURIComponent(i.id)}">${esc(i.title)}</a>${i.from ? ` <span class="chip">from ${i.from === 'alert' ? 'an alert' : 'a hunt'}</span>` : ''}</td>
+      <tbody>${rows.length ? rows.map(i => `<tr><td><a class="dt-link" href="${PAGE}/${encodeURIComponent(i.id)}">${esc(i.title)}</a>${i.from ? ` <span class="chip">from ${i.from === 'alert' ? 'an alert' : i.from === 'nodezero_external' ? 'NodeZero' : 'a hunt'}</span>` : ''}</td>
         <td>${sevChip(i.severity)}</td><td>${esc(i.status)}</td><td>${esc((PHASES.find(p => p[0] === i.phase) || [])[1] || '')}</td>
         <td>${esc(i.open_tasks)}</td><td class="text-sm">${when(i.created_at)}<br><span class="text-muted">${esc(i.created_by)}</span></td></tr>`).join('')
         : '<tr><td colspan="6" class="text-sm text-muted">No incidents yet. Open one here or from a Threat Hunt result.</td></tr>'}</tbody></table></div></div>`;
@@ -113,6 +113,12 @@
         </div><div><button type="button" class="btn btn--primary btn--sm" data-act="save-inc">Save</button></div></div></div>
       ${al ? `<div class="panel"><h3 style="margin:0 0 8px">From the Cyber Threats alert</h3><p><a class="dt-link" href="/threat/alert?id=${encodeURIComponent(al.id)}">${esc(al.title)}</a></p>
         <p class="text-sm">${esc(al.source)} &middot; ${esc(al.severity)} &middot; ${esc(al.hostname || 'no host')} &middot; ${when(al.detected_at)}${al.technique_id ? ` &middot; ${esc(al.technique_id)} ${esc(al.technique || '')}` : ''}</p></div>` : ''}
+      ${h.kind === 'nodezero_external' ? `<div class="panel"><h3 style="margin:0 0 8px">Proved exploitable from the internet (NodeZero)</h3>
+        <p class="text-sm"><strong>${esc(h.vuln || '')}</strong> ${esc(h.title || '')}</p>
+        <p class="text-sm">Internet-facing: ${h.facing ? `<a class="dt-link" href="/devices/${encodeURIComponent(h.facing)}">${esc(h.host || h.ip || '')}</a>` : esc(h.host || h.ip || '')}${h.ip && h.host ? ` (${esc(h.ip)})` : ''}
+          &middot; ${esc(h.via || '')}: ${esc(h.what || '')} &middot; ${when(h.at)}</p>
+        <p class="text-sm">Server behind it: ${h.server ? `<a class="dt-link" href="/devices/${encodeURIComponent(h.server)}">${esc(h.server_name || 'the server')}</a> &middot; ${esc(h.matched || '')}
+          (${h.confidence === 'confirmed' ? 'certain' : 'likely: confirm it'})` : 'not matched yet'}</p></div>` : ''}
       ${h.question ? `<div class="panel"><h3 style="margin:0 0 8px">From the threat hunt</h3>
         <p class="text-sm"><strong>Question:</strong> ${esc(h.question)}</p>${h.summary ? `<p>${esc(h.summary)}</p>` : ''}
         ${inv.verdict ? `<p class="text-sm"><strong>Verdict (AI):</strong> ${esc(inv.verdict)}${imp.severity ? `, severity ${esc(imp.severity)}` : ''}${imp.outcome ? `, ${esc(imp.outcome)}` : ''}</p>` : ''}

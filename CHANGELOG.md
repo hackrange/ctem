@@ -7,6 +7,18 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.110.0] - 2026-12-14
+
+### Added
+- **NodeZero exploits proved from the internet become findings on the server behind them, and Cyber Incidents.** Each sync reads what NodeZero proved exploitable on an internet-facing host: a weakness an external pentest proved (a Continuous External Test included while it is still running, so a notable event shows up without waiting days for the run to end) and a Rapid Response asset marked external and exploitable.
+  - The host is tied to the internal server it reaches, best evidence first, and the finding records how: an internal asset with that host name (certain); the one internal asset whose own, public or cloud address it is, when no other asset shares it (certain); the only internal asset with the same CVE open from any scanner or pentest (likely).
+  - The finding goes on that server (on the internet-facing host when nothing matched), proved, reachable and exposed to the internet, and both assets are marked internet-exposed.
+  - One Cyber Incident per host and vulnerability, opened once with severity critical and the steps to work it: confirm the match, look for exploitation, restrict access at the WAF or CDN, apply the fix, have NodeZero verify it, hold the review. Its page shows the internet-facing host, the server behind it and how they were matched. Later syncs never open a second one; closing it is the team's call.
+  - Only reads from NodeZero.
+
+### Fixed
+- A NodeZero result is no longer matched to an asset by an address several assets share, such as a CDN's or a load balancer's: the host name decides. Before, the first of the sites behind that address could get it.
+
 ## [1.109.0] - 2026-12-14
 
 ### Security

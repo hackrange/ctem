@@ -308,7 +308,7 @@ class Horizon3Connector(BaseConnector):
                 await asyncio.sleep(2 * (attempt + 1))
         return 0
 
-    async def _save_series(self, db, apply, series, open_series, proof, tries: int = 3) -> tuple[int, int]:
+    async def _save_series(self, db, apply, series, open_series, proof, tries: int = 3, external=None) -> tuple[int, int]:
         """Every open weakness written and the rest closed, in one transaction; a deadlock with another writer to the
         same assets (an EDR import) rolls it back and runs it again from the start (it's an upsert), instead of losing
         the whole sync's work."""
@@ -319,8 +319,11 @@ class Horizon3Connector(BaseConnector):
         for attempt in range(tries):
             cache: dict = {}   # devices looked up in this attempt's transaction
             try:
-                wrote, seen = await series.apply(db, open_series, proof, lambda ip: apply._device(db, ip, None, cache), iid,
-                                                 known=lambda ip: apply._device(db, ip, None, cache, create=False))
+                wrote, seen = await series.apply(db, open_series, proof, lambda ip, name=None: apply._device(db, ip, name, cache), iid,
+                                                 known=lambda ip, name=None: apply._device(db, ip, name, cache, create=False))
+                if external is not None:   # proved from the internet: the finding on the server behind it, and an incident
+                    from api.integrations import horizon3_external as ext
+                    seen |= await ext.apply(db, external, iid)
                 closed = await series.close_the_rest(db, seen, iid)
                 await series.mark_exploited(db)   # what's still open and proved, now that the rest is gone
                 await db.commit()
@@ -373,7 +376,14 @@ class Horizon3Connector(BaseConnector):
                         key = (w.get("ip"), str(w.get("vuln_id") or "")[:200])
                         if not isinstance(proof.get(key), dict):   # ops come newest first: the newest proof wins
                             proof[key] = story.proof_of(w, op)
-                wrote, closed = await self._save_series(db, apply, series, open_series, proof)
+                from api.integrations import horizon3_external as ext
+                try:   # what NodeZero proved from the internet, a running Continuous External Test's included
+                    external = await ext.collect(self, client, ops, since)
+                except (ValueError, KeyError, TypeError) as e:
+                    external = None
+                    self.notes.append("Horizon3's external results couldn't be read this time")
+                    log.warning("Horizon3 external results: %s", str(e)[:200])
+                wrote, closed = await self._save_series(db, apply, series, open_series, proof, external=external)
                 from api.integrations.pentest_merge import reconcile
                 await reconcile(db)   # what a scanner also has open stays one finding (the scanner's)
                 log.info("Horizon3: %d open weaknesses from %d series, %d closed", wrote, len(open_series), closed)
