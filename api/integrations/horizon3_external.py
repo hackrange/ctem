@@ -90,9 +90,12 @@ async def collect(conn, client, ops: list[dict], since: datetime) -> list[dict]:
         for w in await conn._pages(client, PROVED_WEAK, "weaknesses_page", "weaknesses", {"op_id": op["op_id"]},
                                    cap=50, page_extra=PROVED):
             vid = str(w.get("vuln_id") or "")[:200]
-            ip, host = w.get("ip"), _host(w.get("host_name")) or split_asset(w.get("affected_asset_text") or "")[1]
+            ip, host = w.get("ip"), _host(w.get("host_name"))
+            label = not host
+            host = host or split_asset(w.get("affected_asset_text") or "")[1]
             if vid and w.get("has_proof") and (public(ip) or host):
-                out.append({"host": host, "ip": ip if public(ip) else None, "vuln_id": vid, "cve": _cve(vid, w.get("vuln_aliases")),
+                out.append({"host": host, "ip": ip if public(ip) else None, "label": label and bool(host),
+                            "vuln_id": vid, "cve": _cve(vid, w.get("vuln_aliases")),
                             "title": str(w.get("vuln_name") or vid)[:300], "at": _dt(w.get("created_at")) or _dt(op.get("launched_at")),
                             "via": "external pentest", "what": str(op.get("name") or "External pentest")[:200]})
     responses = await conn._pages(client, RESPONSES, "rapid_responses_page", "rapid_responses", {}, cap=20)
@@ -107,7 +110,7 @@ async def collect(conn, client, ops: list[dict], since: datetime) -> list[dict]:
                 continue
             ip, host = split_asset(a.get("asset_name"))
             if public(ip) or host:
-                out.append({"host": host, "ip": ip if public(ip) else None, "vuln_id": vid, "cve": _cve(vid),
+                out.append({"host": host, "ip": ip if public(ip) else None, "label": bool(host), "vuln_id": vid, "cve": _cve(vid),
                             "title": str(r.get("name") or vid)[:300], "at": _dt(a.get("exposure_opened_at")) or _dt(a.get("status_changed_at")),
                             "via": "Rapid Response", "what": str(r.get("name") or "Rapid Response")[:200]})
     return out
@@ -177,6 +180,19 @@ async def behind(db, host: str | None, ip: str | None, cve: str | None, vid: str
     return None, None, None
 
 
+async def _trusted(db, e: dict) -> dict:
+    """NodeZero labels an address with one host name ("203.0.113.10 (portal.example.com)"). On an address several assets
+    share (a CDN's), that name can belong to any of the sites behind it, so it is kept only to show ("labelled"), never
+    to match: the server is then found by what doesn't depend on it (its own address, or the same vulnerability open)."""
+    from api.core.encryption import search_hash
+    from api.models.device import Device
+    if not (e.get("label") and e.get("host") and e.get("ip")):
+        return e
+    h = search_hash(e["ip"])
+    held = (await db.execute(select(func.count()).select_from(Device).where(or_(Device.ip_hash == h, Device.public_ip_hash == h)))).scalar_one()
+    return {**e, "host": None, "labelled": e["host"]} if held > 1 else e
+
+
 async def apply(db, exposures: list[dict], iid: str | None) -> set:
     """Write each exposure as a finding and open its incident. Returns the findings' source ids (kept open)."""
     from api.models.vuln import Finding, Vulnerability
@@ -184,6 +200,7 @@ async def apply(db, exposures: list[dict], iid: str | None) -> set:
     mine = await scope(db, iid)
     now, kept, done = datetime.now(timezone.utc), set(), set()
     for e in exposures:
+        e = await _trusted(db, e)
         key = f"{e['host'] or e['ip']}|{e['vuln_id']}".lower()
         if key in done:
             continue
@@ -206,7 +223,7 @@ async def apply(db, exposures: list[dict], iid: str | None) -> set:
         from api.models.vuln import FindingStatus
         f.integration_id, f.status, f.last_seen = iid, FindingStatus.open, max(_dt(t.isoformat()) for t in (f.last_seen, e["at"] or now) if t)
         f.is_reachable, f.reachability_source, f.reachability_updated_at, f.exposure = True, SOURCE, now, "internet"
-        outside = {"host": e["host"], "ip": e["ip"], "asset": str(edge.id), "via": e["via"], "what": e["what"],
+        outside = {"host": e["host"], "ip": e["ip"], "labelled": e.get("labelled"), "asset": str(edge.id), "via": e["via"], "what": e["what"],
                    "at": e["at"].isoformat() if e["at"] else None, "matched": how, "confidence": sure}
         f.details = {**(f.details or {}), "has_proof": True, "verdict": "confirmed", "external": outside}
         for x in {d, edge}:
@@ -231,13 +248,15 @@ async def incident(db, key: str, e: dict, inner, edge, how, sure) -> None:
     server = (inner.hostname if inner is not None else None)
     vname = e["cve"] or e["vuln_id"]
     title = f"Exploitable from the internet: {vname} on {where}"[:200]
-    summary = (f"NodeZero ({e['via']}: {e['what']}) proved {e['title']} ({vname}) exploitable on {where}"
+    said = (f" (NodeZero labelled it {e['labelled']}; not used, because {e['ip']} is shared by several sites and the"
+            " label can name any of them: check the site's certificate)") if e.get("labelled") else ""
+    summary = (f"NodeZero ({e['via']}: {e['what']}) proved {e['title']} ({vname}) exploitable on {where}{said}"
                f"{' (' + e['ip'] + ')' if e['ip'] and e['host'] else ''}"
                f"{', found ' + e['at'].strftime('%Y-%m-%d %H:%M UTC') if e['at'] else ''}. "
                + (f"It reaches {server}: {how} ({'certain' if sure == 'confirmed' else 'likely, confirm it'})."
                   if server else "No internal server could be matched to it yet."))
     inc = Incident(title=title, severity="critical", summary=summary[:4000], phase="identification", created_by=AUTHOR,
-                   origin={"kind": "nodezero_external", "host": e["host"], "ip": e["ip"], "vuln": vname, "title": e["title"],
+                   origin={"kind": "nodezero_external", "host": e["host"], "ip": e["ip"], "labelled": e.get("labelled"), "vuln": vname, "title": e["title"],
                            "via": e["via"], "what": e["what"], "at": e["at"].isoformat() if e["at"] else None,
                            "facing": str(edge.id), "server": str(inner.id) if inner is not None else None,
                            "server_name": server, "matched": how, "confidence": sure})

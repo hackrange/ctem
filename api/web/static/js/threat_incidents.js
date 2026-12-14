@@ -117,6 +117,7 @@
         <p class="text-sm"><strong>${esc(h.vuln || '')}</strong> ${esc(h.title || '')}</p>
         <p class="text-sm">Internet-facing: ${h.facing ? `<a class="dt-link" href="/devices/${encodeURIComponent(h.facing)}">${esc(h.host || h.ip || '')}</a>` : esc(h.host || h.ip || '')}${h.ip && h.host ? ` (${esc(h.ip)})` : ''}
           &middot; ${esc(h.via || '')}: ${esc(h.what || '')} &middot; ${when(h.at)}</p>
+        ${h.labelled ? `<p class="text-sm">NodeZero labelled it ${esc(h.labelled)}. Not used: the address is shared by several sites (a CDN), so the label can name any of them. The site's certificate shows the real host.</p>` : ''}
         <p class="text-sm">Server behind it: ${h.server ? `<a class="dt-link" href="/devices/${encodeURIComponent(h.server)}">${esc(h.server_name || 'the server')}</a> &middot; ${esc(h.matched || '')}
           (${h.confidence === 'confirmed' ? 'certain' : 'likely: confirm it'})` : 'not matched yet'}</p></div>` : ''}
       ${h.question ? `<div class="panel"><h3 style="margin:0 0 8px">From the threat hunt</h3>

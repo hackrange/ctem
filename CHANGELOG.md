@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.112.0] - 2026-12-14
+
+### Fixed
+- NodeZero internet exploits: a host name NodeZero only uses to label an address ("address (name)", as in Rapid Response) no longer decides which asset gets the finding when several assets share that address, as behind a CDN. On a shared address the label can name any site behind it, so it could point the finding and the Cyber Incident at the wrong system. The server is now matched by evidence that doesn't depend on the label: its own address, or the same vulnerability open on exactly one internal asset. The incident and the finding still show the label, marked as not used, and the incident says to check the site's certificate for the real host. A host name NodeZero actually tested against still decides.
+
 ## [1.111.0] - 2026-12-14
 
 ### Fixed
