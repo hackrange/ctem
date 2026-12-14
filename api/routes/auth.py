@@ -298,7 +298,8 @@ async def logout(request: Request, db: AsyncSession = Depends(get_session)):
     await sessions.end(request, db)   # ended on the server too, not just in this browser
     if who is not None:
         await trail.record(db, request, trail.SIGNOUT, who, "signed out")
-    return RedirectResponse("/login", status_code=302)
+    # what the browser and the installed app kept for this site goes too (the app keeps only static files)
+    return RedirectResponse("/login", status_code=302, headers={"Clear-Site-Data": '"cache"'})
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

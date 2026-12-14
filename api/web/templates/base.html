@@ -7,6 +7,13 @@
   <title>{% block title %}open-ctem{% endblock %}</title>
   {% if favicon_v %}<link rel="icon" href="/brand/favicon?v={{ favicon_v }}">{% else %}<link rel="icon" type="image/svg+xml" href="{{ static('img/favicon.svg') }}">{% endif %}
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@700;800&display=swap" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0A1324" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="{{ (app_title or 'open-ctem')[:24] }}" />
+  <link rel="apple-touch-icon" href="{{ static('img/apple-touch-icon.png') }}" />
   <link rel="stylesheet" href="{{ static('css/style.css') }}" />
   <link rel="stylesheet" href="{{ static('css/components.css') }}" />
   <style>
@@ -19,6 +26,9 @@
 
 <!-- Topbar -->
 <header class="topbar">
+  {% if user %}<button type="button" class="topbar__menu" id="sidebar-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Menu">
+    <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+  </button>{% endif %}
   <a class="topbar__logo" href="/">
     {% if logo_url %}
       <img src="{{ logo_url }}" alt="{{ app_title or 'open-ctem' }}" />
@@ -34,7 +44,7 @@
   <div class="topbar__divider"></div>
   {% if user %}
   <div class="topbar__user">
-    <span style="color:#fff;font-weight:600">{{ user.username }}</span>
+    <span class="topbar__name" style="color:#fff;font-weight:600">{{ user.username }}</span>
     {% for role in user.roles %}
       <span class="topbar__user-badge">{{ role.role_name }}</span>
     {% endfor %}
@@ -45,7 +55,8 @@
 
 <!-- Sidebar -->
 {% if user %}
-<nav class="sidebar" id="sidebar">
+<div class="sidebar-shade" id="sidebar-shade" hidden></div>
+<nav class="sidebar" id="sidebar" aria-label="Main">
   <div class="sidebar__section">
     <div class="sidebar__label">Operations</div>
     <a href="/" class="sidebar__link {% if active_nav == 'dashboard' %}active{% endif %}">
@@ -355,15 +366,9 @@
     setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 420); }, 4000);
   }
 
-  // Mobile sidebar toggle
-  document.addEventListener('DOMContentLoaded', () => {
-    const toggleBtn = document.getElementById('sidebar-toggle');
-    const sidebar = document.getElementById('sidebar');
-    if (toggleBtn && sidebar) {
-      toggleBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
-    }
-  });
+  // The phone menu and installable app: static/js/pwa.js
 </script>
+<script src="{{ static('js/pwa.js') }}"></script>
 <script src="{{ static('js/idv_badge.js') }}"></script>
 <script src="{{ static('js/idv_send.js') }}"></script>
 <script src="{{ static('js/nav_stars.js') }}"></script>

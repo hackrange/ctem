@@ -7,6 +7,22 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.104.0] - 2026-12-14
+
+### Added
+- **Phones.** On narrow screens:
+  - The sidebar becomes a slide-out menu behind a menu button in the top bar. It closes on a link, a tap outside or Esc.
+  - Lists built as tables become cards, one per row, with each value labeled by its column.
+  - Other wide tables scroll inside themselves instead of widening the page. Long text and code wrap.
+  - Buttons and checkboxes are finger-sized, and fields use 16 px text so the phone doesn't zoom in.
+  - The top bar keeps clear of the phone's notch.
+- **Installable app.** CTEM offers a web app manifest and icons, so Add to Home Screen or Install opens it full screen.
+  - Its service worker, served from `/sw.js`, keeps only static files and an offline page.
+  - Signed-in pages, API data, uploads and exports always go to the server and are never stored on the device. A page that can't load offline shows the offline page.
+  - Each release installs a new worker that deletes the previous cache.
+  - Signing out clears the cache (`Clear-Site-Data`), and the app clears its own as well.
+- An alert or finding about BGP or another routing service open to the internet gets its own risk profile. It says what an attacker could do: disrupt routing, exploit the routing service on every exposed router, or inject routes only from a configured neighbor's address. The fix is a local-in policy that limits the routing port to known neighbors.
+
 ## [1.103.0] - 2026-12-14
 
 ### Added

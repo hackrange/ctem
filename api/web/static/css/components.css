@@ -221,13 +221,55 @@
 .reduce-motion * { transition: none !important; animation: none !important; }
 
 /* ── Responsive ───────────────────────────────────────────────────────────── */
+.topbar__menu { display: none; }
+.sidebar-shade { position: fixed; inset: var(--topbar-height) 0 0 0; background: rgba(5, 10, 20, .55); z-index: 89; }
+.sidebar-shade[hidden] { display: none; }
 @media (max-width: 768px) {
+  .topbar { padding: 0 12px; gap: 10px; padding-top: env(safe-area-inset-top); }
+  .topbar__menu { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -6px;
+    background: none; border: 0; border-radius: 8px; color: #fff; cursor: pointer; }
+  .topbar__menu:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .topbar__logo span { max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar__user-badge, .topbar__name { display: none; }
   .sidebar {
     transform: translateX(-100%);
     transition: transform 0.2s;
+    width: min(300px, 86vw);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
   }
   .sidebar.open { transform: translateX(0); }
-  .main { margin-left: 0; padding: 16px; }
+  .sidebar__link { padding: 12px 20px; }
+  body.nav-open { overflow: hidden; }
+  .main { margin-left: 0; padding: 16px 12px calc(24px + env(safe-area-inset-bottom)); max-width: 100vw; overflow-x: hidden; }
+  /* tables that aren't cards scroll inside themselves, never the whole page */
+  .main table.data-table:not(.dt-cards), .main .panel > table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  .main pre, .main code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .main img, .main svg, .main canvas { max-width: 100%; }
+  .page-header, .filter-bar, .panel__header { flex-wrap: wrap; gap: 8px; }
+  .filter-bar > * { flex: 1 1 140px; min-width: 0; }
+  /* finger-sized controls; 16px text so a phone doesn't zoom into a field */
+  .btn, .btn--sm { min-height: 40px; }
+  input.form-input, select.form-input, textarea.form-input, .main input[type=text], .main input[type=search], .main select, .main textarea { font-size: 16px; }
+  input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
+  .modal, .modal__dialog, dialog { max-width: calc(100vw - 24px); }
+}
+/* phone: a list's rows become cards, each cell labeled with its column (static/js/pwa.js sets data-label) */
+@media (max-width: 640px) {
+  .main table.dt-cards, .main table.dt-cards tbody { display: block; width: 100%; }
+  .main table.dt-cards thead { display: none; }
+  .main table.dt-cards tr { display: block; border: 1px solid var(--border); border-radius: 10px; margin: 0 0 10px; padding: 6px 0; background: var(--bg-card); }
+  .main table.dt-cards td { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; border: 0 !important;
+    padding: 6px 12px !important; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+  .main table.dt-cards td > * { max-width: 100%; }
+  .main table.dt-cards td::before { content: attr(data-label); flex: 0 0 38%; text-align: left; font-size: 12px; font-weight: 600;
+    color: var(--fg-muted); text-transform: uppercase; letter-spacing: .03em; padding-top: 2px; }
+  .main table.dt-cards td[data-label=""]::before { content: none; }
+  .main table.dt-cards td[data-label=""] { justify-content: flex-end; }
+  .main table.dt-cards td[colspan] { display: block; text-align: center; }
+  .main table.dt-cards td:first-child { font-weight: 600; }
+  .main table.dt-cards td span[style*="max-width"] { white-space: normal !important; max-width: none !important; }
+  .dt-scroll { overflow-x: visible; }
 }
 
 /* ── Data table: sortable headers + pager (static/js/data_table.js) ───────── */

@@ -374,6 +374,9 @@ def _register_web_routes(app: FastAPI) -> None:
         return Response(got[0], media_type=got[1], headers={"X-Content-Type-Options": "nosniff",
                                                             "Cache-Control": "public, max-age=86400"})
 
+    from api.web import pwa
+    pwa.install(app, _get_branding)
+
     def _render(template: str, slug: str):
         """Return a route handler with tag-aware page access control."""
         async def handler(request: Request, current_user=Depends(get_current_user), db=Depends(get_session)):

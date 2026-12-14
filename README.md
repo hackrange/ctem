@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.103.0  
+> Version: 1.104.0  
 > License: MIT
 
 ## Install
@@ -89,6 +89,7 @@ impact       = CVSS and asset criticality                                       
 | Capability | Detail |
 |---|---|
 | Risk grades | A-F with % for every device and user |
+| Phones and the installable app | On a phone the sidebar becomes a menu behind the menu button, lists turn into cards with each value labeled, wide tables scroll inside themselves, and controls are finger-sized. Add to Home Screen (or Install) opens CTEM full screen with its own icon. The app's service worker keeps only static files and an offline page: signed-in pages and data always come from the server and are never stored on the device, each release replaces the cache, and signing out clears it |
 | CVE chaining | Hosts with reachable findings in one subnet form likely chains, scored 0 to 10 from their worst CVSS; pivot points are ranked by how many chains fixing them would cut, then KEV, then risk |
 | Threat Curated Rules | Generic detections the AI learns from its high-fidelity findings, plus 68 built-in ones for common and current attacks (ClickFix and its FileFix, WebDAV, finger, DNS and macOS variants, the ARTEX AI attack framework, help desk vishing, EDR killers, npm worms, infostealers) added once CrowdStrike is enabled; hunts run them first for free and only pay the AI for what's new. A rule can require the alerting process, its parent or grandparent and words in its command line, and rule out benign ones, so it fires on the attack and not on admin work. An **unless** exception (two or more of: the alerting process, the start of a file name it wrote, how new the host was) leaves out a known benign case, such as a sensor-tamper alert from Windows Installer putting a trusted agent on a machine built that day, while an uninstall or an older machine still fires. Closed and suppressed alerts never raise a rule finding. **Add a rule** can ask the AI to draft rules from a description, each tested on the last 30 days of alerts before you save it; **Rule framework** downloads a JSON file any other AI can write rules from, and **Import rules** takes its answer (imported rules start off for review) (Admin > Threat Curated Rules) |
 | Cloud findings | CSPM checks graded on their own terms (severity, public exposure, identity), with provider, account, region, resource and ARN, and the tool's fix steps in the Fix queue (Rapid7 InsightCloudSec, read-only) |

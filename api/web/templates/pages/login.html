@@ -6,6 +6,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sign in -- open-ctem</title>
   {% if favicon_v %}<link rel="icon" href="/brand/favicon?v={{ favicon_v }}">{% else %}<link rel="icon" type="image/svg+xml" href="{{ static('img/favicon.svg') }}">{% endif %}
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0A1324" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="apple-touch-icon" href="{{ static('img/apple-touch-icon.png') }}" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@700;800&display=swap" />
   <style>
     :root {
@@ -317,5 +322,6 @@
   <p class="login-footer">open-ctem &middot; Secure by design</p>
 </div>
 <script src="{{ static('js/login_submit.js') }}"></script>
+<script src="{{ static('js/pwa.js') }}"></script>
 </body>
 </html>
