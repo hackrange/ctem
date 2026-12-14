@@ -105,6 +105,14 @@ async def _connector(db: AsyncSession):
     return Horizon3Connector(cfg.config)
 
 
+def _why(e: Exception) -> str:
+    """A refusal by NodeZero says what to fix; anything else stays generic (details go to the log only)."""
+    text = str(e)
+    if "not authorized" in text.lower() or "[403]" in text:
+        return "NodeZero refused: the Horizon3 API key isn't allowed to change asset groups (use a key whose user may manage them)"
+    return "NodeZero didn't answer as expected"
+
+
 # ── reading NodeZero ──────────────────────────────────────────────────────────
 def entries(scope: str | None) -> list[str]:
     return [t for t in re.split(r"[,\s]+", scope or "") if t]
@@ -270,7 +278,7 @@ async def scheduled(db: AsyncSession, hour: int) -> None:
             await apply(db, s["group_uuid"], None, "open-ctem (timer)", daily=True)
         except Exception as e:   # one bad run must not stop the hourly history job
             log.warning("NodeZero scope sync skipped: %s", type(e).__name__)
-            msg = str(e)[:200] if isinstance(e, SyncError) else "NodeZero didn't answer as expected"
+            msg = str(e)[:200] if isinstance(e, SyncError) else _why(e)
             await _put(db, LAST, {"at": datetime.now(timezone.utc).isoformat(), "daily": True, "error": msg})
         await db.commit()
 
@@ -393,7 +401,7 @@ async def managed_sync(db: AsyncSession, by: str, user_id: str | None = None, da
                 r["note"] = str(e)[:200]
             except Exception as e:   # one source failing doesn't stop the others
                 log.warning("NodeZero group sync failed for %s: %s", src, type(e).__name__)
-                r["note"] = "NodeZero didn't answer as expected"
+                r["note"] = _why(e)
             results.append(r)
     await _put(db, MANAGED, {**s, "groups": s["groups"]})
     out = {"at": datetime.now(timezone.utc).isoformat(), "by": by, "daily": daily, "groups": results}

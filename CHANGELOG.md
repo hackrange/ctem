@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.105.1] - 2026-12-14
+
+### Fixed
+- CTEM's NodeZero groups are created as external asset groups (External Asset Discovery), like those made in the portal. Without a type, NodeZero would make an internal pentest group.
+- When NodeZero refuses a change because the Horizon3 API key's user may not manage asset groups, the page says so instead of a generic error.
+
 ## [1.105.0] - 2026-12-14
 
 ### Added

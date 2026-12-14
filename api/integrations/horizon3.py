@@ -81,7 +81,9 @@ def create_write_ok(query: str, variables: dict) -> bool:
     if query != CREATE_WRITE or not isinstance(variables, dict) or set(variables) != {"schedule_op_form"}:
         return False
     form = variables["schedule_op_form"]
-    if not isinstance(form, dict) or set(form) != {"op_name", "op_param_max_scope"} or form["op_name"] not in CTEM_GROUPS:
+    # an external asset group, like those made in the portal (without op_type NodeZero would make an internal pentest one)
+    if (not isinstance(form, dict) or set(form) != {"op_name", "op_type", "op_param_max_scope"} or form["op_name"] not in CTEM_GROUPS
+            or form["op_type"] != "ExternalAssetDiscovery"):
         return False
     scope = form["op_param_max_scope"]
     return isinstance(scope, str) and bool(scope.strip(" ,")) and bool(_SCOPE_RE.match(scope))
@@ -159,7 +161,7 @@ class Horizon3Connector(BaseConnector):
 
     async def create_group(self, client, name: str, scope: str) -> dict:
         """The third approved write (CREATE_WRITE): one of CTEM's own groups, by its fixed name."""
-        v = {"schedule_op_form": {"op_name": name, "op_param_max_scope": scope}}
+        v = {"schedule_op_form": {"op_name": name, "op_type": "ExternalAssetDiscovery", "op_param_max_scope": scope}}
         if not create_write_ok(CREATE_WRITE, v):
             raise PermissionError("Horizon3: CTEM creates only its own asset groups")
         return await self._send(client, CREATE_WRITE, v)

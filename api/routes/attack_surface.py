@@ -228,12 +228,12 @@ def _nz_timer(body) -> str:
 
 
 def _nz_error(e: Exception) -> HTTPException:
-    from api.core.nodezero_sync import SyncError
+    from api.core.nodezero_sync import SyncError, _why
     if isinstance(e, SyncError):
         return HTTPException(400, str(e)[:200])
     import logging
     logging.getLogger(__name__).warning("NodeZero scope sync failed: %s", type(e).__name__)
-    return HTTPException(502, "NodeZero didn't answer as expected; nothing more was changed")
+    return HTTPException(502, _why(e) + "; nothing more was changed")
 
 
 @router.get("/nodezero")
