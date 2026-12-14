@@ -3,7 +3,7 @@
    (with .ticket--hero) the first stub, the total, set off by a dashed tear line. A stub that filters is a button;
    the one in use is tinted with the header accent (Admin > Branding), never underlined. A share bar fills with the same
    accent, a little see-through, as wide as the stub's part of the whole: <span class="ticket-bar" style="--share:34%" data-pct="34%">.
-   Severity shows in the number's colour only. */
+   Severity shows in the number's color only. */
 :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0;
   background: var(--bg-card); border: 1px solid var(--border2); border-radius: 18px 4px 18px 4px;
@@ -11,6 +11,7 @@
 }
 :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) > :is(.summary-card, .vd-kpi, .ai-tile, .mt-card, .stat-tile) {
   all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  container-type: inline-size;   /* its number sizes to the stub's own width (cqi), so counts never run into the next stub */
   padding: 18px 20px; color: var(--fg); font-family: inherit; text-align: left; text-decoration: none;
   box-shadow: 1px 0 0 var(--border-card), 0 1px 0 var(--border-card); transition: background .12s ease;
 }
@@ -30,12 +31,13 @@
 }
 :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) :is(.summary-card__value, .vd-kpi__value, .ai-tile__value, .stat-tile__value, .tile-num, .ticket__value) {
   margin: 0; font: 700 34px/1 'Space Grotesk', sans-serif; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--fg);
+  font-size: clamp(16px, 19cqi, 34px); white-space: nowrap;   /* "1,284,551" fits any stub; 34px where there's room */
 }
 :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) .mt-card__value { margin: 0; font: 600 17px/1.25 'Space Grotesk', sans-serif; }
 :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) :is(.summary-card__label, .ai-tile__sub, .ticket__note, small:not(.stat-tile__label)) {
   margin: 0; font-size: 12px; font-weight: 500; color: var(--fg-muted); text-transform: none; letter-spacing: 0;
 }
-/* severity: the number's colour */
+/* severity: the number's color */
 :is(.summary-card--critical, .vd-kpi--critical, .stat-tile.crit) :is(.summary-card__value, .vd-kpi__value, .stat-tile__value, .tile-num) { color: var(--severity-critical); }
 :is(.summary-card--high, .vd-kpi--high, .stat-tile.warn) :is(.summary-card__value, .vd-kpi__value, .stat-tile__value, .tile-num) { color: var(--severity-high); }
 :is(.summary-card--medium, .vd-kpi--medium) :is(.summary-card__value, .vd-kpi__value) { color: #b7791f; }
@@ -49,7 +51,7 @@
 /* the total, torn off from the rest */
 .ticket--hero { grid-template-columns: minmax(230px, 1.5fr) repeat(auto-fit, minmax(128px, 1fr)); }
 .ticket--hero > :first-child { box-shadow: 0 1px 0 var(--border-card); border-right: 2px dashed var(--border2); padding: 22px 26px; justify-content: space-between; }
-.ticket--hero > :first-child :is(.summary-card__value, .ticket__value) { font-size: 60px; letter-spacing: -.06em; }
+.ticket--hero > :first-child :is(.summary-card__value, .ticket__value) { font-size: 60px; font-size: clamp(28px, 22cqi, 60px); letter-spacing: -.06em; }
 /* a part of the whole: the accent, a little see-through, as wide as its share, on a faint accent track */
 .ticket-bar { display: flex; align-items: center; gap: 8px; margin: 2px 0 2px; }
 .ticket-bar::before {
@@ -63,8 +65,8 @@
 @media (max-width: 640px) {
   :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket), .ticket--hero { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 14px 4px 14px 4px; }
   :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) > :is(.summary-card, .vd-kpi, .ai-tile, .mt-card, .stat-tile) { padding: 14px 14px; }
-  :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) :is(.summary-card__value, .vd-kpi__value, .ai-tile__value, .stat-tile__value, .tile-num, .ticket__value) { font-size: 24px; }
-  .ticket--hero > :first-child :is(.summary-card__value, .ticket__value) { font-size: 44px; }
+  :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) :is(.summary-card__value, .vd-kpi__value, .ai-tile__value, .stat-tile__value, .tile-num, .ticket__value) { font-size: clamp(16px, 19cqi, 26px); }
+  .ticket--hero > :first-child :is(.summary-card__value, .ticket__value) { font-size: clamp(28px, 22cqi, 44px); }
   :is(.summary-grid, .vd-kpis, .ai-tiles, .mt-cards, .ticket) :is(.summary-card__eyebrow, .vd-kpi__label, .ai-tile__label, .mt-card__label, .stat-tile__label, .ticket__label) { font-size: 10px; letter-spacing: .07em; }
   .ticket--hero > :first-child { grid-column: 1 / -1; border-right: 0; border-bottom: 2px dashed var(--border2); }
 }

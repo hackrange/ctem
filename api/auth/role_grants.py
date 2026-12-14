@@ -43,7 +43,10 @@ async def custom_keys(db: AsyncSession, names) -> frozenset[str]:
 
 
 async def keys_for(db: AsyncSession, role_names) -> frozenset[str]:
-    return builtin_keys(role_names) | await custom_keys(db, role_names)
+    """Every key the roles give, all together: a fleet-wide key counts only alongside "See every device"
+    (permissions.FLEET_WIDE), so a custom role scoped to some devices can't see every alert, person or cloud asset."""
+    from api.auth.permissions import fleet_checked
+    return fleet_checked(builtin_keys(role_names) | await custom_keys(db, role_names))
 
 
 async def attach(db: AsyncSession, user) -> frozenset[str]:

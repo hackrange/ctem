@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.109.0] - 2026-12-14
+
+### Security
+- **Pages that show every device's data need "See every device"**: Cyber Threats, Threat Hunt and HuntStack, Cyber Incidents, Attack Paths, Identity (people, directory users, identity threats), Cloud and External IP Addresses, and Asset Management show data that isn't limited to a person's devices, and some of it belongs to no device at all (a sign-in alert, a public range). A custom role now holds those permissions only together with "See every device".
+  - Enforced where every permission is checked, so a custom role saved before this release without "See every device" no longer grants those pages. No built-in role changes.
+  - The role editor marks those permissions "Every device", ticks "See every device" along with them and clears them if it is unticked; the server refuses a role that mixes them.
+
+### Fixed
+- Count tiles size their numbers to the tile's own width, so seven-digit counts no longer run into the next tile on narrower windows and phones (Vulnerability Dashboard's New and Fixed, and every other page with count tiles). Numbers stay full size where there is room.
+
 ## [1.108.0] - 2026-12-14
 
 ### Added

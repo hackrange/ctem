@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.108.0  
+> Version: 1.109.0  
 > License: MIT
 
 ## Install
@@ -569,6 +569,7 @@ scripts/make_sbom.sh
 
 - A page needs the same permission as its data: whoever may read vulnerabilities opens the Vulnerabilities page. Page tags still open a page without the permission.
 - What devices a member sees still follows their tags and assignments, unless the role has **See every device** (`devices.all`).
+- Permissions whose pages show every device's data, not only a person's own (Cyber Threats, Threat Hunt, Cyber Incidents, Attack Paths, Identity, Cloud and External IP Addresses, Asset Management), come with "See every device" (`devices.all`): the role editor ticks it with them and refuses a role without it, and a role stored without it gets none of them.
 - Permissions that control accounts, roles, sign-in or the platform (users, roles, View as, settings and SSO, maintenance, integrations, shippers), and those that issue tokens (API tokens, the FairTPRM token, service desk embeds), stay with the `admin` role and can't be given to a custom role. Nobody gives a permission they don't hold.
 - Creating, changing or deleting a role asks the admin to confirm it's them, and the audit log keeps what changed. A custom role can be deleted only once no user, tag access rule, SSO default or shared dashboard uses it.
 - A custom role's permissions are sealed like accounts: changed in the database outside CTEM, the role grants nothing.

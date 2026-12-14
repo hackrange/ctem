@@ -47,7 +47,7 @@
         const off = readOnly || locked.has(p.key);
         return `<label class="text-sm" style="display:flex;gap:8px;align-items:flex-start;padding:3px 0">
           <input type="checkbox" data-perm="${esc(p.key)}" ${held.has(p.key) ? 'checked' : ''} ${off ? 'disabled' : ''}>
-          <span>${esc(p.label)}${locked.has(p.key) ? ' <span class="chip chip--info" style="font-size:.65rem">Admin role only</span>' : ''}</span></label>`;
+          <span>${esc(p.label)}${locked.has(p.key) ? ' <span class="chip chip--info" style="font-size:.65rem">Admin role only</span>' : ''}${p.fleet_wide ? ' <span class="chip chip--info" style="font-size:.65rem" title="Shows data from every device, so it comes with See every device">Every device</span>' : ''}</span></label>`;
       }).join('');
       const all = readOnly ? '' : `<label class="text-sm" style="display:flex;gap:8px;padding:3px 0;font-style:italic"><input type="checkbox" data-section-all="${i}"> Select all in this section</label>`;
       return `<details data-section="${i}" ${n ? 'open' : ''} style="border:1px solid var(--border);border-radius:6px;padding:6px 10px;margin:6px 0">
@@ -95,10 +95,16 @@
         ${readOnly ? '' : `<button type="button" class="btn btn--primary btn--sm" id="re-save">${isNew ? 'Create role' : 'Save'}</button>`}
       </div></div>`;
     const box = $('re-sections');
+    const FLEET = new Set(catalog.sections.flatMap(s => s.perms.filter(p => p.fleet_wide).map(p => p.key)));
     box.addEventListener('change', e => {
       if (e.target.matches('[data-section-all]')) {
         e.target.closest('details').querySelectorAll('input[data-perm]:not(:disabled)').forEach(b => { b.checked = e.target.checked; });
       }
+      // A page that shows every device's data comes with "See every device", and goes without it (the server holds the same rule)
+      const every = box.querySelector('input[data-perm="devices.all"]');
+      const fleet = [...box.querySelectorAll('input[data-perm]')].filter(b => FLEET.has(b.dataset.perm));
+      if (every && e.target === every && !every.checked) fleet.forEach(b => { b.checked = false; });
+      else if (every && fleet.some(b => b.checked)) every.checked = true;
       recount(box);
     });
     recount(box);

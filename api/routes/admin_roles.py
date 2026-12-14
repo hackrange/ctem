@@ -55,6 +55,11 @@ def _checked_keys(keys, me: User) -> list[str]:
     unknown = [k for k in want if k not in PERMS]
     if unknown:
         raise HTTPException(400, detail=f"Unknown permission: {unknown[0]}")
+    from api.auth.permissions import FLEET_WIDE, WHOLE_FLEET
+    fleet = [k for k in want if k in FLEET_WIDE]
+    if fleet and WHOLE_FLEET not in want:
+        raise HTTPException(400, detail=f"\"{PERMS[fleet[0]].label}\" shows data from every device, so the role also needs "
+                                        f"\"{PERMS[WHOLE_FLEET].label}\"")
     locked = [k for k in want if k in ADMIN_ONLY]
     if locked:
         raise HTTPException(400, detail=f"Only the admin role can hold \"{PERMS[locked[0]].label}\"")

@@ -127,6 +127,23 @@ def _builtin() -> dict[str, frozenset[str]]:
 
 BUILTIN: dict[str, frozenset[str]] = _builtin()
 
+# Pages whose data isn't limited to a person's devices: every alert, hunt, incident, attack path, person, cloud asset
+# and public address, and every inventory record. Some of it belongs to no device (a sign-in alert, a public range),
+# so it can't be cut down to someone's devices. A role only holds these with "See every device" (role_grants.keys_for
+# drops them otherwise, and the role editor refuses the mix), so a role scoped to some devices never sees all the rest.
+WHOLE_FLEET = "devices.all"
+FLEET_WIDE: frozenset[str] = frozenset({
+    "threat.alerts", "hunt.run", "hunt.advanced", "incident.work", "attack_paths.view", "identity.view",
+    "identity.triage", "cloud.view", "cloud.surface", "devices.assign", "assets.truncate"})
+assert FLEET_WIDE <= PERMS.keys()
+assert all(WHOLE_FLEET in ks for ks in BUILTIN.values() if ks & FLEET_WIDE), "a built-in role holds fleet-wide data without devices.all"
+
+
+def fleet_checked(keys) -> frozenset[str]:
+    """These keys, without the fleet-wide ones unless they also see every device."""
+    keys = frozenset(keys)
+    return keys if WHOLE_FLEET in keys else keys - FLEET_WIDE
+
 
 def builtin_keys(role_names) -> frozenset[str]:
     """What these built-in roles hold (custom role names add nothing here)."""
@@ -138,5 +155,6 @@ def builtin_keys(role_names) -> frozenset[str]:
 
 def catalog() -> list[dict]:
     """The role editor's sections."""
-    return [{"section": s, "perms": [{"key": p.key, "label": p.label, "admin_only": p.admin_only} for p in ps]}
+    return [{"section": s, "perms": [{"key": p.key, "label": p.label, "admin_only": p.admin_only, "fleet_wide": p.key in FLEET_WIDE}
+                                     for p in ps]}
             for s, ps in SECTIONS.items()]
