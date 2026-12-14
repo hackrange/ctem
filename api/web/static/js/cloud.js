@@ -12,7 +12,7 @@
   const yesNo = (v, good, bad) => v ? `<span class="chip chip--low">${esc(good)}</span>` : `<span class="chip chip--critical">${esc(bad)}</span>`;
 
   function cards(s) {
-    const card = (key, cls, title, value, label) => `<div class="summary-card summary-card--${cls} stat-card--link" data-show="${key}" role="button" tabindex="0"
+    const card = (key, cls, title, value, label) => `<div class="summary-card summary-card--${cls} stat-card--link" data-show="${key}" role="button" tabindex="0" aria-pressed="${String(($('cl-show').value || '') === key)}"
       title="Show these"><p class="summary-card__eyebrow">${esc(title)}</p><p class="summary-card__value">${Number(value || 0).toLocaleString()}</p>
       <p class="summary-card__label">${esc(label)}</p></div>`;
     $('cl-cards').innerHTML = [
@@ -83,6 +83,7 @@
   let timer;
   $('cl-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table.reload(), 300); });
   ['cl-provider', 'cl-account', 'cl-region', 'cl-show'].forEach(id => $(id).addEventListener('change', () => table.reload()));
+  $('cl-show').addEventListener('change', () => $('cl-cards').querySelectorAll('[data-show]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.show === $('cl-show').value))));
   $('cl-cards').addEventListener('click', e => {
     const c = e.target.closest('[data-show]');
     if (!c) return;

@@ -7,6 +7,28 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.108.0] - 2026-12-14
+
+### Added
+- **Search in the left navigation, as you type**: a box at the top of the menu (press `/` or Ctrl+K from anywhere).
+  - Page names come first: "cyber" offers Cyber Threats, with Enter to go there. Only pages in your own menu are offered.
+  - Then the data that matches, grouped by module with a count each: Devices, Assets, Discovered Users, Identity Verification, Cyber Threats, External IP addresses, IP address history, Cloud, Software and Vulnerabilities. A strip of modules with their counts sits at the top; each module shows its first matches and a "See all" link that opens its page already searched.
+  - Search by hostname, IP or MAC address, username, email, UPN (whole or its first half), name, city or state, CVE or software title.
+  - Each module is asked through the same list API its page uses, with the same permission and device scope, and only when that page is in your menu. Search never shows anything the page wouldn't.
+  - Arrow keys, Enter and Esc work; it fits a phone (44px targets, no zoom on focus) and follows light and dark.
+- **Menu sections fold**: click a section name to fold it. The section holding the current page always stays open, and each browser remembers what you folded.
+- Assets search also finds a device by IP or MAC address and its person by UPN or email. Discovered Users search also finds people by email, city, state or office. Cyber Threats search also finds alerts by the person the tool recorded (matched by keyed hash, so no name is decrypted to search) and by the source, destination and user a SIEM or firewall recorded.
+- Asset Management, Discovered Users and Identity Verification accept a search in the link (`?q=`).
+
+### Changed
+- **Count tiles have a new look on every page**: Dashboard, External IP Addresses, Cloud, Attack Paths, Asset Management (and its import preview), CMDB, Identity Risk and each person's identity page, Discovered Users, AI Inventory and AI usage, GRC checks, Vulnerability Dashboard, SLA Report, Maintenance and the Threat Hunt report.
+  - Each row of counts is one ticket: a single strip with uneven corners, its counts divided by hairlines. Labels are set in a monospace face and numbers in Space Grotesk.
+  - On pages with a total (External IP Addresses, Cloud, Asset Management, the import preview), the total stands first and larger, set off by a dashed tear line.
+  - A part of a whole shows its share as a bar and a percentage: the sources on External IP Addresses, risk grades on the Dashboard and outcomes in the import preview. The bar is the header accent color from Admin > Branding, slightly see-through, on a faint track.
+  - The count whose filter is in use is tinted with the accent instead of underlined. Severity shows in the number's color; the colored left edges are gone.
+  - On a phone the counts sit two to a row, with the total across the top.
+- Dashboard widgets' numbers use the same type.
+
 ## [1.107.0] - 2026-12-14
 
 ### Added

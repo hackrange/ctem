@@ -53,7 +53,7 @@ window.AM = (() => {
   const num = n => Number(n || 0).toLocaleString();
 
   function card(label, value, view, tone, sub) {
-    return `<div class="summary-card summary-card--${tone} stat-card--link" data-view="${esc(view)}" role="link" tabindex="0">
+    return `<div class="summary-card summary-card--${tone} stat-card--link" data-view="${esc(view)}" role="link" tabindex="0" aria-pressed="${String(state.view === view)}">
       <p class="summary-card__eyebrow">${esc(label)}</p><p class="summary-card__value">${esc(num(value))}</p>
       <p class="summary-card__label">${esc(sub || '')}</p></div>`;
   }
@@ -149,6 +149,8 @@ window.AM = (() => {
     $('am-view').innerHTML = VIEWS.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
     const want = new URLSearchParams(location.search).get('view');
     if (VIEWS.some(([k]) => k === want)) state.view = want;
+    const asked = (new URLSearchParams(location.search).get('q') || '').slice(0, 100);   // from the search in the menu
+    if (asked) { state.q = asked; $('am-q').value = asked; }
     $('am-view').value = state.view;
     $('am-view').addEventListener('change', () => { state = { ...state, view: $('am-view').value, offset: 0 }; load(); });
     $('am-q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { state = { ...state, q: $('am-q').value.trim(), offset: 0 }; load(); }, 300); });

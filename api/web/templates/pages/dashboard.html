@@ -200,6 +200,7 @@
 <script src="{{ static('js/dashboard_watch.js') }}" defer></script>
 <script src="{{ static('js/ticket_modal.js') }}"></script>
 <script src="{{ static('js/overview_types.js') }}"></script>
+<script src="{{ static('js/dashboard_cards.js') }}"></script>
 <script>
 const API = '/api/v1';
 let activeFilters = {};
@@ -235,16 +236,6 @@ function filterParams(kind) {
     if (CODE.repo) p.set('repo', CODE.repo);
   }
   return p;
-}
-
-function setCard(id, value, href) {
-  const el = document.getElementById(id);
-  el.textContent = Number(value || 0).toLocaleString();
-  const card = el.closest('.summary-card');
-  card.classList.add('stat-card--link');
-  card.dataset.href = href;
-  card.setAttribute('role', 'link');
-  card.tabIndex = 0;
 }
 
 // Only the latest request for each part of the page counts: switching tabs quickly, an earlier tab's slower answer
@@ -314,6 +305,9 @@ async function loadSummary() {
     kevCard.classList.toggle('summary-card--critical', Number(sum.kev_devices) > 0);
     kevCard.classList.toggle('summary-card--low', !(Number(sum.kev_devices) > 0));
     setCard('count-total', sum.total, link({}));
+    shareBar('count-f', sum.grades.F, sum.total);
+    shareBar('count-d', sum.grades.D, sum.total);
+    shareBar('count-c', sum.grades.C, sum.total);
     setCard('count-exposed', sum.internet_exposed, link({ internet: '1' }));
     const lastCell = d => (OverviewTypes.kind() === 'code' ? esc(Number(d.open_findings || 0).toLocaleString())
       : OverviewTypes.kind() === 'web' ? boolIcon(d.is_internet_exposed) : boolIcon(d.edr_active));

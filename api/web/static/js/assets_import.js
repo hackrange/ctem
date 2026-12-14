@@ -72,12 +72,12 @@
     const who = Object.entries(s.people).map(([k, v]) => `<li>${esc(num(v))} ${esc(WHO[k] || k)}</li>`).join('');
     const fields = Object.entries(s.fields).map(([k, v]) => `${esc(FIELDS[k] || k)} ${esc(num(v))}`).join(', ');
     modal(`Preview: ${plan.file}`, `
-      <div class="summary-grid">
-        <div class="summary-card summary-card--info"><p class="summary-card__eyebrow">Rows</p><p class="summary-card__value">${esc(num(s.rows))}</p></div>
-        <div class="summary-card summary-card--low"><p class="summary-card__eyebrow">New records</p><p class="summary-card__value">${esc(num(s.create))}</p></div>
-        <div class="summary-card summary-card--medium"><p class="summary-card__eyebrow">Updated</p><p class="summary-card__value">${esc(num(s.update))}</p></div>
-        <div class="summary-card summary-card--info"><p class="summary-card__eyebrow">Unchanged</p><p class="summary-card__value">${esc(num(s.same))}</p></div>
-        <div class="summary-card summary-card--high"><p class="summary-card__eyebrow">Skipped</p><p class="summary-card__value">${esc(num(s.skip))}</p></div>
+      <div class="summary-grid ticket--hero">
+        <div class="summary-card summary-card--info"><p class="summary-card__eyebrow">Rows</p><p class="summary-card__value">${esc(num(s.rows))}</p><p class="summary-card__label">in the file</p></div>
+        ${[['New records', s.create, 'low'], ['Updated', s.update, 'medium'], ['Unchanged', s.same, 'info'], ['Skipped', s.skip, 'high']].map(([t, v, tone]) => {
+          const p = s.rows ? Math.min(100, 100 * (v || 0) / s.rows) : 0;
+          return `<div class="summary-card summary-card--${tone}"><p class="summary-card__eyebrow">${t}</p><span class="ticket-bar" style="--share:${p.toFixed(1)}%" data-pct="${Math.round(p)}%" aria-hidden="true"></span><p class="summary-card__value">${esc(num(v))}</p></div>`;
+        }).join('')}
       </div>
       <p class="text-sm" style="margin:10px 0 4px">Columns used: ${cols}</p>
       <p class="text-sm" style="margin:4px 0">Fields changing: ${fields || 'none'}</p>

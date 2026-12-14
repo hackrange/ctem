@@ -17,19 +17,10 @@
 </div>
 
 <!-- Summary tiles -->
-<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-bottom:24px">
-  <div class="panel" style="margin:0;padding:14px 16px">
-    <div style="font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)">Reachable Findings</div>
-    <div id="tile-reachable" style="font-size:1.8rem;font-weight:800;font-family:'Space Grotesk',sans-serif">--</div>
-  </div>
-  <div class="panel" style="margin:0;padding:14px 16px;border-left:3px solid var(--severity-critical,#e53935)">
-    <div style="font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)">KEV Reachable</div>
-    <div id="tile-kev" style="font-size:1.8rem;font-weight:800;font-family:'Space Grotesk',sans-serif;color:var(--severity-critical,#e53935)">--</div>
-  </div>
-  <div class="panel" style="margin:0;padding:14px 16px">
-    <div style="font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)">Chains Found</div>
-    <div id="tile-chains" style="font-size:1.8rem;font-weight:800;font-family:'Space Grotesk',sans-serif">--</div>
-  </div>
+<div class="ticket">
+  <div class="summary-card"><p class="summary-card__eyebrow">Reachable findings</p><p class="summary-card__value" id="tile-reachable">--</p></div>
+  <div class="summary-card summary-card--critical"><p class="summary-card__eyebrow">KEV reachable</p><p class="summary-card__value" id="tile-kev">--</p></div>
+  <div class="summary-card"><p class="summary-card__eyebrow">Chains found</p><p class="summary-card__value" id="tile-chains">--</p></div>
 </div>
 
 <!-- Two-column layout -->

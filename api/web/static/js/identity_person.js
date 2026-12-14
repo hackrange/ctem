@@ -25,8 +25,8 @@
   // Each card opens what is behind its number: the risk's parts, the password apps of that kind, or the list below.
   // A card with nothing more to show here (a count Grip gives without detail) is plain, with a tooltip saying so.
   const tile = (n, label, go, why) => go
-    ? `<button type="button" class="ip-tile" data-go="${esc(go)}" aria-pressed="false"><b>${esc(n ?? '--')}</b>${esc(label)}</button>`
-    : `<div class="ip-tile" title="${esc(why || '')}"><b>${esc(n ?? '--')}</b>${esc(label)}</div>`;
+    ? `<button type="button" class="stat-tile" data-go="${esc(go)}" aria-pressed="false"><span class="stat-tile__label">${esc(label)}</span><span class="stat-tile__value">${esc(n ?? '--')}</span></button>`
+    : `<div class="stat-tile" title="${esc(why || '')}"><span class="stat-tile__label">${esc(label)}</span><span class="stat-tile__value">${esc(n ?? '--')}</span></div>`;
   const sc = d.scores;
   const pw = (n, kind) => (n && c.apps.some(a => a[kind]) ? `pw:${kind}` : null);
   $('ip-tiles').innerHTML = [tile(Math.round(sc.composite_identity_score || 0), 'Identity risk', 'scores'),

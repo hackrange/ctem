@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.107.0  
+> Version: 1.108.0  
 > License: MIT
 
 ## Install
@@ -103,6 +103,7 @@ impact       = CVSS and asset criticality                                       
 | Compensating controls | Firewall, EDR, Zscaler, Guardicore policies auto-adjust scores |
 | CISA KEV override | The default risk model rates a KEV flaw at the top of likelihood; with the classic model turned on, KEV findings floor at 75/100 |
 | KEV + EPSS enrichment | Daily CISA KEV flags and FIRST EPSS scores, refreshed again after every sync (`THREAT_FEEDS_ENABLED=false` to turn off) |
+| Menu search | A type-ahead box at the top of the left navigation (`/` or Ctrl+K): page names to go to, then matches by module with counts (Devices, Assets, Discovered Users, Identity Verification, Cyber Threats, External IP addresses and their history, Cloud, Software, Vulnerabilities) for a hostname, IP or MAC address, username, email, UPN, name, city, state, CVE or software title. Each module is asked through its own page's API with the same permission and scope; menu sections fold |
 | Drill-down lists | Device and vulnerability lists with server-side paging, sorting, search, and detail pages (devices -> findings, vulnerabilities -> affected devices) |
 | Per-type vulnerability filters | The vulnerability list, dashboard, SLA report, fixes and exceptions filter by type (the list's columns follow it too): Code by category (SAST, package, secret, IaC), organization, application and repository; Web apps by site; Cloud by resource type; Infrastructure by KEV, pentest, CVSS and location |
 | CSV export | Every list exports all matching rows with its current filters and sort; formula-injection safe |

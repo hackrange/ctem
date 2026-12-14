@@ -105,8 +105,19 @@ def _aware(t: datetime) -> datetime:
 
 
 def _search(q: str):
+    from api.core.device_match import normalize_mac
+    from api.core.encryption import search_hash
     like = _like(q)
+    whole = search_hash(q.strip().lower())
+    hashes = {search_hash(q.strip()), whole}
+    person = select(User.id).where(or_(func.lower(User.username).like(like, escape="\\"), User.upn_hash == whole,
+                                       User.upn_local_hash == whole, User.email_hash.in_(hashes)))
+    mac = normalize_mac(q)
+    mac = mac if mac and re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac) else None   # a real MAC, any spelling
     return or_(func.lower(Device.hostname).like(like, escape="\\"),
+               Device.ip_hash.in_(hashes), Device.public_ip_hash.in_(hashes),
+               *([func.lower(Device.mac_address) == mac.lower()] if mac else []),
+               DeviceAssignment.user_id.in_(person),
                func.lower(DeviceAssignment.serial_number).like(like, escape="\\"),
                func.lower(DeviceAssignment.tracking_number).like(like, escape="\\"),
                func.lower(DeviceAssignment.location).like(like, escape="\\"),

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from functools import lru_cache
 
 # Short codes like the device Sources column; anything unknown shows uppercased
 SOURCE_CODES = {"crowdstrike": "CS", "rapid7": "R7", "rapid7_insightvm": "R7", "rapid7_idr": "R7", "splunk": "SPL",
@@ -111,10 +112,26 @@ def _ends(src: str, item: dict) -> dict | None:
 
 
 def matches(a: dict, q: str) -> bool:
+    """The words of an alert, the source, destination and user its tool recorded, or its person: "jdoe",
+    "ACME\\jdoe" and "jdoe@acme.example" find alerts tied to jdoe by their keyed user hash."""
     q = q.lower()
-    return any(q in (a.get(f) or "").lower() for f in
-               ("title", "description", "hostname", "tactic", "technique", "technique_id", "tactic_id", "source_code",
-                "source", "status", "id"))
+    if any(q in (a.get(f) or "").lower() for f in
+           ("title", "description", "hostname", "tactic", "technique", "technique_id", "tactic_id", "source_code",
+            "source", "status", "id")):
+        return True
+    if any(q in str(v).lower() for v in (a.get("ends") or {}).values()):
+        return True
+    key = a.get("user_key")
+    return bool(key) and key == _person_key(q)
+
+
+@lru_cache(maxsize=256)
+def _person_key(q: str) -> str | None:
+    """The keyed hash an alert's user carries (api/integrations/crowdstrike.alert_user_key), once per search."""
+    from api.core.encryption import search_hash
+    from api.core.user_match import bare
+    b = bare(q)
+    return search_hash(f"alert-user:{b}") if b else None
 
 
 def sort_key(field: str):

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}open-ctem{% endblock %}</title>
   {% if favicon_v %}<link rel="icon" href="/brand/favicon?v={{ favicon_v }}">{% else %}<link rel="icon" type="image/svg+xml" href="{{ static('img/favicon.svg') }}">{% endif %}
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <meta name="theme-color" content="#0A1324" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -16,6 +16,8 @@
   <link rel="apple-touch-icon" href="{{ static('img/apple-touch-icon.png') }}" />
   <link rel="stylesheet" href="{{ static('css/style.css') }}" />
   <link rel="stylesheet" href="{{ static('css/components.css') }}" />
+  <link rel="stylesheet" href="{{ static('css/tickets.css') }}" />
+  <link rel="stylesheet" href="{{ static('css/nav_search.css') }}" />
   <style>
     /* Accent color injected per-tenant via AppSetting */
     :root { --accent: {{ accent_color | default('#f5a623') }}; --accent-dim: {{ accent_color | default('#f5a623') }}26; }
@@ -57,6 +59,12 @@
 {% if user %}
 <div class="sidebar-shade" id="sidebar-shade" hidden></div>
 <nav class="sidebar" id="sidebar" aria-label="Main">
+  <div class="nav-search" role="search">
+    <svg class="nav-search__icon" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="nav-q" class="nav-search__input" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox"
+      autocomplete="off" spellcheck="false" maxlength="100" placeholder="Search" aria-label="Search pages, hosts, IP and MAC addresses, people, email, UPN, places and CVEs">
+    <kbd class="nav-search__key" aria-hidden="true">/</kbd>
+  </div>
   <div class="sidebar__section">
     <div class="sidebar__label">Operations</div>
     <a href="/" class="sidebar__link {% if active_nav == 'dashboard' %}active{% endif %}">
@@ -372,6 +380,7 @@
 <script src="{{ static('js/idv_badge.js') }}"></script>
 <script src="{{ static('js/idv_send.js') }}"></script>
 <script src="{{ static('js/nav_stars.js') }}"></script>
+<script src="{{ static('js/nav_search.js') }}"></script>
 <script src="{{ static('js/tag_focus.js') }}"></script>
 <script src="{{ static('js/collapse_rows.js') }}"></script>
 

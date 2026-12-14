@@ -28,20 +28,29 @@
     return data;
   }
 
+  // The manifest ticket (tickets.css): the total torn off, then each source with its share of the total
   function cards(s) {
-    const card = (key, cls, title, value, label) => `<div class="summary-card summary-card--${cls} stat-card--link" data-show="${key}" role="button" tabindex="0"
-      title="Show these"><p class="summary-card__eyebrow">${esc(title)}</p><p class="summary-card__value">${Number(value || 0).toLocaleString()}</p>
-      <p class="summary-card__label">${esc(label)}</p></div>`;
+    const total = Number(s.total || 0);
+    const share = v => (total ? Math.min(100, 100 * Number(v || 0) / total) : 0);
+    const card = (key, cls, title, value, label, part) => `<div class="summary-card summary-card--${cls} stat-card--link" data-show="${key}" role="button" tabindex="0"
+      aria-pressed="false" title="Show these"><p class="summary-card__eyebrow">${esc(title)}</p>`
+      + (part ? `<span class="ticket-bar" style="--share:${share(value).toFixed(1)}%" data-pct="${Math.round(share(value))}%" aria-hidden="true"></span>` : '')
+      + `<p class="summary-card__value">${Number(value || 0).toLocaleString()}</p><p class="summary-card__label">${esc(label)}</p></div>`;
     $('as-cards').innerHTML = [
-      card('', 'info', 'Public addresses and names', s.total, 'Everything that is ours'),
-      card('open', s.internet_ports ? 'high' : 'low', 'Open to the internet', s.internet_ports, 'A cloud firewall rule allows anyone'),
-      card('cloud', 'info', 'Cloud', s.cloud, 'From the cloud connectors'),
-      card('range', 'info', 'Ranges added', s.ranges, 'Offices, firewalls, data centers'),
-      card('office', 'medium', 'Offices', s.offices, '3 or more people there in the last 24 hours'),
-      card('fortigate', s.admin_on_wan ? 'high' : 'info', 'FortiGate WAN links', s.wan_links,
-        s.admin_on_wan ? `${s.admin_on_wan} allow admin access` : (s.fortigates_unanswered ? `${s.fortigates_unanswered} FortiGates didn't answer` : 'Live addresses only')),
+      card('', 'info', 'External attack surface', s.total, 'public addresses and names'),
+      card('cloud', 'info', 'Cloud', s.cloud, 'From the cloud connectors', true),
+      card('fortigate', s.admin_on_wan ? 'high' : 'info', 'FortiGate WAN', s.wan_links,
+        s.admin_on_wan ? `${s.admin_on_wan} allow admin access` : (s.fortigates_unanswered ? `${s.fortigates_unanswered} FortiGates didn't answer` : 'Live addresses only'), true),
+      card('range', 'info', 'Added ranges', s.ranges, 'Offices, firewalls, data centers', true),
+      card('office', 'info', 'Offices', s.offices, '3 or more people in the last 24 hours', true),
+      card('open', s.internet_ports ? 'critical' : 'low', 'Open to the internet', s.internet_ports, 'A cloud firewall rule allows anyone'),
       card('not_ours', 'info', 'Marked not ours', s.not_ours, 'Hotels, carriers, proxies'),
     ].join('');
+    markCard();
+  }
+  function markCard() {
+    const v = $('as-hist') && $('as-hist').checked ? null : $('as-show').value;
+    $('as-cards').querySelectorAll('[data-show]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.show === v)));
   }
 
   const what = i => {
@@ -159,7 +168,7 @@
     $('as-search').placeholder = on ? 'Address or range, holder, ISP or account' : 'Address, hostname, name, account or ISP';
     if (on && !history) makeHistory(); else if (on) history.reload(); else if (table) table.reload();
   }
-  $('as-hist').addEventListener('change', e => showHistory(e.target.checked));
+  $('as-hist').addEventListener('change', e => { showHistory(e.target.checked); markCard(); });
   $('as-held').addEventListener('change', () => history && history.reload());
   $('as-at').addEventListener('change', () => history && history.reload());
 
@@ -192,7 +201,7 @@
 
   let timer;
   $('as-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { const t = $('as-hist').checked ? history : table; if (t) t.reload(); }, 300); });
-  $('as-show').addEventListener('change', () => table && table.reload());
+  $('as-show').addEventListener('change', () => { markCard(); if (table) table.reload(); });
   $('as-tag').addEventListener('change', () => table && table.reload());
   $('as-link').addEventListener('change', () => table && table.reload());
   $('as-only').addEventListener('change', () => table && $('as-tag').value && table.reload());

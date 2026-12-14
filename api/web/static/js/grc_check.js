@@ -29,11 +29,10 @@
       g.hidden = !g.hidden;
       e.target.setAttribute('aria-expanded', String(!g.hidden));
     });
-    document.getElementById('ck-assets').innerHTML = x.by_asset.map(r => `<div class="stat-tile" style="padding:10px 12px;border:1px solid var(--border);border-radius:6px;
-        ${r.findings ? 'cursor:pointer' : 'opacity:.55'}" data-asset="${esc(r.kind)}" role="button" tabindex="${r.findings ? 0 : -1}" aria-pressed="false"
+    document.getElementById('ck-assets').innerHTML = x.by_asset.map(r => `<div class="stat-tile" style="${r.findings ? '' : 'opacity:.55'}" data-asset="${esc(r.kind)}" role="button" tabindex="${r.findings ? 0 : -1}" aria-pressed="false"
         title="Show only ${esc(r.label.toLowerCase())} in the list below">
-      <div class="text-sm text-muted">${esc(r.label)}</div><div style="font-size:1.2rem;font-weight:700">${esc(n(r.findings))}</div>
-      <div class="text-sm text-muted">findings on ${esc(n(r.assets))} asset${r.assets === 1 ? '' : 's'}</div>
+      <div class="stat-tile__label">${esc(r.label)}</div><div class="stat-tile__value">${esc(n(r.findings))}</div>
+      <small>findings on ${esc(n(r.assets))} asset${r.assets === 1 ? '' : 's'}</div>
       ${r.findings ? `<a class="text-sm dt-link" href="/devices?past_sla=1&${ASSET_LIST[r.kind]}" data-stop>Open these assets &rsaquo;</a>` : ''}</div>`).join('');
     document.getElementById('ck-assets').addEventListener('click', e => {
       if (e.target.closest('[data-stop]')) return;

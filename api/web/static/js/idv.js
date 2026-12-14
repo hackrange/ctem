@@ -16,6 +16,7 @@
   const words = s => String(s || '').replace(/_/g, ' ');
   let tab = new URLSearchParams(location.search).get('tab') || 'pending', table, cur = null, names = null;
   if (!['pending', 'approved', 'rejected'].includes(tab)) tab = 'pending';
+  { const q = (new URLSearchParams(location.search).get('q') || '').slice(0, 100); if (q) document.getElementById('idv-search').value = q; }   // from the menu's search
 
   async function getJson(url, opts) {
     const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, ...opts });

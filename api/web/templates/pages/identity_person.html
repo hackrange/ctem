@@ -13,7 +13,7 @@
   <div id="ip-actions" style="display:flex;gap:8px;align-items:flex-start"></div>
 </div>
 
-<div id="ip-tiles" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:20px"></div>
+<div id="ip-tiles" class="ticket"></div>
 <div class="panel" id="ip-scores" style="margin-bottom:16px" hidden>
   <div class="panel__header"><span class="panel__title">What makes up the identity risk</span><span class="text-sm text-muted">0 to 100, higher is riskier</span></div>
   <div id="ip-scores-body" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 16px;padding:12px 16px"></div>
@@ -59,11 +59,6 @@
 <style>
 .id-row[data-kind] { cursor: pointer; }
 .id-row[data-kind]:hover td { background: var(--surface2); }
-.ip-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; font-size: .75rem;
-  font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
-.ip-tile b { display: block; font-size: 1.6rem; color: var(--text); letter-spacing: -.02em; }
-button.ip-tile { text-align: left; cursor: pointer; font-family: inherit; }
-button.ip-tile:hover, button.ip-tile:focus-visible, button.ip-tile[aria-pressed="true"] { border-color: var(--accent); background: var(--surface2); }
 .ip-flash { animation: ip-flash 1.2s ease-out; }
 @keyframes ip-flash { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 0 transparent; } }
 </style>

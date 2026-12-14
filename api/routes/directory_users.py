@@ -27,20 +27,22 @@ def _digits(v: str | None) -> str:
 
 async def _by_name_or_phone(db: AsyncSession, q: str) -> list[str]:
     """Names and phone numbers are encrypted at rest, so SQL can't search them: read just those columns for the
-    directory's people and match here. Every word must be in the name ("jane doe", "doe j"); a phone matches on its
+    directory's people and match here. Every word must be in the name, city, state or office ("jane doe", "doe j",
+    "dallas tx"); a phone matches on its
     digits ("555-0101", "(555) 010 1999"), 4 digits or more."""
     words = [w for w in q.strip().lower().split() if w][:4]
     digits = _digits(q) if len(_digits(q)) >= 4 and not any(c.isalpha() for c in q) else ""
     if not words:
         return []
-    rows = await db.execute(select(User.id, User.first_name, User.last_name, User.display_name, User.phone, User.mobile)
-                            .where(directory_person()))
+    rows = await db.execute(select(User.id, User.first_name, User.last_name, User.display_name, User.phone, User.mobile,
+                                   User.city, User.state, User.office).where(directory_person()))
     out = []
-    for uid, first, last, shown, phone, mobile in rows.all():
+    for uid, first, last, shown, phone, mobile, city, state, office in rows.all():
         if digits and (digits in _digits(phone) or digits in _digits(mobile)):
             out.append(uid)
             continue
-        name = f"{first or ''} {last or ''} {shown or ''}".lower()
+        # a name, or where they work: "jane doe", "dallas", "dallas tx", "doe dallas"
+        name = f"{first or ''} {last or ''} {shown or ''} {city or ''} {state or ''} {office or ''}".lower()
         if not digits and all(w in name for w in words):
             out.append(uid)
     return out
@@ -117,6 +119,7 @@ async def list_directory_users(
     if q:
         key = search_hash(q.strip().lower())   # a UPN whole, or its first half (jane.doe)
         where.append(or_(User.username.ilike(f"%{q}%"), User.upn_hash == key, User.upn_local_hash == key,
+                         User.email_hash.in_({key, search_hash(q.strip())}),
                          User.id.in_(await _by_name_or_phone(db, q))))
     now = datetime.now(timezone.utc)
     if expiry == "expiring":

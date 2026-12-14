@@ -44,8 +44,8 @@
 
   function tiles() {
     const s = data.summary;
-    const t = (label, v, sub, go, warn) => `<button type="button" class="stat-tile" data-go="${go}"${warn ? ' style="border-color:var(--severity-high)"' : ''}>
-      <div class="stat-tile__value">${esc(n(v))}</div><div class="stat-tile__label">${esc(label)}</div>${sub ? `<div class="text-sm text-muted">${esc(sub)}</div>` : ''}</button>`;
+    const t = (label, v, sub, go, warn) => `<button type="button" class="stat-tile${warn ? ' warn' : ''}" data-go="${go}">
+      <div class="stat-tile__label">${esc(label)}</div><div class="stat-tile__value">${esc(n(v))}</div>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
     $('ai-tiles').innerHTML = [
       t('AI agents', s.agents.total, `${n(data.agents_with_concerns)} with concerns, ${n(s.agents.unreviewed)} not reviewed`, 'agents', data.agents_with_concerns > 0),
       t('AI apps', s.apps.total, `${n(s.apps.unsanctioned + s.apps.unreviewed)} not sanctioned`, 'apps'),

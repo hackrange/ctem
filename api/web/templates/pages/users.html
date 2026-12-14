@@ -44,13 +44,13 @@
 </div>
 
 <!-- Summary tiles -->
-<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-bottom:24px" id="user-tiles">
-  <button type="button" class="stat-tile" data-card="" id="tile-total">--<br><small>Total Users</small></button>
-  <button type="button" class="stat-tile crit" data-card="high_risk" id="tile-high_risk">--<br><small>High Risk (F/D)</small></button>
-  <button type="button" class="stat-tile warn" data-card="no_mfa" id="tile-no_mfa">--<br><small>MFA Not Enabled</small></button>
-  <button type="button" class="stat-tile warn" data-card="privileged" id="tile-privileged">--<br><small>Privileged Accounts</small></button>
-  <button type="button" class="stat-tile" data-card="service" id="tile-service">--<br><small>Service Accounts</small></button>
-  <button type="button" class="stat-tile ok" data-card="idv" id="tile-idv">--<br><small>Identity Verified</small></button>
+<div class="ticket" id="user-tiles">
+  <button type="button" class="stat-tile" data-card="" id="tile-total"><small class="stat-tile__label">Total Users</small><span class="stat-tile__value">--</span></button>
+  <button type="button" class="stat-tile crit" data-card="high_risk" id="tile-high_risk"><small class="stat-tile__label">High Risk (F/D)</small><span class="stat-tile__value">--</span></button>
+  <button type="button" class="stat-tile warn" data-card="no_mfa" id="tile-no_mfa"><small class="stat-tile__label">MFA Not Enabled</small><span class="stat-tile__value">--</span></button>
+  <button type="button" class="stat-tile warn" data-card="privileged" id="tile-privileged"><small class="stat-tile__label">Privileged Accounts</small><span class="stat-tile__value">--</span></button>
+  <button type="button" class="stat-tile" data-card="service" id="tile-service"><small class="stat-tile__label">Service Accounts</small><span class="stat-tile__value">--</span></button>
+  <button type="button" class="stat-tile ok" data-card="idv" id="tile-idv"><small class="stat-tile__label">Identity Verified</small><span class="stat-tile__value">--</span></button>
 </div>
 
 <div id="users-card" class="filter-bar" hidden style="margin-bottom:8px"></div>
@@ -103,14 +103,6 @@
 .ud-grid { display:grid;grid-template-columns:160px 1fr;gap:6px 14px;font-size:.86rem;margin-bottom:16px }
 .ud-grid dt { color:var(--text-muted) }
 .ud-h { font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);margin:14px 0 8px;font-weight:700 }
-.stat-tile { background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:14px 16px;font-size:.88rem;font-weight:700;line-height:1.4;
-  text-align:left;color:inherit;font-family:inherit;cursor:pointer }
-.stat-tile:hover, .stat-tile:focus-visible { background:var(--surface2) }
-.stat-tile[aria-pressed="true"] { outline:2px solid var(--accent,#4f8cff);outline-offset:-2px }
-.stat-tile.ok { border-left:3px solid var(--severity-low,#43a047) }
-.stat-tile small { font-size:.75rem;font-weight:500;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em }
-.stat-tile.crit { border-left:3px solid var(--severity-critical,#e53935) }
-.stat-tile.warn { border-left:3px solid var(--severity-high,#f57c00) }
 </style>
 {% endblock %}
 
@@ -292,12 +284,16 @@ async function loadTiles() {
     for (const [k, id] of [['total', 'tile-total'], ['high_risk', 'tile-high_risk'], ['no_mfa', 'tile-no_mfa'],
                            ['privileged', 'tile-privileged'], ['service', 'tile-service'], ['idv', 'tile-idv']]) {
       const el = document.getElementById(id);
-      el.firstChild.textContent = Number(d[k] || 0).toLocaleString();
+      el.querySelector('.stat-tile__value').textContent = Number(d[k] || 0).toLocaleString();
     }
   } catch (e) { /* the cards keep their placeholder */ }
 }
 
-document.addEventListener('DOMContentLoaded', () => { showCard(); loadTiles(); loadUsers(0); });
+document.addEventListener('DOMContentLoaded', () => {
+  const q = (new URLSearchParams(location.search).get('q') || '').slice(0, 256);   // from the menu's search
+  if (q) document.getElementById('search').value = q;
+  showCard(); loadTiles(); loadUsers(0);
+});
 </script>
 <script src="{{ static('js/manager_modal.js') }}"></script><script src="{{ static('js/directory_user.js') }}"></script>
 {% endblock %}
