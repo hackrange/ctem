@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.103.0] - 2026-12-14
+
+### Added
+- **Shipper 1.11.0: FortiGate routing.** For each FortiGate, the FortiManager module also reads its BGP neighbors, neighbor groups, dynamic-neighbor ranges and local-in policies, per VDOM.
+  - These are JSON-RPC `get` calls on those four tables only, field by field, and never a neighbor's password. The box's read-only guard refuses every other table, including the BGP settings object itself.
+  - A table a FortiGate doesn't have counts as empty. A refused read is a warning, and CTEM keeps the last good read.
+  - The source setting `routing: off` skips these reads.
+  - `open-ctem-collector fortimanager-check` reports how many of each it can read for one FortiGate.
+  - Upgrade the shipper with `--upgrade`. The API admin's profile needs read access to router and firewall settings.
+- External IP Addresses: a FortiGate WAN link shows its BGP neighbors and dynamic ranges. If the FortiGate runs BGP and no enabled local-in deny policy covers BGP from any source on that interface, the link is marked "BGP not limited". Until a 1.11.0 shipper has read a FortiGate, nothing is shown for it.
+
 ## [1.102.0] - 2026-12-13
 
 ### Added

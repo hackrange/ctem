@@ -101,6 +101,11 @@
             + (i.shodan_ports.length
             ? `<span class="chip chip--high" title="What Shodan has seen ${esc(i.shodan_at ? new Date(i.shodan_at).toLocaleString() : '')}">Shodan</span><div class="text-sm text-mono">${esc(i.shodan_ports.join(' '))}</div>`
               + (i.shodan_vulns.length ? `<div class="text-sm" style="color:var(--severity-critical)">${esc(String(i.shodan_vulns.length))} CVE${i.shodan_vulns.length === 1 ? '' : 's'}: ${esc(i.shodan_vulns.slice(0, 5).join(' '))}${i.shodan_vulns.length > 5 ? ' ...' : ''}</div>` : '') : '')
+            + (i.bgp && i.bgp.runs_bgp
+            ? (i.bgp.bgp_blocked_here
+              ? `<div class="text-sm text-muted" title="A local-in policy denies BGP from anywhere on this interface">BGP: blocked here by local-in</div>`
+              : `<span class="chip chip--medium" title="This FortiGate runs BGP and no local-in policy stops it on this interface">BGP not limited</span>`)
+              + `<div class="text-sm text-muted">${esc(String(i.bgp.neighbors.length))} neighbor${i.bgp.neighbors.length === 1 ? '' : 's'}${i.bgp.ranges.length ? `, ${esc(String(i.bgp.ranges.length))} dynamic range${i.bgp.ranges.length === 1 ? '' : 's'}` : ''}${i.bgp.neighbors.length ? `: <span class="text-mono">${esc(i.bgp.neighbors.slice(0, 4).join(' '))}${i.bgp.neighbors.length > 4 ? ' ...' : ''}</span>` : ''}</div>` : '')
             + ((i.admin_access.length || i.internet_ports.length || i.outside.length || i.shodan_ports.length) ? '' : '<span class="text-muted text-sm">None known</span>') },
         { label: 'People', render: i => (i.people ? `${Number(i.people).toLocaleString()}<div class="text-sm text-muted">${i.devices
               ? `<button type="button" class="dt-link" style="background:none;border:0;padding:0;cursor:pointer" data-devices="${esc(i.key)}" title="Show the devices behind this address">${Number(i.devices).toLocaleString()} devices</button>`

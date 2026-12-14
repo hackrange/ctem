@@ -3,6 +3,9 @@ Surface. Read only, with a guard that refuses anything else before it leaves thi
 
   - JSON-RPC "get" on the device list, ADOMs, and each device's interface and admin-port settings in FortiManager's
     device database (what each WAN interface allows: HTTPS, SSH, FGFM...);
+  - JSON-RPC "get" on each device's BGP neighbors, neighbor groups and dynamic-neighbor ranges, and its local-in
+    policies, per VDOM: who the FortiGate expects to route with, and whether anything limits who reaches its BGP port.
+    Field by field, never a neighbor's password (setting "routing": "off" skips these reads);
   - one "exec": /sys/proxy/json with action "get", which asks a FortiGate for its own live interface status through
     FortiManager. Only the status pages in MONITOR, never post/put/delete, never any other exec (no workspace lock,
     commit, install or script).
@@ -29,12 +32,19 @@ MONITOR = frozenset({"/api/v2/monitor/system/interface"})
 LIVE_RESOURCE = "/api/v2/monitor/system/interface?include_vlan=true&global=1"
 # Get only, on these FortiManager tables
 _GET = re.compile(r"^/(?:sys/status|dvmdb/adom|dvmdb/adom/[^/]+/device"
-                  r"|pm/config/device/[^/]+/global/system/(?:interface|global))$")
+                  r"|pm/config/device/[^/]+/global/system/(?:interface|global)"
+                  r"|pm/config/device/[^/]+/vdom/[^/]+/(?:router/bgp/(?:neighbor|neighbor-group|neighbor-range)|firewall/local-in-policy))$")
 DEVICE_FIELDS = ["name", "sn", "hostname", "platform_str", "os_ver", "mr", "patch", "build", "conn_status",
                  "ha_mode", "ha_group_name", "latitude", "longitude", "ip"]
 IFACE_FIELDS = ["name", "alias", "role", "type", "mode", "vdom", "allowaccess", "status"]
 GLOBAL_FIELDS = ["admin-sport", "admin-port", "admin-ssh-port", "admin-https-redirect", "admin-telnet"]
 WAN_TYPES = {"fext-wan", "modem", "lte-modem"}
+# BGP and local-in fields read: never "password" or any key
+BGP_NEIGHBOR_FIELDS = ["ip", "remote-as", "interface", "update-source", "description", "shutdown"]
+BGP_GROUP_FIELDS = ["name", "remote-as", "interface", "update-source"]
+BGP_RANGE_FIELDS = ["id", "prefix", "neighbor-group", "max-neighbor-num"]
+LOCAL_IN_FIELDS = ["policyid", "intf", "srcaddr", "dstaddr", "service", "action", "status", "schedule"]
+MAX_VDOMS = 4
 
 
 class Refused(Exception):
@@ -166,7 +176,7 @@ def _wan(cfg, live_addr):
     return ipaddress.ip_address(live_addr).is_global
 
 
-def device_record(adom, d, cfg_ifaces, admin, live, live_status, live_error=None):
+def device_record(adom, d, cfg_ifaces, admin, live, live_status, live_error=None, route=None):
     ha = []
     for m in (d.get("ha_slave") or [])[:8]:
         if isinstance(m, dict):
@@ -184,7 +194,7 @@ def device_record(adom, d, cfg_ifaces, admin, live, live_status, live_error=None
             "platform": _s(d.get("platform_str")), "os_version": _os(d), "conn_status": _s(d.get("conn_status"), 16),
             "ha_mode": _s(d.get("ha_mode"), 16), "ha_members": ha, "latitude": _s(d.get("latitude"), 24),
             "longitude": _s(d.get("longitude"), 24), "admin_ports": admin, "live": live_status,
-            "live_error": _s(live_error, 200), "links": links[:64]}
+            "live_error": _s(live_error, 200), "links": links[:64], **({"routing": route} if route is not None else {})}
 
 
 def _os(d):
@@ -223,6 +233,43 @@ def _config(s, secret, name):
     g = g if isinstance(g, dict) else {}
     admin = {k.replace("-", "_"): _s(g.get(k), 16) for k in GLOBAL_FIELDS if g.get(k) not in (None, "")}
     return ifaces, admin
+
+
+def _table(s, secret, url, fields):
+    """A table that may not exist on this device: FortiManager answers -3 (no such object) or -6 for an empty one."""
+    try:
+        rows = _rpc(s, secret, "get", url, fields=fields, loadsub=0)
+    except cc.HttpError as e:
+        if any(f": {c} " in str(e) for c in ("-3", "-6")):
+            return []
+        raise
+    return [r for r in (rows if isinstance(rows, list) else [rows] if isinstance(rows, dict) else []) if isinstance(r, dict)]
+
+
+def routing(s, secret, name, vdoms):
+    """BGP neighbors, groups and dynamic ranges, and local-in policies, per VDOM. Never a password."""
+    out = {"bgp_neighbors": [], "bgp_groups": [], "bgp_ranges": [], "local_in": []}
+    for v in [x for x in vdoms if NAME_RE.match(x)][:MAX_VDOMS]:
+        base = f"/pm/config/device/{name}/vdom/{v}"
+        for r in _table(s, secret, f"{base}/router/bgp/neighbor", BGP_NEIGHBOR_FIELDS)[:64]:
+            ip, _ = addr(r.get("ip"))
+            if ip:
+                out["bgp_neighbors"].append({"vdom": _s(v), "ip": ip, "remote_as": _s(r.get("remote-as"), 16),
+                                             "interface": _s(r.get("interface")), "update_source": _s(r.get("update-source")),
+                                             "description": _s(r.get("description")), "shutdown": _s(r.get("shutdown"), 8)})
+        for r in _table(s, secret, f"{base}/router/bgp/neighbor-group", BGP_GROUP_FIELDS)[:32]:
+            out["bgp_groups"].append({"vdom": _s(v), "name": _s(r.get("name")), "remote_as": _s(r.get("remote-as"), 16),
+                                      "interface": _s(r.get("interface")), "update_source": _s(r.get("update-source"))})
+        for r in _table(s, secret, f"{base}/router/bgp/neighbor-range", BGP_RANGE_FIELDS)[:32]:
+            a, p = addr(r.get("prefix"))
+            out["bgp_ranges"].append({"vdom": _s(v), "prefix": f"{a}/{p}" if a and p is not None else a,
+                                      "group": _s(r.get("neighbor-group")), "max": _s(r.get("max-neighbor-num"), 8)})
+        for r in _table(s, secret, f"{base}/firewall/local-in-policy", LOCAL_IN_FIELDS)[:64]:
+            out["local_in"].append({"vdom": _s(v), "id": _s(r.get("policyid"), 12),
+                                    **{k: [_s(x) for x in _list(r.get(f))[:16]] for k, f in
+                                       (("intf", "intf"), ("src", "srcaddr"), ("dst", "dstaddr"), ("service", "service"))},
+                                    "action": _s(r.get("action"), 8), "status": _s(r.get("status"), 8)})
+    return out
 
 
 def live(s, secret, targets):
@@ -280,8 +327,16 @@ def collect(s, secret, state):
                 except (cc.HttpError, OSError) as e:
                     ifaces, admin = {}, {}
                     warnings.append(f"{d['name']} settings: {cc.short_error(e)}"[:300])
+                route = None
+                if str(s.get("routing") or "on") != "off":
+                    vdoms = sorted({str(v.get("vdom")) for v in ifaces.values() if v.get("vdom")}) or ["root"]
+                    try:
+                        route = {"read": "ok", **routing(s, secret, d["name"], vdoms)}
+                    except (cc.HttpError, OSError) as e:
+                        route = {"read": "error"}
+                        warnings.append(f"{d['name']} routing: {cc.short_error(e)}"[:300])
                 lv = live_interfaces(res) if st == "ok" else {}
-                out.append(device_record(adom, d, ifaces, admin, lv, st, None if st == "ok" else res))
+                out.append(device_record(adom, d, ifaces, admin, lv, st, None if st == "ok" else res, route))
                 if len(out) >= 100:
                     yield {"devices": out, "warnings": warnings[:10]}
                     out, warnings = [], []
@@ -333,3 +388,10 @@ def check(s, secret, say, device=None):
             pub = sum(1 for v in got.values() if ipaddress.ip_address(v['address']).is_global)
             wan = sum(1 for n, v in got.items() if _wan(ifaces.get(n, {}), v["address"]))
             say(f"  live addresses read: {len(got)} ({pub} public); WAN links that would be reported: {wan}")
+    vdoms = sorted({str(v.get("vdom")) for v in ifaces.values() if v.get("vdom")}) or ["root"]
+    try:
+        r = routing(s, secret, d["name"], vdoms)
+        say(f"  routing read: {len(r['bgp_neighbors'])} BGP neighbors, {len(r['bgp_groups'])} neighbor groups, "
+            f"{len(r['bgp_ranges'])} dynamic ranges, {len(r['local_in'])} local-in policies (VDOMs {len(vdoms)})")
+    except (cc.HttpError, OSError) as e:
+        say(f"  routing read: refused ({cc.short_error(e)}); the API admin's profile may need read access to router and firewall settings")

@@ -38,6 +38,59 @@ class FgMember(_Lax):
     status: FgShort | None = None
 
 
+Cidr = Annotated[str, StringConstraints(max_length=49, pattern=r"^[0-9a-fA-F:.]+(?:/\d{1,3})?$")]
+
+
+class FgBgpNeighbor(_Lax):
+    vdom: FgText | None = None
+    ip: Annotated[str, StringConstraints(max_length=45)]
+    remote_as: FgShort | None = None
+    interface: FgText | None = None
+    update_source: FgText | None = None
+    description: FgText | None = None
+    shutdown: FgShort | None = None
+
+    @field_validator("ip")
+    @classmethod
+    def _ip(cls, v):
+        import ipaddress
+        return str(ipaddress.ip_address(v.strip()))
+
+
+class FgBgpGroup(_Lax):
+    vdom: FgText | None = None
+    name: FgText | None = None
+    remote_as: FgShort | None = None
+    interface: FgText | None = None
+    update_source: FgText | None = None
+
+
+class FgBgpRange(_Lax):
+    vdom: FgText | None = None
+    prefix: Cidr | None = None
+    group: FgText | None = None
+    max: FgShort | None = None
+
+
+class FgLocalIn(_Lax):
+    vdom: FgText | None = None
+    id: FgShort | None = None
+    intf: list[FgText] = Field(default_factory=list, max_length=16)
+    src: list[FgText] = Field(default_factory=list, max_length=16)
+    dst: list[FgText] = Field(default_factory=list, max_length=16)
+    service: list[FgText] = Field(default_factory=list, max_length=16)
+    action: FgShort | None = None
+    status: FgShort | None = None
+
+
+class FgRouting(_Lax):
+    read: Literal["ok", "error"]
+    bgp_neighbors: list[FgBgpNeighbor] = Field(default_factory=list, max_length=256)
+    bgp_groups: list[FgBgpGroup] = Field(default_factory=list, max_length=128)
+    bgp_ranges: list[FgBgpRange] = Field(default_factory=list, max_length=128)
+    local_in: list[FgLocalIn] = Field(default_factory=list, max_length=256)
+
+
 class FgDevice(_Lax):
     serial: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]{4,40}$")]
     name: FgText | None = None
@@ -54,6 +107,7 @@ class FgDevice(_Lax):
     live: Literal["ok", "offline", "error"]
     live_error: Annotated[str, StringConstraints(max_length=200, pattern=r"^[^<>\x00-\x1f]*$")] | None = None
     links: list[FgLink] = Field(default_factory=list, max_length=64)
+    routing: FgRouting | None = None   # shipper 1.11.0+
 
 
 class FortiManagerBatch(_Batch):

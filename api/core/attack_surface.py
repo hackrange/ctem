@@ -65,6 +65,7 @@ class Item:
     shodan_ports: list[str] = field(default_factory=list)   # what Shodan has seen open (same form)
     shodan_vulns: list[str] = field(default_factory=list)   # CVEs Shodan lists for it
     shodan_at: str | None = None
+    bgp: dict | None = None   # a FortiGate WAN link: its BGP neighbors and whether a local-in policy blocks BGP here
 
 
 def proxy_owner(owner: str | None) -> bool:
@@ -217,7 +218,8 @@ async def _fortigates(db: AsyncSession) -> list[Item]:
         out.append(Item(key=f"fg:{ln.id}", source="fortigate", address=ln.address, kind="wan", tags=["FG"],
                         name=f"{g.name or g.serial} {ln.name}" + (f" ({ln.alias})" if ln.alias else ""),
                         provider="fortigate", account=g.adom, region=what or None,
-                        admin_access=fortigate.admin_on(ln), seen=ln.seen_at.isoformat() if ln.seen_at else None))
+                        admin_access=fortigate.admin_on(ln), seen=ln.seen_at.isoformat() if ln.seen_at else None,
+                        bgp=fortigate.bgp_view(g, ln.name)))
     return out
 
 

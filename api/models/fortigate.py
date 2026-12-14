@@ -33,6 +33,8 @@ class FortiGate(Base, UUIDPrimaryKey, TimestampMixin):
     live: Mapped[str] = mapped_column(String(8), nullable=False)      # ok | offline | error, in the latest run
     live_error: Mapped[str | None] = mapped_column(String(200))
     live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # when it last answered
+    routing: Mapped[dict | None] = mapped_column(JSON)   # BGP neighbors, groups, ranges and local-in policies (shipper 1.11.0+)
+    routing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     run_id: Mapped[str] = mapped_column(String(36), nullable=False)
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

@@ -37,6 +37,9 @@ async def apply(db: AsyncSession, integration_id: str, run_id: str, devices: lis
         g.ha_members = [m for m in d.get("ha_members") or []]
         g.admin_ports = d.get("admin_ports") or {}
         g.run_id, g.seen_at = run_id, now
+        r = d.get("routing")
+        if r is not None and r.get("read") == "ok":   # an older shipper or a failed read keeps the last good one
+            g.routing, g.routing_at = {k: r.get(k) or [] for k in ("bgp_neighbors", "bgp_groups", "bgp_ranges", "local_in")}, now
         if d["live"] == "ok":
             g.live_at, g.live_error = now, None
         await db.flush()
@@ -69,6 +72,33 @@ async def live_links(db: AsyncSession) -> list[tuple[FortiGate, FortiGateLink]]:
 async def counts(db: AsyncSession) -> dict:
     rows = (await db.execute(select(FortiGate.live))).scalars().all()
     return {"fortigates": len(rows), "fortigates_unanswered": sum(1 for r in rows if r != "ok")}
+
+
+def _wide(names: list) -> bool:
+    return not names or any(str(n).lower() in ("all", "any", "0.0.0.0/0", "all_ipv4") for n in names)
+
+
+def bgp_view(g: FortiGate, iface: str | None = None) -> dict | None:
+    """What a FortiGate's routing read says about BGP on one interface: its neighbors, and whether a local-in policy
+    stops BGP (or everything) from anywhere on that interface. None until a shipper 1.11.0+ has read it."""
+    r = g.routing
+    if not isinstance(r, dict):
+        return None
+    peers = [n.get("ip") for n in r.get("bgp_neighbors") or [] if n.get("ip")]
+    ranges = [x.get("prefix") for x in r.get("bgp_ranges") or [] if x.get("prefix")]
+    limited = False
+    for p in r.get("local_in") or []:
+        if (p.get("status") or "enable") != "enable" or (p.get("action") or "deny") != "deny":
+            continue
+        on = [str(x).lower() for x in p.get("intf") or []]
+        svc = [str(x).upper() for x in p.get("service") or []]
+        if (iface is None or "any" in on or iface.lower() in on) and _wide(p.get("src")) and (
+                not svc or any(s in ("ALL", "BGP", "ALL_TCP") for s in svc)):
+            limited = True
+            break
+    return {"runs_bgp": bool(peers or ranges or r.get("bgp_groups")), "neighbors": peers[:64], "ranges": ranges[:32],
+            "groups": len(r.get("bgp_groups") or []), "local_in": len(r.get("local_in") or []), "bgp_blocked_here": limited,
+            "read_at": g.routing_at.isoformat() if g.routing_at else None}
 
 
 def admin_on(link: FortiGateLink) -> list[str]:
