@@ -22,6 +22,11 @@ LAST = "nodezero_sync_last"
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 GROUPS_Q = ("query q($page_input: PageInput) { asset_groups_page(page_input: $page_input) "
             "{ asset_groups { uuid name op_series_uuid op_template { uuid schedule_op_form { op_param_max_scope } } } } }")
+# NodeZero now keeps a group made through the API (CTEM's own) as an inventory scope, which the older asset group list
+# never shows: both are read, so CTEM finds its groups instead of trying to make them again (NodeZero refuses a
+# second scope of the same name). Field names confirmed against the live API's own definitions (graphql_def).
+SCOPES_Q = ("query q($page_input: PageInput!) { inventory_op_scopes_page(page_input: $page_input) "
+            "{ uuid name op_template { uuid schedule_op_form { op_param_max_scope } } } }")
 
 
 EVERY = (0, 6, 12, 24)   # hours between automatic runs; 0 = only when an admin runs it
@@ -96,12 +101,23 @@ async def _all(conn, client) -> dict[str, dict]:
     """Every asset group by uuid, with its scan template and IP scope, from the group list (the single-group lookup is
     deprecated in NodeZero's API and returns nothing for some groups)."""
     data = await conn._gql(client, GROUPS_Q, {"page_input": {"page_num": 1, "page_size": 100}})
-    out = {}
-    for g in (data.get("asset_groups_page") or {}).get("asset_groups") or []:
+    rows = list((data.get("asset_groups_page") or {}).get("asset_groups") or [])
+    try:
+        for page in range(1, 11):
+            got = (await conn._gql(client, SCOPES_Q, {"page_input": {"page_num": page, "page_size": 100}})).get("inventory_op_scopes_page") or []
+            rows += got
+            if len(got) < 100:
+                break
+    except ValueError as e:   # an account or key without scopes: the asset groups alone
+        log.info("NodeZero inventory scopes not read: %s", str(e)[:160])
+    out, templates = {}, set()
+    for g in rows:
         tpl = (g or {}).get("op_template") or {}
-        if _UUID.match(str(g.get("uuid") or "")) and _UUID.match(str(tpl.get("uuid") or "")):
-            out[g["uuid"]] = {"uuid": g["uuid"], "name": str(g.get("name") or "")[:120], "template": tpl["uuid"],
-                              "scope": entries((tpl.get("schedule_op_form") or {}).get("op_param_max_scope"))}
+        if not (_UUID.match(str(g.get("uuid") or "")) and _UUID.match(str(tpl.get("uuid") or ""))) or tpl["uuid"] in templates:
+            continue   # one entry per scan template: a group and its scope are the same thing
+        templates.add(tpl["uuid"])
+        out[g["uuid"]] = {"uuid": g["uuid"], "name": str(g.get("name") or "")[:120], "template": tpl["uuid"],
+                          "scope": entries((tpl.get("schedule_op_form") or {}).get("op_param_max_scope"))}
     return out
 
 

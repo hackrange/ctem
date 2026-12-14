@@ -90,7 +90,7 @@ def inventory_auth_ok(query: str, variables: dict) -> bool:
     rows = variables["input"]
     return (isinstance(rows, list) and 0 < len(rows) <= MAX_INVENTORY
             and all(isinstance(r, dict) and set(r) == {"uuid", "authorization_status"} and _INV_ID.match(str(r["uuid"]))
-                    and r["authorization_status"] in ("authorized", "unauthorized") for r in rows))
+                    and r["authorization_status"] in ("Authorized", "Unauthorized") for r in rows))
 
 
 def inventory_delete_ok(query: str, variables: dict) -> bool:
@@ -172,7 +172,9 @@ class Horizon3Connector(BaseConnector):
 
     async def set_authorization(self, client, uuids: list[str], status: str) -> dict:
         """Inventory IPs to authorized or unauthorized (INVENTORY_AUTH), at most MAX_INVENTORY a call."""
-        v = {"input": [{"uuid": u, "authorization_status": status} for u in uuids]}
+        # NodeZero's InventoryAuthorizationStatus values are spelled "Authorized" and "Unauthorized" (its graphql_def)
+        v = {"input": [{"uuid": u, "authorization_status": {"authorized": "Authorized", "unauthorized": "Unauthorized"}.get(status, status)}
+                       for u in uuids]}
         if not inventory_auth_ok(INVENTORY_AUTH, v):
             raise PermissionError("Horizon3: CTEM sends only the approved authorization change")
         return await self._send(client, INVENTORY_AUTH, v)

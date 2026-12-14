@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.111.0] - 2026-12-14
+
+### Fixed
+- NodeZero groups: CTEM now finds the asset groups it created. NodeZero keeps a group made through its API as an inventory scope, which the older asset group list doesn't show, so every run tried to create the groups again and NodeZero refused the duplicate name. CTEM now reads both lists, keeps the groups' addresses current, and no longer tries to create a second copy.
+- NodeZero authorization: current addresses in the IP inventory are authorized again. NodeZero accepts the status only as `Authorized` or `Unauthorized`, so every authorization and deauthorization CTEM sent was refused. The approved write still allows exactly those two values and nothing else.
+
 ## [1.110.0] - 2026-12-14
 
 ### Added
