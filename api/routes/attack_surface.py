@@ -95,6 +95,48 @@ async def surface_export(_: User = Depends(require("cloud.view")), db: AsyncSess
     return await csv_paged_response("attack-surface", header, fetch)
 
 
+_HELD = Query("all", pattern="^(all|past|current)$")
+
+
+def _when(at: str | None):
+    """A moment to look up: ISO 8601, with or without a zone (no zone: UTC); 400 when it isn't one."""
+    if not at:
+        return None
+    from datetime import datetime, timezone
+    try:
+        t = datetime.fromisoformat(at.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(400, "Give the time as a date and time, such as 2026-12-01T23:00") from None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+@router.get("/history")
+async def surface_history_list(_: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session),
+                               q: str | None = Query(None, max_length=128), at: str | None = Query(None, max_length=40),
+                               held: str = _HELD, limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000)):
+    """Who held each of our public addresses, and when: one row per period, for attribution after an address moves on."""
+    from api.core import surface_history
+    rows = await surface_history.periods(db, q, _when(at), held)
+    return {"items": rows[offset:offset + limit], "total": len(rows), "limit": limit, "offset": offset}
+
+
+@router.get("/history/export")
+async def surface_history_export(_: User = Depends(require("cloud.view")), db: AsyncSession = Depends(get_session),
+                                 q: str | None = Query(None, max_length=128), at: str | None = Query(None, max_length=40),
+                                 held: str = _HELD):
+    from api.core import surface_history
+    rows = await surface_history.periods(db, q, _when(at), held)
+    header = ["Address", "Source", "Held by", "Assigned from (GMT)", "Assigned to (GMT)", "Still ours", "Last seen ours (GMT)", "Hostname",
+              "Provider", "Account", "Region", "ISP", "ASN", "Link type", "Registered to", "Network name", "Block", "Country", "People", "Devices", "Sources"]
+
+    async def fetch(offset: int, limit: int) -> list[list]:
+        return [[r["address"], r["source"], r["name"], r["assigned_from"], r["assigned_to"], r["current"], r["last_seen"], r["hostname"],
+                 r["provider"], r["account"], r["region"], r["isp"], (f"AS{r['asn']}" if r.get("asn") else None), r["link"], r["owner"],
+                 r["netname"], r["block"], r["country"], r["people"], r["devices"], " ".join(r["tags"] or [])] for r in rows[offset:offset + limit]]
+
+    return await csv_paged_response("ip-assignment-history", header, fetch)
+
+
 @router.post("/ranges")
 async def add_ranges(body: RangesBody, u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
     found, problems = surf.parse_paste(body.text)

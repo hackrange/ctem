@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.107.0] - 2026-12-14
+
+### Added
+- **IP address history for attribution.** External IP Addresses has a **Show historical** toggle that lists who held each of our public addresses and when:
+  - one row per period: the address, its holder (FortiGate and interface, office, cloud resource or range), ISP and registry details, assigned from and assigned to (or "Still ours");
+  - search by address or range (a range finds every address inside it), holder, ISP or account; show current, past or both;
+  - **Ours at** a date and time narrows the list to the periods that covered that moment, so an address seen in an incident can be attributed after it has moved on;
+  - CSV export (formula-safe).
+- Periods are recorded hourly. A period ends at the last hour the address was seen ours, and a change of holder starts a new one. A gap of up to 3 hours continues the period. A source that reports nothing at all (its integration down) keeps its periods open instead of ending them.
+- The first run seeds periods from the existing address history. Periods are kept two years after they end; reading them needs `cloud.view`, the same as the list.
+
 ## [1.106.0] - 2026-12-14
 
 ### Added

@@ -116,6 +116,53 @@
     });
   }
 
+  // Show historical: who held each address and when (api/core/surface_history.py), for attribution after it moves on
+  let history = null;
+  const atParam = () => {
+    const v = $('as-at').value;   // local time from the picker, sent as UTC
+    return v ? new Date(v).toISOString() : '';
+  };
+  const holder = r => {
+    const d = [r.provider ? (PROVIDER[r.provider] || r.provider) : '', r.account, r.region, r.hostname].filter(Boolean).join(' · ');
+    return `<span class="chip chip--${r.source === 'office' ? 'medium' : 'info'}">${esc(SOURCE[r.source] || r.source)}</span>`
+      + `<div>${esc(r.name || '--')}</div>` + (d ? `<div class="text-sm text-muted">${esc(d)}</div>` : '');
+  };
+  const at = v => (v ? esc(new Date(v).toLocaleString()) : '');
+  function makeHistory() {
+    history = DataTable.create({
+      mount: $('as-history'),
+      endpoint: `${API}/history`,
+      exportUrl: `${API}/history/export`,
+      listKey: 'items',
+      emptyText: 'No assignment periods match. History starts when this release first runs.',
+      params: () => ({ q: $('as-search').value.trim(), held: $('as-held').value, at: atParam() }),
+      columns: [
+        { label: 'Address', render: r => `<div class="text-mono"><b>${esc(r.address)}</b></div>` },
+        { label: 'Held by', render: holder },
+        { label: 'Assigned from', render: r => at(r.assigned_from) },
+        { label: 'Assigned to', render: r => (r.current ? '<span class="chip chip--low">Still ours</span>'
+            + `<div class="text-sm text-muted">seen ${at(r.last_seen)}</div>` : at(r.assigned_to)) },
+        { label: 'ISP', render: r => (r.isp ? `<div>${esc(r.isp)}</div>` : '') + (r.asn ? `<div class="text-sm text-muted">AS${esc(String(r.asn))}</div>` : '')
+            + (r.link ? `<span class="chip chip--info">${esc(r.link)}</span>` : '') || '<span class="text-muted text-sm">--</span>' },
+        { label: 'Registered to', render: r => (r.owner ? `<div>${esc(r.owner)}</div>` : '')
+            + `<div class="text-sm text-muted">${esc([r.netname, r.country].filter(Boolean).join(' · '))}</div>` },
+        { label: 'People', render: r => (r.people ? `${Number(r.people).toLocaleString()}${r.devices ? `<div class="text-sm text-muted">${Number(r.devices).toLocaleString()} devices</div>` : ''}` : '--') },
+      ],
+    });
+  }
+  function showHistory(on) {
+    $('as-hist-filters').hidden = !on;
+    $('as-history').hidden = !on;
+    $('as-table').hidden = on;
+    ['as-show', 'as-link', 'as-tag'].forEach(id => { $(id).hidden = on; });
+    $('as-only').closest('label').hidden = on;
+    $('as-search').placeholder = on ? 'Address or range, holder, ISP or account' : 'Address, hostname, name, account or ISP';
+    if (on && !history) makeHistory(); else if (on) history.reload(); else if (table) table.reload();
+  }
+  $('as-hist').addEventListener('change', e => showHistory(e.target.checked));
+  $('as-held').addEventListener('change', () => history && history.reload());
+  $('as-at').addEventListener('change', () => history && history.reload());
+
   let outsideLoaded = false;
   async function start() {
     try {
@@ -140,10 +187,11 @@
     if (initial.get('only') === 'true') $('as-only').checked = true;
     if (initial.get('link')) $('as-link').value = initial.get('link');
     makeTable();
+    if (initial.get('history') === '1') { $('as-hist').checked = true; showHistory(true); }
   }
 
   let timer;
-  $('as-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => table && table.reload(), 300); });
+  $('as-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { const t = $('as-hist').checked ? history : table; if (t) t.reload(); }, 300); });
   $('as-show').addEventListener('change', () => table && table.reload());
   $('as-tag').addEventListener('change', () => table && table.reload());
   $('as-link').addEventListener('change', () => table && table.reload());

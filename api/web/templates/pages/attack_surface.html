@@ -140,8 +140,19 @@
     </select>
     <label class="text-sm" style="display:flex;gap:4px;align-items:center" title="Only rows no other source confirms">
       <input type="checkbox" id="as-only"> only this source</label>
+    <label class="text-sm" style="display:flex;gap:4px;align-items:center" title="Every address that has been ours: who held it, assigned from and assigned to">
+      <input type="checkbox" id="as-hist"> Show historical</label>
+    <span id="as-hist-filters" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" hidden>
+      <select id="as-held" class="filter-select" style="max-width:14em;min-width:0" aria-label="Which periods">
+        <option value="all">Current and past</option><option value="past">No longer ours</option><option value="current">Still ours</option>
+      </select>
+      <label for="as-at" class="text-sm">Ours at</label>
+      <input type="datetime-local" id="as-at" class="form-input" style="width:auto" aria-describedby="as-at-tz">
+      <span id="as-at-tz" class="text-sm text-muted">your time</span>
+    </span>
   </div>
   <div id="as-table"></div>
+  <div id="as-history" hidden></div>
 </div>
 {% endblock %}
 

@@ -97,3 +97,20 @@ class SurfaceSeen(Base, UUIDPrimaryKey):
     name: Mapped[str | None] = mapped_column(EncryptedString)                 # what it was: "US4114-FG01 wan1"
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class SurfaceAssignment(Base, UUIDPrimaryKey):
+    """Who held one of our public addresses, and when (api/core/surface_history.py): one row per period. A new period
+    starts when an address becomes ours or changes holder (another FortiGate or interface, office, cloud resource or
+    range); it ends (assigned_to) at the last hour it was seen ours. Open while it is still ours (assigned_to empty).
+    Evidence for attribution after the address moves on; kept two years after it ends."""
+    __tablename__ = "surface_assignments"
+
+    ip: Mapped[str] = mapped_column(EncryptedString, nullable=False)
+    ip_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(12), nullable=False)          # fortigate, cloud, range, office
+    name: Mapped[str | None] = mapped_column(EncryptedString)                 # the holder: "US4114-FG01 wan1", an instance
+    detail: Mapped[str | None] = mapped_column(EncryptedString)               # JSON: account, region, ISP, link, registry, people...
+    assigned_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    assigned_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
