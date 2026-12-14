@@ -7,6 +7,13 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.105.2] - 2026-12-14
+
+### Fixed
+- **Shipper 1.11.1: FortiGate routing is read.** FortiManager gives each interface's VDOM as a list. Shipper 1.11.0 read it as text, so no VDOM name passed its check, no routing table was ever asked for, and every FortiGate showed no BGP neighbors or local-in policies. Upgrade the shipper to read them.
+- Clicking a serious finding on the Security Overview opens that finding on Threat Hunt (scrolled to and outlined), not the top of the Watch list. A finding that has since been closed says so.
+- `fortimanager-check` lists each VDOM it reads and FortiManager's answer for each routing table: rows, doesn't exist, empty or no permission.
+
 ## [1.105.1] - 2026-12-14
 
 ### Fixed

@@ -246,6 +246,35 @@ def _table(s, secret, url, fields):
     return [r for r in (rows if isinstance(rows, list) else [rows] if isinstance(rows, dict) else []) if isinstance(r, dict)]
 
 
+def vdoms_of(ifaces):
+    """The VDOMs a FortiGate's interfaces sit in. FortiManager gives each interface's vdom as a list (["root"])."""
+    out = set()
+    for v in ifaces.values():
+        for x in _list(v.get("vdom")):
+            x = _s(x)
+            if x and NAME_RE.match(x):
+                out.add(x)
+    return sorted(out) or ["root"]
+
+
+def table_answers(s, secret, name, vdom):
+    """For fortimanager-check: what FortiManager answers for each routing table in one VDOM (counts and codes only)."""
+    out = {}
+    base = f"/pm/config/device/{name}/vdom/{vdom}"
+    for label, path, fields in (("BGP neighbors", "router/bgp/neighbor", BGP_NEIGHBOR_FIELDS),
+                                ("neighbor groups", "router/bgp/neighbor-group", BGP_GROUP_FIELDS),
+                                ("dynamic ranges", "router/bgp/neighbor-range", BGP_RANGE_FIELDS),
+                                ("local-in policies", "firewall/local-in-policy", LOCAL_IN_FIELDS)):
+        try:
+            rows = _rpc(s, secret, "get", f"{base}/{path}", fields=fields, loadsub=0)
+            n = len(rows) if isinstance(rows, list) else 1 if isinstance(rows, dict) else 0
+            out[label] = f"{n} rows"
+        except cc.HttpError as e:
+            code = next((c for c in ("-3", "-6", "-11") if f": {c} " in str(e)), None)
+            out[label] = {"-3": "doesn't exist (-3)", "-6": "empty (-6)", "-11": "no permission (-11)"}.get(code) or cc.short_error(e)[:80]
+    return out
+
+
 def routing(s, secret, name, vdoms):
     """BGP neighbors, groups and dynamic ranges, and local-in policies, per VDOM. Never a password."""
     out = {"bgp_neighbors": [], "bgp_groups": [], "bgp_ranges": [], "local_in": []}
@@ -329,7 +358,7 @@ def collect(s, secret, state):
                     warnings.append(f"{d['name']} settings: {cc.short_error(e)}"[:300])
                 route = None
                 if str(s.get("routing") or "on") != "off":
-                    vdoms = sorted({str(v.get("vdom")) for v in ifaces.values() if v.get("vdom")}) or ["root"]
+                    vdoms = vdoms_of(ifaces)
                     try:
                         route = {"read": "ok", **routing(s, secret, d["name"], vdoms)}
                     except (cc.HttpError, OSError) as e:
@@ -388,10 +417,12 @@ def check(s, secret, say, device=None):
             pub = sum(1 for v in got.values() if ipaddress.ip_address(v['address']).is_global)
             wan = sum(1 for n, v in got.items() if _wan(ifaces.get(n, {}), v["address"]))
             say(f"  live addresses read: {len(got)} ({pub} public); WAN links that would be reported: {wan}")
-    vdoms = sorted({str(v.get("vdom")) for v in ifaces.values() if v.get("vdom")}) or ["root"]
+    vdoms = vdoms_of(ifaces)
     try:
         r = routing(s, secret, d["name"], vdoms)
         say(f"  routing read: {len(r['bgp_neighbors'])} BGP neighbors, {len(r['bgp_groups'])} neighbor groups, "
-            f"{len(r['bgp_ranges'])} dynamic ranges, {len(r['local_in'])} local-in policies (VDOMs {len(vdoms)})")
+            f"{len(r['bgp_ranges'])} dynamic ranges, {len(r['local_in'])} local-in policies (VDOMs: {', '.join(vdoms)})")
+        for v in vdoms[:MAX_VDOMS]:
+            say(f"  FortiManager's answer, VDOM {v}: " + "; ".join(f"{k} {a}" for k, a in table_answers(s, secret, d["name"], v).items()))
     except (cc.HttpError, OSError) as e:
         say(f"  routing read: refused ({cc.short_error(e)}); the API admin's profile may need read access to router and firewall settings")

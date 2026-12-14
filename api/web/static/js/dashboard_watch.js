@@ -24,7 +24,7 @@
     body.innerHTML = issues.length
       ? issues.map(i => `<div class="watch-item" style="${i.hidden ? 'opacity:.55' : ''}">
           <span class="chip chip--${esc(i.severity)}">${esc(i.severity)}</span>
-          <a class="watch-item__text" href="/hunt#watch" style="flex:1;color:inherit;text-decoration:none"><strong>${esc(i.title)}</strong>
+          <a class="watch-item__text" href="/hunt#watch${/^[0-9a-f]{16}$/.test(i.key || '') ? `-${i.key}` : ''}" title="Open this finding" style="flex:1;color:inherit;text-decoration:none"><strong>${esc(i.title)}</strong>
             <span class="text-sm text-muted">${esc((i.what_happened || '').split('. ')[0])}${i.window_label ? ` &middot; ${esc(i.window_label)}` : ''}</span></a>
           ${i.key ? `<button type="button" class="btn btn--ghost btn--sm" data-key="${esc(i.key)}" data-hidden="${i.hidden ? '1' : ''}"
             title="${i.hidden ? 'Show it again' : 'Hide it for you only'}">${i.hidden ? 'Unhide' : 'Hide'}</button>` : ''}</div>`).join('')

@@ -85,6 +85,8 @@
 .issue { border-left: 4px solid var(--severity-medium); margin-bottom: 16px; }
 .issue--critical { border-left-color: var(--severity-critical); }
 .issue--high { border-left-color: var(--severity-high); }
+.issue { scroll-margin-top: 72px; transition: box-shadow .4s; }
+.issue--focus { box-shadow: 0 0 0 3px var(--primary, #2563eb); }
 .issue--low { border-left-color: var(--severity-low); }
 .issue__head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .issue__title { font-size: 1.05rem; font-weight: 700; margin: 0; }

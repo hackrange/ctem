@@ -169,7 +169,8 @@ function issueCard(issue, lookups, idx) {
   const people = [...(who.hosts || []).map(v => ['host', v]), ...(who.users || []).map(v => ['user', v]),
                   ...(who.ips || []).map(v => ['ip', v])];
   const evidence = (issue.lookups || []).map(n => lookups[n - 1] && lookupBlock(lookups[n - 1], n)).filter(Boolean);
-  return `<div class="panel issue issue--${esc(issue.severity)}">
+  const anchor = /^[0-9a-f]{16}$/.test(issue.key || '') ? ` id="finding-${issue.key}"` : '';
+  return `<div class="panel issue issue--${esc(issue.severity)}"${anchor}>
     <div class="issue__head"><span class="chip chip--${esc(issue.severity)}">${esc(issue.severity)}</span>
       <h3 class="issue__title">${esc(issue.title)}</h3>
       <span class="text-sm text-muted">${esc(SURE[issue.confidence] || '')}</span></div>
@@ -294,10 +295,22 @@ async function showWatch() {
     render({ mode: 'ai', ...(w.result || {}), notes: [`From the hourly background check (${w.ran_at ? new Date(w.ran_at).toLocaleString() : 'not run yet'}). Only serious findings are kept.`
       + (w.closed_count ? ` ${w.closed_count} closed finding${w.closed_count === 1 ? ' is' : 's are'} ${closed ? 'shown' : 'hidden'}.` : '')] });
     if (window.WatchActions) WatchActions.after(w.closed_count);
+    goToFinding();
   } catch (e) { status(e.message, true); }
+}
+
+// /hunt#watch-<key> (from the dashboard's Serious findings): scroll to that finding and mark it for a moment
+function goToFinding() {
+  const m = /^#watch-([0-9a-f]{16})$/.exec(location.hash);
+  if (!m) return;
+  const el = document.getElementById(`finding-${m[1]}`);
+  if (!el) { status('That finding is closed or no longer on the Watch list.', true); return; }
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  el.classList.add('issue--focus');
+  setTimeout(() => el.classList.remove('issue--focus'), 2500);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   loadStatus();
-  if (location.hash === '#watch') showWatch();
+  if (location.hash === '#watch' || /^#watch-[0-9a-f]{16}$/.test(location.hash)) showWatch();
 });
