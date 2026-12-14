@@ -63,3 +63,26 @@ async def _outside(force: bool):
     from api.core.db import session_scope
     async with session_scope() as db:
         return await oc.run(db, force=force)
+
+
+# History of our public addresses (api/core/surface_history.py), hourly: what was ours stays known after it moves on;
+# then the NodeZero syncs whose timers (set by an admin) are due this hour (api/core/nodezero_sync.py)
+celery_app.conf.beat_schedule["surface-history"] = {"task": "api.core.tasks_surface.history",
+                                                    "schedule": crontab(minute=50), "options": {"expires": 3000}}
+
+
+@celery_app.task(name="api.core.tasks_surface.history", ignore_result=True, time_limit=900, soft_time_limit=840)
+def history():
+    asyncio.run(_history())
+
+
+async def _history():
+    from datetime import datetime, timezone
+
+    from api.core import nodezero_sync, surface_history
+    from api.core.db import session_scope
+    async with session_scope() as db:
+        n = await surface_history.record(db)
+        await db.commit()
+        await nodezero_sync.scheduled(db, datetime.now(timezone.utc).hour)   # each NodeZero sync whose timer is due
+        return n

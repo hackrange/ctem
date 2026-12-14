@@ -49,6 +49,59 @@ _SERVICES = """query q($op_id: String!, $page_input: PageInput) { services_page(
   services { ip port protocol host_name } } }"""
 
 
+# The one write CTEM may send (api/core/nodezero_sync.py, approved 2026-12-14): set the IP scope of one asset group's
+# own op template to its current list minus stale addresses. A partial update: no other setting is sent or changed.
+SCOPE_WRITE = ("mutation ctem_remove_stale($input: UpdateOpTemplateInput!) "
+               "{ update_op_template(input: $input) { op_template { uuid schedule_op_form { op_param_max_scope } } } }")
+_TPL_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_SCOPE_RE = re.compile(r"^[0-9a-fA-F:./, ]{1,200000}$")
+
+
+# The second (user, 2026-12-14): authorize that group's IPs that CTEM confirms are ours now, by their HostTabXop ids
+AUTHORIZE_WRITE = ("mutation ctem_authorize($host_tab_xop_uuids: [String!]!) "
+                   "{ authorize_ips(host_tab_xop_uuids: $host_tab_xop_uuids) { pentestable_entities { uuid is_authorized } } }")
+_XOP_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-fA-F:.]{3,45}$")
+MAX_AUTHORIZE = 100
+
+
+def authorize_write_ok(query: str, variables: dict) -> bool:
+    if query != AUTHORIZE_WRITE or not isinstance(variables, dict) or set(variables) != {"host_tab_xop_uuids"}:
+        return False
+    ids = variables["host_tab_xop_uuids"]
+    return isinstance(ids, list) and 0 < len(ids) <= MAX_AUTHORIZE and all(isinstance(x, str) and _XOP_RE.match(x) for x in ids)
+
+
+# The third (user, 2026-12-14): create CTEM's own asset groups, one per source, with their current addresses
+CREATE_WRITE = ("mutation ctem_create_group($schedule_op_form: ScheduleOpFormInput!) { create_asset_group(schedule_op_form: $schedule_op_form) "
+                "{ asset_group { uuid name op_template_uuid op_series_uuid } } }")
+CTEM_GROUPS = frozenset({"CTEM - FortiGate WANs", "CTEM - Cloud", "CTEM - Public ranges", "CTEM - Offices"})
+
+
+def create_write_ok(query: str, variables: dict) -> bool:
+    if query != CREATE_WRITE or not isinstance(variables, dict) or set(variables) != {"schedule_op_form"}:
+        return False
+    form = variables["schedule_op_form"]
+    if not isinstance(form, dict) or set(form) != {"op_name", "op_param_max_scope"} or form["op_name"] not in CTEM_GROUPS:
+        return False
+    scope = form["op_param_max_scope"]
+    return isinstance(scope, str) and bool(scope.strip(" ,")) and bool(_SCOPE_RE.match(scope))
+
+
+def scope_write_ok(query: str, variables: dict) -> bool:
+    """True only for SCOPE_WRITE with exactly {input: {uuid, schedule_op_form: {op_param_max_scope}}} and a non-empty
+    list of addresses and ranges: never another mutation, field or setting."""
+    if query != SCOPE_WRITE or not isinstance(variables, dict) or set(variables) != {"input"}:
+        return False
+    inp = variables["input"]
+    if not isinstance(inp, dict) or set(inp) != {"uuid", "schedule_op_form"} or not _TPL_UUID.match(str(inp["uuid"])):
+        return False
+    form = inp["schedule_op_form"]
+    if not isinstance(form, dict) or set(form) != {"op_param_max_scope"}:
+        return False
+    scope = form["op_param_max_scope"]
+    return isinstance(scope, str) and bool(scope.strip(" ,")) and bool(_SCOPE_RE.match(scope))
+
+
 def read_only(query: str) -> str:
     """CTEM only reads from NodeZero: one query operation, never a mutation or subscription."""
     body = re.sub(r"#[^\n]*", "", str(query)).strip()
@@ -88,6 +141,34 @@ class Horizon3Connector(BaseConnector):
 
     async def _gql(self, client, query: str, variables: dict | None = None) -> dict:
         read_only(query)
+        return await self._send(client, query, variables)
+
+    async def write_scope(self, client, template_uuid: str, scope: str) -> dict:
+        """The one approved write (SCOPE_WRITE). Refused here, before anything leaves, unless it is exactly that."""
+        v = {"input": {"uuid": template_uuid, "schedule_op_form": {"op_param_max_scope": scope}}}
+        if not scope_write_ok(SCOPE_WRITE, v):
+            raise PermissionError("Horizon3: CTEM sends only the approved scope update")
+        return await self._send(client, SCOPE_WRITE, v)
+
+    async def authorize(self, client, xop_ids: list[str]) -> dict:
+        """The second approved write (AUTHORIZE_WRITE), at most MAX_AUTHORIZE ids a call."""
+        v = {"host_tab_xop_uuids": list(xop_ids)}
+        if not authorize_write_ok(AUTHORIZE_WRITE, v):
+            raise PermissionError("Horizon3: CTEM sends only the approved authorization")
+        return await self._send(client, AUTHORIZE_WRITE, v)
+
+    async def create_group(self, client, name: str, scope: str) -> dict:
+        """The third approved write (CREATE_WRITE): one of CTEM's own groups, by its fixed name."""
+        v = {"schedule_op_form": {"op_name": name, "op_param_max_scope": scope}}
+        if not create_write_ok(CREATE_WRITE, v):
+            raise PermissionError("Horizon3: CTEM creates only its own asset groups")
+        return await self._send(client, CREATE_WRITE, v)
+
+    async def _send(self, client, query: str, variables: dict | None = None) -> dict:
+        if not ((query == SCOPE_WRITE and scope_write_ok(query, variables or {}))
+                or (query == AUTHORIZE_WRITE and authorize_write_ok(query, variables or {}))
+                or (query == CREATE_WRITE and create_write_ok(query, variables or {}))):
+            read_only(query)
         for attempt in range(2):
             tok = await self._auth(client)
             r = await client.post(f"{self._base}/v1/graphql", json={"query": query, "variables": variables or {}},

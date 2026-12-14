@@ -7,6 +7,19 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.105.0] - 2026-12-14
+
+### Added
+- **NodeZero groups kept current** (External IP Addresses > Edit settings > NodeZero). Shown only while the Horizon3 integration is on; admins only (`cloud.surface`); every change audited.
+  - **CTEM's groups.** CTEM creates its own NodeZero asset groups, one per source: "CTEM - FortiGate WANs", "CTEM - Cloud", "CTEM - Public ranges" and "CTEM - Offices". It keeps each group's IP scope equal to that source's current public addresses, adding new ones and removing ones that are no longer ours.
+  - It then authorizes for pentesting the addresses NodeZero has found that are ours now, when NodeZero's own rules allow it.
+  - A source with no current addresses leaves its group as it is.
+  - **By hand or on a timer.** Each part has a run-now button (after a preview), and a timer: off, or every 6, 12 or 24 hours from a chosen UTC hour. A timed run stops for a group when it would remove more than half of it. A timed cleanup of an existing group removes only stale addresses, never unknown ones.
+  - **Cleaning up an existing group.** Pick one of your own groups and press Preview. Addresses CTEM's history shows were ours and no longer are are removed. Addresses CTEM has never known stay unless you tick them (a tick-all box is there).
+  - Current addresses can't be removed, nothing is added, and the group is never left empty.
+  - CTEM keeps a two-year history of the public addresses that were ours (encrypted, refreshed hourly), so it can tell stale from unknown.
+  - CTEM sends NodeZero only three writes, each pinned to its exact text and variable shape and refused before sending otherwise: create one of its own named groups; update one group's IP scope (a partial update of its scan template; no other setting); authorize IPs. It never deauthorizes or deletes anything from NodeZero's inventory, and never touches domains, schedules or other settings. Every other NodeZero call is still a read-only query.
+
 ## [1.104.0] - 2026-12-14
 
 ### Added

@@ -83,3 +83,17 @@ class SurfaceExposure(Base, UUIDPrimaryKey, TimestampMixin):
     ports: Mapped[list | None] = mapped_column(JSON)          # ["tcp/443", "udp/500"]
     detail: Mapped[dict | None] = mapped_column(JSON)         # Shodan: vulns, products, last_update
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SurfaceSeen(Base, UUIDPrimaryKey):
+    """Every public address or range that has been ours, and when: kept after it leaves the attack surface, so CTEM can
+    tell an address that moved away (stale) from one it never knew (api/core/surface_history.py). Kept two years."""
+    __tablename__ = "surface_seen"
+    __table_args__ = (UniqueConstraint("ip_hash", name="uq_surface_seen_ip"),)
+
+    ip: Mapped[str] = mapped_column(EncryptedString, nullable=False)          # an address, or a range as listed
+    ip_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source: Mapped[str] = mapped_column(String(12), nullable=False)          # fortigate, cloud, range, office
+    name: Mapped[str | None] = mapped_column(EncryptedString)                 # what it was: "US4114-FG01 wan1"
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

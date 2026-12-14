@@ -3,9 +3,10 @@ surface); adding or removing ranges and deciding on shared addresses needs cloud
 from __future__ import annotations
 
 import re
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -207,6 +208,156 @@ async def outside_check_run(u: User = Depends(require("cloud.surface")), db: Asy
     outside_check.delay(True)
     return {"queued": True}
 
+
+
+class NodeZeroBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    group_uuid: str | None = Field(None, pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+    every: Literal[0, 6, 12, 24] = 0
+    hour: int = Field(5, ge=0, le=23)
+
+
+class NodeZeroApply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    remove: list[Annotated[str, StringConstraints(max_length=49, pattern=r"^[0-9a-fA-F:./]+$")]] = Field(default_factory=list, max_length=5000)
+
+
+def _nz_timer(body) -> str:
+    return f"timer every {body.every}h from {body.hour:02d}:00 UTC" if body.enabled and body.every else "timer off (run by hand)"
+
+
+def _nz_error(e: Exception) -> HTTPException:
+    from api.core.nodezero_sync import SyncError
+    if isinstance(e, SyncError):
+        return HTTPException(400, str(e)[:200])
+    import logging
+    logging.getLogger(__name__).warning("NodeZero scope sync failed: %s", type(e).__name__)
+    return HTTPException(502, "NodeZero didn't answer as expected; nothing more was changed")
+
+
+@router.get("/nodezero")
+async def nodezero_get(_: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """The NodeZero scope sync: offered only while the Horizon3 integration is on."""
+    from api.core import nodezero_sync as nz
+    if not await nz.available(db):
+        return {"available": False}
+    out = {"available": True, "settings": await nz.settings(db), "last": await nz.last(db),
+           "managed": {**await nz.managed_settings(db), "names": nz.SOURCES}, "managed_last": await nz.managed_last(db)}
+    try:
+        out["groups"] = await nz.groups(db)
+    except Exception as e:
+        raise _nz_error(e) from None
+    return out
+
+
+@router.put("/nodezero")
+async def nodezero_put(body: NodeZeroBody, u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    from api.core import nodezero_sync as nz
+    if not await nz.available(db):
+        raise HTTPException(404)
+    if body.enabled and not body.group_uuid:
+        raise HTTPException(400, "Pick a NodeZero asset group")
+    name = None
+    if body.group_uuid:
+        try:
+            name = next((g["name"] for g in await nz.groups(db) if g["uuid"] == body.group_uuid), None)
+        except Exception as e:
+            raise _nz_error(e) from None
+        if name is None:
+            raise HTTPException(400, "That asset group isn't in NodeZero")
+    await nz.save(db, body.enabled, body.group_uuid, name, body.every, body.hour)
+    _audit(db, u, "attack_surface.nodezero_settings", body.group_uuid or "none",
+           f"NodeZero scope sync {'on' if body.enabled else 'off'}; group {name or 'none'}; {_nz_timer(body)}")
+    await db.commit()
+    return {"ok": True}
+
+
+class NodeZeroManaged(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    sources: list[Literal["fortigate", "cloud", "range", "office"]] = Field(default_factory=list, max_length=4)
+    every: Literal[0, 6, 12, 24] = 0
+    hour: int = Field(5, ge=0, le=23)
+
+
+@router.put("/nodezero/groups")
+async def nodezero_groups_put(body: NodeZeroManaged, u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """CTEM's own NodeZero groups, one per source: which sources, and the timer that keeps them current."""
+    from api.core import nodezero_sync as nz
+    if not await nz.available(db):
+        raise HTTPException(404)
+    if body.enabled and not body.sources:
+        raise HTTPException(400, "Pick at least one source")
+    await nz.save_managed(db, body.enabled, list(body.sources), body.every, body.hour)
+    _audit(db, u, "attack_surface.nodezero_groups_settings", "ctem-groups",
+           f"CTEM NodeZero groups {'on' if body.enabled else 'off'}; sources {', '.join(body.sources) or 'none'}; {_nz_timer(body)}")
+    await db.commit()
+    return {"ok": True}
+
+
+@router.get("/nodezero/groups/preview")
+async def nodezero_groups_preview(_: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    from api.core import nodezero_sync as nz
+    if not await nz.available(db):
+        raise HTTPException(404)
+    s = await nz.managed_settings(db)
+    if not (s["enabled"] and s["sources"]):
+        raise HTTPException(400, "Turn on CTEM's NodeZero groups and pick at least one source first")
+    try:
+        return await nz.managed_plan(db)
+    except Exception as e:
+        raise _nz_error(e) from None
+
+
+@router.post("/nodezero/groups/sync")
+async def nodezero_groups_sync(u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """Create any missing CTEM group, set each to its source's current addresses, and authorize ours. Audited."""
+    from api.core import nodezero_sync as nz
+    if not await nz.available(db):
+        raise HTTPException(404)
+    try:
+        out = await nz.managed_sync(db, u.username, str(u.id))
+    except Exception as e:
+        await db.rollback()
+        raise _nz_error(e) from None
+    await db.commit()
+    return out
+
+
+async def _nz_group(db: AsyncSession) -> str:
+    from api.core import nodezero_sync as nz
+    if not await nz.available(db):
+        raise HTTPException(404)
+    s = await nz.settings(db)
+    if not (s["enabled"] and s["group_uuid"]):
+        raise HTTPException(400, "Turn on the NodeZero scope sync and pick an asset group first")
+    return s["group_uuid"]
+
+
+@router.get("/nodezero/preview")
+async def nodezero_preview(_: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """What a sync would do, changing nothing: stale addresses to remove, unknown ones to decide, IPs to authorize."""
+    from api.core import nodezero_sync as nz
+    uuid = await _nz_group(db)
+    try:
+        return await nz.preview(db, uuid)
+    except Exception as e:
+        raise _nz_error(e) from None
+
+
+@router.post("/nodezero/apply")
+async def nodezero_apply(body: NodeZeroApply, u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """Remove the stale addresses and any unknown ones ticked in `remove`, then authorize the current ones. Audited."""
+    from api.core import nodezero_sync as nz
+    uuid = await _nz_group(db)
+    try:
+        out = await nz.apply(db, uuid, body.remove, u.username, str(u.id))
+    except Exception as e:
+        await db.rollback()
+        raise _nz_error(e) from None
+    await db.commit()
+    return out
 
 
 _ROW_KEY = re.compile(r"^[a-z]{2,8}:[A-Za-z0-9:./-]{1,160}$")

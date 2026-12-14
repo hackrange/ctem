@@ -9,7 +9,7 @@
     <h1 class="page-header__title">External IP Addresses</h1>
     <p class="page-header__sub">External Attack Surface (EAS). Every public address and internet-facing name: the cloud connectors, FortiGate WAN links (live), the ranges you add, and the addresses several people go out from now (offices)</p>
   </div>
-  <button type="button" class="btn btn--ghost btn--sm" id="as-edit" aria-expanded="false" aria-controls="as-manage as-outside" hidden>Edit settings</button>
+  <button type="button" class="btn btn--ghost btn--sm" id="as-edit" aria-expanded="false" aria-controls="as-manage as-outside as-nz" hidden>Edit settings</button>
 </div>
 
 <div class="summary-grid" id="as-cards"></div>
@@ -24,6 +24,58 @@
       <button type="button" class="btn btn--primary" id="as-add">Add ranges</button>
       <span id="as-msg" class="text-sm" role="status"></span>
     </div>
+  </div>
+</div>
+
+<div class="panel" id="as-nz" hidden>
+  <div class="panel__header"><h2 class="panel__title">NodeZero</h2></div>
+  <div style="padding:12px 16px;border-bottom:1px solid var(--border)">
+    <h3 style="margin:0 0 4px;font-size:1rem">CTEM's groups in NodeZero</h3>
+    <p class="text-sm text-muted">CTEM creates its own NodeZero asset groups, one per source, and keeps each equal to that source's current addresses:
+      new addresses are added, ones no longer ours are removed, and the ones NodeZero finds are authorized for pentesting when its rules allow.
+      An address added to these groups by hand in NodeZero is removed at the next sync. A source with no current addresses leaves its group as it is.
+      Nothing is deleted from NodeZero's inventory, and your other groups aren't touched.</p>
+    <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nzm-enabled"> Keep CTEM's groups in NodeZero</label>
+    <div id="nzm-sources" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px"></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+      <label for="nzm-every" class="text-sm">Run automatically</label>
+      <select id="nzm-every" class="form-input" style="width:auto"><option value="0">Off (run by hand)</option><option value="6">Every 6 hours</option>
+        <option value="12">Every 12 hours</option><option value="24">Once a day</option></select>
+      <label for="nzm-hour" class="text-sm">starting at</label>
+      <select id="nzm-hour" class="form-input" style="width:auto"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select><span class="text-sm text-muted">UTC</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+      <button type="button" class="btn btn--primary" id="nzm-save">Save</button>
+      <button type="button" class="btn btn--ghost" id="nzm-preview">Preview and sync now</button>
+      <span id="nzm-msg" class="text-sm" role="status"></span>
+    </div>
+    <div id="nzm-last" class="text-sm text-muted" style="margin-top:6px"></div>
+    <div id="nzm-plan" style="margin-top:12px" hidden></div>
+  </div>
+  <div style="padding:12px 16px">
+    <h3 style="margin:0 0 4px;font-size:1rem">Clean up an existing group</h3>
+    <p class="text-sm text-muted">Keeps one of your own NodeZero asset group's IP scope current: addresses that were ours and have moved on (stale) are removed, and
+      addresses that are ours now are authorized for pentesting when NodeZero allows it. CTEM never adds an address, never deauthorizes, and doesn't touch
+      domains, NodeZero's inventory, schedules or other groups. Addresses CTEM has never known are left alone unless you tick them below.</p>
+    <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nz-enabled"> Sync this asset group</label>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+      <label for="nz-group" class="text-sm">Asset group</label>
+      <select id="nz-group" class="form-input" style="width:auto;min-width:240px"></select>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+      <label for="nz-every" class="text-sm">Run automatically</label>
+      <select id="nz-every" class="form-input" style="width:auto"><option value="0">Off (run by hand)</option><option value="6">Every 6 hours</option>
+        <option value="12">Every 12 hours</option><option value="24">Once a day</option></select>
+      <label for="nz-hour" class="text-sm">starting at</label>
+      <select id="nz-hour" class="form-input" style="width:auto"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select><span class="text-sm text-muted">UTC</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+      <button type="button" class="btn btn--primary" id="nz-save">Save</button>
+      <button type="button" class="btn btn--ghost" id="nz-preview">Preview and run now</button>
+      <span id="nz-msg" class="text-sm" role="status"></span>
+    </div>
+    <div id="nz-last" class="text-sm text-muted" style="margin-top:6px"></div>
+    <div id="nz-plan" style="margin-top:12px" hidden></div>
   </div>
 </div>
 
@@ -91,4 +143,5 @@
 {% block extra_scripts %}
 <script src="{{ static('js/data_table.js') }}"></script>
 <script src="{{ static('js/attack_surface.js') }}"></script>
+<script src="{{ static('js/attack_surface_nodezero.js') }}"></script>
 {% endblock %}
