@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.113.0] - 2026-12-14
+
+### Fixed
+- NodeZero internet exploits: on an address several assets share, as behind a CDN, no host name NodeZero gives decides which asset gets the finding. This now covers the host name on an external pentest's weakness as well as the Rapid Response label, because NodeZero can attach either one to any site behind the address. The exposure is keyed by the address, so the same vulnerability reported by both an external pentest and a Rapid Response opens one Cyber Incident, not two.
+- NodeZero internet exploits: results NodeZero itself words as "Possibly Affected" or "Inconclusive" no longer become findings or critical Cyber Incidents, even when NodeZero marks them as having proof.
+
 ## [1.112.0] - 2026-12-14
 
 ### Fixed

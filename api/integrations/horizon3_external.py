@@ -39,6 +39,10 @@ RR_ASSETS = """query q($page_input: PageInput) { rapid_response_assets_page(page
   rapid_response_assets { uuid asset_name exposure_status is_external exposure_opened_at status_changed_at } } }"""
 
 
+# NodeZero's own wording for a result it couldn't confirm ("PHP Possibly Affected by ... (Inconclusive)")
+_UNSURE = re.compile(r"\b(inconclusive|possibly affected|potentially affected)\b", re.I)
+
+
 def _dt(v) -> datetime | None:
     try:
         t = datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
@@ -90,12 +94,11 @@ async def collect(conn, client, ops: list[dict], since: datetime) -> list[dict]:
         for w in await conn._pages(client, PROVED_WEAK, "weaknesses_page", "weaknesses", {"op_id": op["op_id"]},
                                    cap=50, page_extra=PROVED):
             vid = str(w.get("vuln_id") or "")[:200]
-            ip, host = w.get("ip"), _host(w.get("host_name"))
-            label = not host
-            host = host or split_asset(w.get("affected_asset_text") or "")[1]
+            ip, host = w.get("ip"), _host(w.get("host_name")) or split_asset(w.get("affected_asset_text") or "")[1]
+            if _UNSURE.search(str(w.get("vuln_name") or "")):
+                continue   # NodeZero's own "Possibly Affected ... (Inconclusive)": a lead, not a proven exploit
             if vid and w.get("has_proof") and (public(ip) or host):
-                out.append({"host": host, "ip": ip if public(ip) else None, "label": label and bool(host),
-                            "vuln_id": vid, "cve": _cve(vid, w.get("vuln_aliases")),
+                out.append({"host": host, "ip": ip if public(ip) else None, "vuln_id": vid, "cve": _cve(vid, w.get("vuln_aliases")),
                             "title": str(w.get("vuln_name") or vid)[:300], "at": _dt(w.get("created_at")) or _dt(op.get("launched_at")),
                             "via": "external pentest", "what": str(op.get("name") or "External pentest")[:200]})
     responses = await conn._pages(client, RESPONSES, "rapid_responses_page", "rapid_responses", {}, cap=20)
@@ -110,7 +113,7 @@ async def collect(conn, client, ops: list[dict], since: datetime) -> list[dict]:
                 continue
             ip, host = split_asset(a.get("asset_name"))
             if public(ip) or host:
-                out.append({"host": host, "ip": ip if public(ip) else None, "label": bool(host), "vuln_id": vid, "cve": _cve(vid),
+                out.append({"host": host, "ip": ip if public(ip) else None, "vuln_id": vid, "cve": _cve(vid),
                             "title": str(r.get("name") or vid)[:300], "at": _dt(a.get("exposure_opened_at")) or _dt(a.get("status_changed_at")),
                             "via": "Rapid Response", "what": str(r.get("name") or "Rapid Response")[:200]})
     return out
@@ -181,12 +184,14 @@ async def behind(db, host: str | None, ip: str | None, cve: str | None, vid: str
 
 
 async def _trusted(db, e: dict) -> dict:
-    """NodeZero labels an address with one host name ("203.0.113.10 (portal.example.com)"). On an address several assets
-    share (a CDN's), that name can belong to any of the sites behind it, so it is kept only to show ("labelled"), never
-    to match: the server is then found by what doesn't depend on it (its own address, or the same vulnerability open)."""
+    """NodeZero names an address with one host name, in a Rapid Response label ("203.0.113.10 (portal.example.com)")
+    and in a weakness's host name alike. On an address several assets share (a CDN's), that name can belong to any of
+    the sites behind it, so it is kept only to show ("labelled"), never to match: the server is then found by what
+    doesn't depend on it (its own address, or the same vulnerability open), and the exposure is keyed by the address,
+    so both NodeZero sources open one incident."""
     from api.core.encryption import search_hash
     from api.models.device import Device
-    if not (e.get("label") and e.get("host") and e.get("ip")):
+    if not (e.get("host") and e.get("ip")):
         return e
     h = search_hash(e["ip"])
     held = (await db.execute(select(func.count()).select_from(Device).where(or_(Device.ip_hash == h, Device.public_ip_hash == h)))).scalar_one()
