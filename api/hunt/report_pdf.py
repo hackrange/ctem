@@ -1,5 +1,5 @@
-"""A Threat Hunt finding as a PDF incident report: the organization's logo, the story told in order (not wide tables),
-the attack map drawn in, and evidence as wrapped cards, so nothing runs off the page. ReportLab only: nothing is
+"""The shared PDF engine of the reports (alert, case, after-action, vulnerability, SLA, priority): fonts, the logo,
+page bands and styles. A finding's own report is api/hunt/finding_report.py. ReportLab only: nothing is
 fetched (the logo is the stored branding image), and every piece of text is escaped before it becomes markup."""
 from __future__ import annotations
 
@@ -7,16 +7,14 @@ import base64
 import html
 import io
 import os
-from collections import Counter
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, Table  # noqa: F401 -- Table: the class the reports' width tests watch
 
-from api.core.attack_map import drawing
 
 PAGE_W, PAGE_H = letter
 MARGIN = 0.65 * inch
@@ -132,128 +130,8 @@ def _pages(logo, light_logo, label: str, accent: str, footer: str, font: str, bo
     return first, later
 
 
-def build(issue: dict, result: dict, meta: dict) -> bytes:
-    """meta: report_id, generated, prepared_by, app_title, org_name, accent_color, logo_url (on the dark band),
-    light_logo_url (the page headers), graph."""
-    font, bold, mono, uni = _fonts()
-    r = _Report(uni, (font, bold, mono))
-    s = r.s
-    accent = colors.HexColor(meta["accent_color"])
-    sev = (issue.get("severity") or "medium").lower()
-    sep = " &nbsp;·&nbsp; " if uni else " | "
-    story = [Spacer(1, BAND_H - 0.35 * inch), r.p(issue.get("title"), "title", 300),
-             Paragraph(sep.join([f'<font color="{SEV.get(sev, "#5f6b7a")}"><b>{r.t(sev.upper())}</b></font>',
-                                 f'Report {r.t(meta["report_id"])}', f'Generated {r.t(meta["generated"])}',
-                                 f'Prepared by {r.t(meta["prepared_by"])}', "Confidential"]), s["meta"])]
-    if issue.get("window_label"):
-        story.append(r.p(f"Incident window: {issue['window_label']}", "meta"))
-    who = issue.get("involved") or {}
-    timeline = [t for t in issue.get("timeline") or [] if isinstance(t, dict)]
-    by_source = Counter(str(t.get("source") or "Other") for t in timeline).most_common()
-    kpis = [("Severity", sev.capitalize()), ("Confidence", str(issue.get("confidence") or "").capitalize()),
-            ("Steps seen", str(len(timeline))), ("Sources agreeing", str(len(by_source))),
-            ("Assets involved", str(sum(len(who.get(k) or []) for k in ("hosts", "users", "ips"))))]
-    kt = Table([[[r.p(k, "small"), r.p(v, "kpi")] for k, v in kpis]], colWidths=[FRAME_W / 5] * 5)
-    kt.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("INNERGRID", (0, 0), (-1, -1), 0.6, LINE),
-                            ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 6),
-                            ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
-    story += [Spacer(1, 10), kt, r.p("EXECUTIVE SUMMARY", "h2")]
-    box = Table([[r.p(issue.get("what_happened"))]], colWidths=[FRAME_W])
-    box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), SOFT), ("LINEBEFORE", (0, 0), (0, -1), 3, accent),
-                             ("LEFTPADDING", (0, 0), (-1, -1), 12), ("TOPPADDING", (0, 0), (-1, -1), 8),
-                             ("BOTTOMPADDING", (0, 0), (-1, -1), 10)]))
-    story.append(box)
-    if issue.get("why_it_matters"):
-        story += [r.p("WHY IT MATTERS", "h2"), r.p(issue["why_it_matters"])]
-    g = meta.get("graph")
-    if g and g.get("nodes"):
-        width = FRAME_W
-        if g["h"] * width / (g["w"] + 40) > 4.6 * inch:   # a tall map is made narrower so it stays on one page
-            width = 4.6 * inch * (g["w"] + 40) / g["h"]
-        story.append(KeepTogether([r.p("ATTACK PATH", "h2"), drawing(g, min(width, FRAME_W), font, bold),
-                                   r.p("Accounts and addresses on the left, then the computers, then each step in order. "
-                                       "Red marks the path of the attack.", "small")]))
-    _unfolded(story, r, timeline, by_source, accent, sev)
-    story += [r.p("WHO AND WHAT WAS INVOLVED", "h2")] + [
-        Paragraph(f"<b>{label}:</b> {r.t(', '.join(str(x) for x in who.get(k) or []) or 'none')}", s["body"])
-        for label, k in (("Computers", "hosts"), ("Accounts", "users"), ("Addresses", "ips"))]
-    if issue.get("attack"):
-        story.append(r.p("ATTACK TECHNIQUES (MITRE ATT&CK)", "h2"))
-        att = ParagraphStyle("att", parent=s["body"], spaceAfter=4)
-        story += [Paragraph(f'<b>{r.t(a.get("id"))}</b> {r.t(a.get("name"))}<br/><font color="#5f6b7a">{r.t(a.get("plain"))}</font>', att)
-                  for a in issue["attack"] if isinstance(a, dict)]
-    if issue.get("what_to_do"):
-        story.append(r.p("RECOMMENDED ACTIONS", "h2"))
-        mark = "☐" if uni else "[ ]"
-        todo = ParagraphStyle("todo", parent=s["body"], leftIndent=16, firstLineIndent=-16, spaceAfter=4)
-        story += [Paragraph(f"{mark}&nbsp; {r.t(x)}", todo) for x in issue["what_to_do"]]
-    _appendix(story, r, issue, result)
-    dot = "  ·  " if uni else " | "
-    footer = r.plain(dot.join([f"{meta['app_title']} Threat Hunt", f"Report {meta['report_id']}", "Confidential"]))
-    label = r.plain("Cyber security incident report" + (dot + meta["org_name"] if meta.get("org_name") else ""))
-    first, later = _pages(_logo(meta.get("logo_url")), _logo(meta.get("light_logo_url")), label, meta["accent_color"], footer, font, bold)
-    out = io.BytesIO()
-    doc = SimpleDocTemplate(out, pagesize=letter, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=0.7 * inch,
-                            bottomMargin=0.7 * inch, title=f"Incident report {meta['report_id']}", author=r.plain(meta["app_title"]),
-                            subject=r.plain(str(issue.get("title") or "")[:200]), creator="open-ctem")
-    doc.build(story, onFirstPage=first, onLaterPages=later)
-    return out.getvalue()
-
-
-def _unfolded(story: list, r: _Report, timeline: list[dict], by_source: list, accent, sev: str) -> None:
-    """The steps as a numbered story line, then how much each source saw."""
-    if not timeline:
-        return
-    s = r.s
-    story.append(r.p("HOW IT UNFOLDED", "h2"))
-    num = ParagraphStyle("n", parent=s["cell"], textColor=colors.white, alignment=1)
-    for n, t in enumerate(timeline, 1):
-        lookup = f" &nbsp; evidence #{r.t(t['lookup'])}" if t.get("lookup") else ""
-        head = Paragraph(f'<b>{r.t(t.get("time") or "Time unknown")}</b> <font color="#5f6b7a">&nbsp; {r.t(t.get("source"))}{lookup}</font>',
-                         s["cell"])
-        row = Table([[Paragraph(f"<b>{n}</b>", num), [head, Spacer(1, 2), r.p(t.get("what"))]]],
-                    colWidths=[0.32 * inch, FRAME_W - 0.32 * inch])
-        row.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, 0), accent if n < len(timeline) else colors.HexColor(SEV.get(sev, "#c62828"))),
-                                 ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (1, 0), (1, 0), 10),
-                                 ("LINEBELOW", (1, 0), (1, 0), 0.5, LINE), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
-        story += [KeepTogether(row), Spacer(1, 4)]
-    top = max([c for _, c in by_source] or [1])
-    rows = []
-    for name, count in by_source:
-        bar = Table([[""]], colWidths=[max(4, (FRAME_W - 2.4 * inch - 12) * count / top)], rowHeights=[9])   # inside the cell's padding
-        bar.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), accent)]))
-        rows.append([r.p(name, "cell", 60), bar, r.p(str(count), "cell")])
-    bt = Table(rows, colWidths=[1.8 * inch, FRAME_W - 2.4 * inch, 0.6 * inch])
-    bt.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (1, 0), (1, -1), "LEFT")]))
-    story.append(KeepTogether([r.p("EVIDENCE BY SOURCE", "h2"), bt]))
-
-
-def _appendix(story: list, r: _Report, issue: dict, result: dict) -> None:
-    """Each evidence search as a card: what it was, the search, and its first rows as wrapped field: value lines."""
-    lookups = result.get("lookups") or []
-    picked = [(n, lookups[n - 1]) for n in issue.get("lookups") or [] if isinstance(n, int) and 0 < n <= len(lookups)]
-    if not picked:
-        return
-    story.append(r.p("APPENDIX: EVIDENCE", "h2"))
-    for n, lk in picked:
-        window = f" &nbsp; {r.t(lk['window_label'])}" if lk.get("window_label") else ""
-        head = [Paragraph(f'<b>#{n} {r.t(lk.get("title"), 200)}</b> <font color="#5f6b7a">&nbsp; {r.t(lk.get("source_label"))}'
-                          f' &nbsp; {r.t(lk.get("count", 0))} rows{window}</font>', r.s["body"])]
-        if lk.get("spl"):
-            head.append(Paragraph(r.t(lk["spl"], 2000), r.s["mono"]))
-        story.append(KeepTogether(head))
-        cols = [str(c) for c in lk.get("columns") or [] if c != "alert_page"]   # a link only works in CTEM
-        for row in (lk.get("rows") or [])[:ROWS_SHOWN]:
-            if not isinstance(row, dict):
-                continue
-            pairs = [[r.p(c, "small", 60), r.p(row.get(c), "cell", CELL_MAX)] for c in cols if row.get(c) not in (None, "")]
-            if not pairs:
-                continue
-            card = Table(pairs, colWidths=[1.45 * inch, FRAME_W - 1.45 * inch - 4])
-            card.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("BACKGROUND", (0, 0), (0, -1), SOFT),
-                                      ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 3),
-                                      ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
-            story += [Spacer(1, 5), card]
-        if (lk.get("count") or 0) > ROWS_SHOWN:
-            story.append(r.p(f"First {ROWS_SHOWN} of {lk['count']} rows; the full set is in CTEM.", "small"))
-        story.append(Spacer(1, 10))
+def build(issue: dict, result: dict, meta: dict, narrative: dict | None = None) -> bytes:
+    """A finding's report: the formal finding report (api/hunt/finding_report.py). This module keeps the shared
+    fonts, logo, page bands and styles the alert, case, vulnerability and SLA reports use."""
+    from api.hunt.finding_report import build as finding
+    return finding(issue, result, meta, narrative)

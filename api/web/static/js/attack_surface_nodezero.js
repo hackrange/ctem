@@ -1,4 +1,4 @@
-// External IP Addresses > Edit settings > NodeZero scope sync (api/core/nodezero_sync.py). Shown only when the server says
+// External IP Addresses > Edit settings > NodeZero cleanup (api/core/nodezero_cleanup.py). Shown only when the server says
 // the Horizon3 integration is on; the server checks the permission, decides what is stale and audits every change.
 (() => {
   'use strict';
@@ -6,6 +6,7 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const when = v => (v ? new Date(v).toLocaleString() : '');
+  const n = v => esc(String(v ?? 0));
   let loaded = false, available = false;
 
   async function send(url, method, body) {
@@ -22,9 +23,10 @@
 
   function lastLine(l) {
     if (!l || !l.at) return 'Not run yet.';
-    if (l.error) return `Last run ${when(l.at)}${l.daily ? ' (timer)' : ''}: skipped. ${l.error}`;
-    return `Last run ${when(l.at)} by ${l.by}: removed ${(l.removed || []).length} stale, authorized ${l.authorized || 0}, ${l.kept} kept`
-      + (l.verified === false ? '. NodeZero’s list didn’t match afterward: check the group in NodeZero.' : '.');
+    if (l.error) return `Last run ${when(l.at)}${l.daily || l.timed ? ' (timer)' : ''}: skipped. ${l.error}`;
+    if (l.removed_from_scopes === undefined) return `Last run ${when(l.at)} by ${l.by} (the earlier one-group cleanup).`;
+    return `Last run ${when(l.at)} by ${l.by}: ${l.removed_from_scopes} stale entries removed from scopes, ${l.deauthorized} deauthorized, `
+      + `${l.deleted} deleted from the inventory, ${l.authorized} current authorized.` + ((l.notes || []).length ? ' ' + l.notes.join(' ') : '');
   }
 
   async function load() {
@@ -34,62 +36,83 @@
     if (!available) return;
     const s = d.settings || {};
     $('nz-enabled').checked = !!s.enabled;
+    $('nz-unknown').checked = !!s.unknown_stale;
+    $('nz-inventory').checked = !!s.inventory;
+    const picked = new Set(s.groups || []);
+    $('nz-groups').innerHTML = (d.groups || []).map(g => `<label class="text-sm"><input type="checkbox" class="nz-group" value="${esc(g.uuid)}"`
+      + `${picked.has(g.uuid) ? ' checked' : ''}> ${esc(g.name)} <span class="text-muted">(${n(g.ips)})</span></label>`).join('')
+      || '<span class="text-sm text-muted">NodeZero has no other asset groups.</span>';
+    syncAll();
     $('nz-every').value = String(s.every || 0);
     $('nz-hour').value = String(s.hour ?? 5);
-    $('nz-group').innerHTML = '<option value="">Pick an asset group</option>' + (d.groups || []).map(g =>
-      `<option value="${esc(g.uuid)}"${g.uuid === s.group_uuid ? ' selected' : ''}>${esc(g.name)} (${esc(String(g.ips))} IPs in scope)</option>`).join('');
     $('nz-last').textContent = lastLine(d.last);
     if (window.NodeZeroGroups) window.NodeZeroGroups.fill(d);
   }
 
+  const boxes = () => [...document.querySelectorAll('#nz-groups .nz-group')];
+  function syncAll() {
+    const b = boxes();
+    $('nz-all').checked = b.length > 0 && b.every(x => x.checked);
+    $('nz-all').indeterminate = b.some(x => x.checked) && !$('nz-all').checked;
+  }
+  $('nz-all').addEventListener('change', e => { boxes().forEach(x => { x.checked = e.target.checked; }); });
+  $('nz-groups').addEventListener('change', syncAll);
+
   function plan(p) {
     const stale = p.stale || [], unknown = p.unknown || [], auth = p.authorize || [];
-    const row = (x, box) => `<tr>${box ? `<td><input type="checkbox" class="nz-pick" value="${esc(x.entry)}" aria-label="Remove ${esc(x.entry)}"></td>` : ''}
-      <td class="text-mono">${esc(x.entry)}</td><td>${esc(x.was || x.why || '')}</td><td>${esc(x.last_seen ? when(x.last_seen) : '')}</td></tr>`;
+    const where = x => [x.inventory ? 'Assets > IPs' : '', ...(x.groups || [])].filter(Boolean).join(', ');
+    const row = (x, box) => `<tr>${box ? `<td>${x.via_domain ? '' : `<input type="checkbox" class="nz-pick" value="${esc(x.entry)}" aria-label="Remove ${esc(x.entry)}"${p.unknown_stale ? ' checked disabled' : ''}>`}</td>` : ''}
+      <td class="text-mono">${esc(x.entry)}</td><td>${esc(x.via_domain ? 'Found through a domain: kept' : (x.was || x.why || ''))}</td>
+      <td>${esc(x.last_seen ? when(x.last_seen) : '')}</td><td class="text-sm">${esc(where(x))}</td></tr>`;
+    const head = box => `<thead><tr>${box ? '<th><input type="checkbox" id="nz-pick-all" aria-label="Tick all"></th>' : ''}<th>Address</th><th>Was</th><th>Last ours</th><th>In NodeZero</th></tr></thead>`;
     $('nz-plan').innerHTML = `
-      <p class="text-sm"><strong>${esc(p.group.name)}</strong>: ${esc(String(p.total))} entries in scope. ${esc(String((p.current || []).length))} are ours now,
-        <strong>${esc(String(stale.length))} stale</strong> (will be removed), ${esc(String(unknown.length))} CTEM has never known (kept unless you tick them).
-        ${esc(String(auth.length))} of ours will be authorized${p.not_allowed ? `; ${esc(String(p.not_allowed))} can't be, by NodeZero's rules` : ''}.</p>
-      ${stale.length ? `<details open><summary class="text-sm">Stale: will be removed (${esc(String(stale.length))})</summary>
-        <table class="data-table no-cards"><thead><tr><th>Address</th><th>Was</th><th>Last ours</th></tr></thead><tbody>${stale.map(x => row(x, false)).join('')}</tbody></table></details>` : ''}
-      ${unknown.length ? `<details><summary class="text-sm">Never known to CTEM: tick any to remove too (${esc(String(unknown.length))})</summary>
+      <p class="text-sm">The ticked parts of NodeZero hold <strong>${n(p.total)}</strong> addresses (${p.with_inventory ? `${n(p.inventory)} in Assets &gt; IPs, ` : ''}scopes of ${n(p.groups)} groups).
+        ${n(p.current)} are ours now. <strong>${n(stale.length)} stale</strong> (removed, deauthorized and deleted).
+        ${n(unknown.length)} CTEM has never known (${p.unknown_stale ? 'counted as stale, except those found through a domain' : 'kept unless you tick them'}).
+        ${n(auth.length)} of ours will be authorized${p.not_allowed ? `; ${n(p.not_allowed)} can't be, by NodeZero's rules` : ''}.</p>
+      ${stale.length ? `<details open><summary class="text-sm">Stale (${n(stale.length)})</summary>
+        <table class="data-table no-cards">${head(false)}<tbody>${stale.map(x => row(x, false)).join('')}</tbody></table></details>` : ''}
+      ${unknown.length ? `<details${p.unknown_stale ? ' open' : ''}><summary class="text-sm">Never known to CTEM (${n(unknown.length)})</summary>
         <p class="text-sm text-muted">These may be systems CTEM doesn't track. Remove only addresses you know are no longer yours.</p>
-        <table class="data-table no-cards"><thead><tr><th><input type="checkbox" id="nz-pick-all" aria-label="Tick all"></th><th>Address</th><th>Why</th><th></th></tr></thead><tbody>${unknown.map(x => row(x, true)).join('')}</tbody></table></details>` : ''}
+        <table class="data-table no-cards">${head(true)}<tbody>${unknown.map(x => row(x, true)).join('')}</tbody></table></details>` : ''}
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
-        <button type="button" class="btn btn--primary" id="nz-apply"${stale.length || auth.length ? '' : ' disabled'}>Remove stale and authorize</button>
+        <button type="button" class="btn btn--primary" id="nz-apply"${p.will_remove || auth.length ? '' : ' disabled'}>Clean up and authorize</button>
         <span class="text-sm text-muted">NodeZero is changed only when you click this.</span></div>`;
     $('nz-plan').hidden = false;
     $('nz-plan').addEventListener('change', e => {
-      if (e.target.id === 'nz-pick-all') $('nz-plan').querySelectorAll('.nz-pick').forEach(b => { b.checked = e.target.checked; });
-      const n = $('nz-plan').querySelectorAll('.nz-pick:checked').length;
-      $('nz-apply').disabled = !(stale.length || auth.length || n);
+      if (e.target.id === 'nz-pick-all') $('nz-plan').querySelectorAll('.nz-pick:not(:disabled)').forEach(b => { b.checked = e.target.checked; });
+      const picked = $('nz-plan').querySelectorAll('.nz-pick:checked').length;
+      $('nz-apply').disabled = !(p.will_remove || auth.length || picked);
     });
     $('nz-apply').addEventListener('click', async () => {
-      const picked = [...$('nz-plan').querySelectorAll('.nz-pick:checked')].map(b => b.value);
-      const n = stale.length + picked.length;
-      if (!confirm(`Remove ${n} address${n === 1 ? '' : 'es'} from "${p.group.name}" in NodeZero and authorize ${auth.length}?`)) return;
+      const picked = [...$('nz-plan').querySelectorAll('.nz-pick:checked:not(:disabled)')].map(b => b.value);
+      const gone = p.will_remove + picked.length;
+      if (!confirm(`Remove ${gone} address${gone === 1 ? '' : 'es'} from NodeZero (scopes, authorization and Assets > IPs) and authorize ${auth.length}?`)) return;
       const btn = $('nz-apply');
       btn.disabled = true;
+      say('Cleaning up NodeZero...');
       try {
-        const out = await send(`${API}/apply`, 'POST', { remove: [...stale.map(x => x.entry), ...picked] });
-        say(`Done: removed ${out.removed.length}, authorized ${out.authorized}, ${out.kept} kept.` + (out.verified ? '' : ' NodeZero’s list didn’t match afterward: check the group.'), !out.verified);
+        const out = await send(`${API}/apply`, 'POST', { remove: picked });
+        say('Done.');
         $('nz-last').textContent = lastLine(out);
         $('nz-plan').hidden = true;
       } catch (e) { say(e.message, true); btn.disabled = false; }
     });
   }
 
+  const save = () => send(API, 'PUT', { enabled: $('nz-enabled').checked, unknown_stale: $('nz-unknown').checked, inventory: $('nz-inventory').checked,
+        groups: boxes().filter(x => x.checked).map(x => x.value),
+        every: Number($('nz-every').value), hour: Number($('nz-hour').value) });
   $('nz-save').addEventListener('click', async () => {
     try {
-      await send(API, 'PUT', { enabled: $('nz-enabled').checked, group_uuid: $('nz-group').value || null,
-        every: Number($('nz-every').value), hour: Number($('nz-hour').value) });
+      await save();
       say('Saved.');
     } catch (e) { say(e.message, true); }
   });
   $('nz-preview').addEventListener('click', async () => {
     const btn = $('nz-preview');
-    btn.disabled = true; say('Reading NodeZero...');
-    try { plan(await send(`${API}/preview`, 'GET')); say(''); } catch (e) { say(e.message, true); }
+    btn.disabled = true; say('Saving and reading NodeZero...');
+    try { await save(); plan(await send(`${API}/preview`, 'GET')); say(''); } catch (e) { say(e.message, true); }
     finally { btn.disabled = false; }
   });
 
@@ -119,8 +142,8 @@
   }
   const say = (t, bad) => { const m = $('nzm-msg'); m.style.color = bad ? 'var(--severity-critical)' : ''; m.textContent = t; };
   const lastLine = l => (!l || !l.at) ? 'Not synced yet.'
-    : `Last sync ${new Date(l.at).toLocaleString()} by ${l.by}: ` + (l.groups || []).map(g => `${g.group} +${g.added} -${g.removed}, ${g.authorized} authorized`
-      + (g.waiting ? `, ${g.waiting} waiting for NodeZero to find them` : '') + (g.note ? ` (${g.note})` : '') + (g.verified === false ? ' (check it in NodeZero)' : '')).join('; ');
+    : `Last sync ${new Date(l.at).toLocaleString()} by ${l.by}: ` + (l.groups || []).map(g => `${g.group} +${g.added} -${g.removed}`
+      + (g.note ? ` (${g.note})` : '') + (g.verified === false ? ' (check it in NodeZero)' : '')).join('; ') + `; ${l.authorized || 0} authorized.`;
 
   window.NodeZeroGroups = {
     fill(d) {

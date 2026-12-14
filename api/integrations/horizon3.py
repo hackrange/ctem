@@ -57,20 +57,6 @@ _TPL_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 _SCOPE_RE = re.compile(r"^[0-9a-fA-F:./, ]{1,200000}$")
 
 
-# The second (user, 2026-12-14): authorize that group's IPs that CTEM confirms are ours now, by their HostTabXop ids
-AUTHORIZE_WRITE = ("mutation ctem_authorize($host_tab_xop_uuids: [String!]!) "
-                   "{ authorize_ips(host_tab_xop_uuids: $host_tab_xop_uuids) { pentestable_entities { uuid is_authorized } } }")
-_XOP_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-fA-F:.]{3,45}$")
-MAX_AUTHORIZE = 100
-
-
-def authorize_write_ok(query: str, variables: dict) -> bool:
-    if query != AUTHORIZE_WRITE or not isinstance(variables, dict) or set(variables) != {"host_tab_xop_uuids"}:
-        return False
-    ids = variables["host_tab_xop_uuids"]
-    return isinstance(ids, list) and 0 < len(ids) <= MAX_AUTHORIZE and all(isinstance(x, str) and _XOP_RE.match(x) for x in ids)
-
-
 # The third (user, 2026-12-14): create CTEM's own asset groups, one per source, with their current addresses
 CREATE_WRITE = ("mutation ctem_create_group($schedule_op_form: ScheduleOpFormInput!) { create_asset_group(schedule_op_form: $schedule_op_form) "
                 "{ asset_group { uuid name op_template_uuid op_series_uuid } } }")
@@ -87,6 +73,31 @@ def create_write_ok(query: str, variables: dict) -> bool:
         return False
     scope = form["op_param_max_scope"]
     return isinstance(scope, str) and bool(scope.strip(" ,")) and bool(_SCOPE_RE.match(scope))
+
+
+# The cleanup (user, 2026-12-14: stale addresses "removed, unauthorized and removed from the external ips"): set an
+# inventory IP's authorization (and nothing else), and delete stale inventory IPs, by their inventory ids
+INVENTORY_AUTH = ("mutation ctem_inventory_auth($input: [UpdateInventoryIpInput!]!) "
+                  "{ update_inventory_ips(input: $input) { uuid ip authorization_status } }")
+INVENTORY_DELETE = "mutation ctem_inventory_delete($uuids: [ID!]!) { delete_inventory_ips(uuids: $uuids) { deleted_count } }"
+_INV_ID = _TPL_UUID
+MAX_INVENTORY = 100
+
+
+def inventory_auth_ok(query: str, variables: dict) -> bool:
+    if query != INVENTORY_AUTH or not isinstance(variables, dict) or set(variables) != {"input"}:
+        return False
+    rows = variables["input"]
+    return (isinstance(rows, list) and 0 < len(rows) <= MAX_INVENTORY
+            and all(isinstance(r, dict) and set(r) == {"uuid", "authorization_status"} and _INV_ID.match(str(r["uuid"]))
+                    and r["authorization_status"] in ("authorized", "unauthorized") for r in rows))
+
+
+def inventory_delete_ok(query: str, variables: dict) -> bool:
+    if query != INVENTORY_DELETE or not isinstance(variables, dict) or set(variables) != {"uuids"}:
+        return False
+    ids = variables["uuids"]
+    return isinstance(ids, list) and 0 < len(ids) <= MAX_INVENTORY and all(isinstance(x, str) and _INV_ID.match(x) for x in ids)
 
 
 def scope_write_ok(query: str, variables: dict) -> bool:
@@ -152,13 +163,6 @@ class Horizon3Connector(BaseConnector):
             raise PermissionError("Horizon3: CTEM sends only the approved scope update")
         return await self._send(client, SCOPE_WRITE, v)
 
-    async def authorize(self, client, xop_ids: list[str]) -> dict:
-        """The second approved write (AUTHORIZE_WRITE), at most MAX_AUTHORIZE ids a call."""
-        v = {"host_tab_xop_uuids": list(xop_ids)}
-        if not authorize_write_ok(AUTHORIZE_WRITE, v):
-            raise PermissionError("Horizon3: CTEM sends only the approved authorization")
-        return await self._send(client, AUTHORIZE_WRITE, v)
-
     async def create_group(self, client, name: str, scope: str) -> dict:
         """The third approved write (CREATE_WRITE): one of CTEM's own groups, by its fixed name."""
         v = {"schedule_op_form": {"op_name": name, "op_type": "ExternalAssetDiscovery", "op_param_max_scope": scope}}
@@ -166,9 +170,24 @@ class Horizon3Connector(BaseConnector):
             raise PermissionError("Horizon3: CTEM creates only its own asset groups")
         return await self._send(client, CREATE_WRITE, v)
 
+    async def set_authorization(self, client, uuids: list[str], status: str) -> dict:
+        """Inventory IPs to authorized or unauthorized (INVENTORY_AUTH), at most MAX_INVENTORY a call."""
+        v = {"input": [{"uuid": u, "authorization_status": status} for u in uuids]}
+        if not inventory_auth_ok(INVENTORY_AUTH, v):
+            raise PermissionError("Horizon3: CTEM sends only the approved authorization change")
+        return await self._send(client, INVENTORY_AUTH, v)
+
+    async def delete_inventory(self, client, uuids: list[str]) -> dict:
+        """Stale inventory IPs deleted (INVENTORY_DELETE), at most MAX_INVENTORY a call."""
+        v = {"uuids": list(uuids)}
+        if not inventory_delete_ok(INVENTORY_DELETE, v):
+            raise PermissionError("Horizon3: CTEM deletes only stale inventory IPs")
+        return await self._send(client, INVENTORY_DELETE, v)
+
     async def _send(self, client, query: str, variables: dict | None = None) -> dict:
         if not ((query == SCOPE_WRITE and scope_write_ok(query, variables or {}))
-                or (query == AUTHORIZE_WRITE and authorize_write_ok(query, variables or {}))
+                or (query == INVENTORY_AUTH and inventory_auth_ok(query, variables or {}))
+                or (query == INVENTORY_DELETE and inventory_delete_ok(query, variables or {}))
                 or (query == CREATE_WRITE and create_write_ok(query, variables or {}))):
             read_only(query)
         for attempt in range(2):

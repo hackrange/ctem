@@ -34,7 +34,7 @@
     <p class="text-sm text-muted">CTEM creates its own NodeZero asset groups, one per source, and keeps each equal to that source's current addresses:
       new addresses are added, ones no longer ours are removed, and the ones NodeZero finds are authorized for pentesting when its rules allow.
       An address added to these groups by hand in NodeZero is removed at the next sync. A source with no current addresses leaves its group as it is.
-      Nothing is deleted from NodeZero's inventory, and your other groups aren't touched.</p>
+      Your other groups are cleaned only by the cleanup below.</p>
     <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nzm-enabled"> Keep CTEM's groups in NodeZero</label>
     <div id="nzm-sources" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px"></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
@@ -53,15 +53,20 @@
     <div id="nzm-plan" style="margin-top:12px" hidden></div>
   </div>
   <div style="padding:12px 16px">
-    <h3 style="margin:0 0 4px;font-size:1rem">Clean up an existing group</h3>
-    <p class="text-sm text-muted">Keeps one of your own NodeZero asset group's IP scope current: addresses that were ours and have moved on (stale) are removed, and
-      addresses that are ours now are authorized for pentesting when NodeZero allows it. CTEM never adds an address, never deauthorizes, and doesn't touch
-      domains, NodeZero's inventory, schedules or other groups. Addresses CTEM has never known are left alone unless you tick them below.</p>
-    <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nz-enabled"> Sync this asset group</label>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
-      <label for="nz-group" class="text-sm">Asset group</label>
-      <select id="nz-group" class="form-input" style="width:auto;min-width:240px"></select>
-    </div>
+    <h3 style="margin:0 0 4px;font-size:1rem">Clean up NodeZero</h3>
+    <p class="text-sm text-muted">Our public addresses change often. Across the asset groups and the IP inventory (Assets &gt; IPs) you tick,
+      addresses that are ours now are authorized for pentesting when NodeZero allows it. Addresses that were ours and have moved on (stale) are removed
+      from every group's scope, set to unauthorized and deleted from the inventory. Domains, CTEM's own groups and other settings aren't touched, and a
+      group's scope is never emptied.</p>
+    <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nz-enabled"> Clean up NodeZero</label>
+    <div class="text-sm" style="margin-top:8px"><strong>Clean up</strong>
+      <label style="margin-left:12px"><input type="checkbox" id="nz-all"> All groups</label></div>
+    <div id="nz-groups" style="display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:6px"></div>
+    <label class="text-sm" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="nz-inventory">
+      NodeZero's IP inventory (Assets &gt; IPs): deauthorize and delete stale addresses</label>
+    <label class="text-sm" style="display:flex;gap:6px;align-items:flex-start;margin-top:6px"><input type="checkbox" id="nz-unknown" style="margin-top:3px">
+      <span>Addresses CTEM has never known also count as stale. CTEM's address history starts with this release, so older addresses that moved on
+      show as never known. An address NodeZero found through a domain (a site hosted elsewhere) is never counted this way.</span></label>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
       <label for="nz-every" class="text-sm">Run automatically</label>
       <select id="nz-every" class="form-input" style="width:auto"><option value="0">Off (run by hand)</option><option value="6">Every 6 hours</option>

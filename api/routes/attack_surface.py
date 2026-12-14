@@ -213,9 +213,11 @@ async def outside_check_run(u: User = Depends(require("cloud.surface")), db: Asy
 class NodeZeroBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
-    group_uuid: str | None = Field(None, pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     every: Literal[0, 6, 12, 24] = 0
     hour: int = Field(5, ge=0, le=23)
+    unknown_stale: bool = False
+    inventory: bool = False
+    groups: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]] = Field(default_factory=list, max_length=100)
 
 
 class NodeZeroApply(BaseModel):
@@ -238,37 +240,36 @@ def _nz_error(e: Exception) -> HTTPException:
 
 @router.get("/nodezero")
 async def nodezero_get(_: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
-    """The NodeZero scope sync: offered only while the Horizon3 integration is on."""
+    """NodeZero settings: offered only while the Horizon3 integration is on."""
+    from api.core import nodezero_cleanup as cl
     from api.core import nodezero_sync as nz
     if not await nz.available(db):
         return {"available": False}
-    out = {"available": True, "settings": await nz.settings(db), "last": await nz.last(db),
-           "managed": {**await nz.managed_settings(db), "names": nz.SOURCES}, "managed_last": await nz.managed_last(db)}
     try:
-        out["groups"] = await nz.groups(db)
+        listed = await cl.listing(db)
     except Exception as e:
         raise _nz_error(e) from None
-    return out
+    return {"available": True, "settings": await cl.settings(db), "groups": listed, "last": await nz.last(db),
+            "managed": {**await nz.managed_settings(db), "names": nz.SOURCES}, "managed_last": await nz.managed_last(db)}
 
 
 @router.put("/nodezero")
 async def nodezero_put(body: NodeZeroBody, u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """The cleanup's settings: on or off, its timer, and whether addresses CTEM has never known count as stale."""
+    from api.core import nodezero_cleanup as cl
     from api.core import nodezero_sync as nz
     if not await nz.available(db):
         raise HTTPException(404)
-    if body.enabled and not body.group_uuid:
-        raise HTTPException(400, "Pick a NodeZero asset group")
-    name = None
-    if body.group_uuid:
-        try:
-            name = next((g["name"] for g in await nz.groups(db) if g["uuid"] == body.group_uuid), None)
-        except Exception as e:
-            raise _nz_error(e) from None
-        if name is None:
-            raise HTTPException(400, "That asset group isn't in NodeZero")
-    await nz.save(db, body.enabled, body.group_uuid, name, body.every, body.hour)
-    _audit(db, u, "attack_surface.nodezero_settings", body.group_uuid or "none",
-           f"NodeZero scope sync {'on' if body.enabled else 'off'}; group {name or 'none'}; {_nz_timer(body)}")
+    try:
+        names = {g["uuid"]: g["name"] for g in await cl.listing(db)}
+    except Exception as e:
+        raise _nz_error(e) from None
+    if any(g not in names for g in body.groups):
+        raise HTTPException(400, "One of those asset groups isn't in NodeZero")
+    await cl.save(db, body.enabled, body.every, body.hour, body.unknown_stale, body.groups, body.inventory)
+    _audit(db, u, "attack_surface.nodezero_settings", "nodezero",
+           (f"NodeZero cleanup {'on' if body.enabled else 'off'}; groups {', '.join(names[g] for g in body.groups) or 'none'}; "
+            f"inventory {'on' if body.inventory else 'off'}; never-known counts as stale {'on' if body.unknown_stale else 'off'}; {_nz_timer(body)}")[:300])
     await db.commit()
     return {"ok": True}
 
@@ -325,34 +326,29 @@ async def nodezero_groups_sync(u: User = Depends(require("cloud.surface")), db: 
     return out
 
 
-async def _nz_group(db: AsyncSession) -> str:
+@router.get("/nodezero/preview")
+async def nodezero_preview(_: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """What a cleanup would do, changing nothing: stale addresses, never-known ones, and current ones to authorize."""
+    from api.core import nodezero_cleanup as cl
     from api.core import nodezero_sync as nz
     if not await nz.available(db):
         raise HTTPException(404)
-    s = await nz.settings(db)
-    if not (s["enabled"] and s["group_uuid"]):
-        raise HTTPException(400, "Turn on the NodeZero scope sync and pick an asset group first")
-    return s["group_uuid"]
-
-
-@router.get("/nodezero/preview")
-async def nodezero_preview(_: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
-    """What a sync would do, changing nothing: stale addresses to remove, unknown ones to decide, IPs to authorize."""
-    from api.core import nodezero_sync as nz
-    uuid = await _nz_group(db)
     try:
-        return await nz.preview(db, uuid)
+        return await cl.preview(db)
     except Exception as e:
         raise _nz_error(e) from None
 
 
 @router.post("/nodezero/apply")
 async def nodezero_apply(body: NodeZeroApply, u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
-    """Remove the stale addresses and any unknown ones ticked in `remove`, then authorize the current ones. Audited."""
+    """Remove stale addresses from NodeZero's scopes, deauthorize and delete them from its inventory (with any never-known
+    ones ticked in `remove`), and authorize current ones. Audited."""
+    from api.core import nodezero_cleanup as cl
     from api.core import nodezero_sync as nz
-    uuid = await _nz_group(db)
+    if not await nz.available(db):
+        raise HTTPException(404)
     try:
-        out = await nz.apply(db, uuid, body.remove, u.username, str(u.id))
+        out = await cl.apply(db, u.username, str(u.id), picks=body.remove)
     except Exception as e:
         await db.rollback()
         raise _nz_error(e) from None

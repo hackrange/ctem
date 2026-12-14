@@ -197,7 +197,7 @@ function issueActions(idx, issue) {
   const t = huntStatus.tickets || {};
   const ticket = (method, label) => `<button type="button" class="btn btn--ghost btn--sm" data-ticket="${ref({ source: currentSource, issue: idx, method })}">${label}</button>`;
   return `<div class="issue-actions">
-    <a class="btn btn--primary btn--sm" href="${API}/hunt/report/${encodeURIComponent(currentSource)}/${idx}/pdf" download>Generate report (PDF)</a>
+    <button type="button" class="btn btn--primary btn--sm" data-report="${ref({ source: currentSource, issue: idx })}">Generate report (PDF)</button>
     <a class="btn btn--ghost btn--sm" target="_blank" rel="noopener" href="${API}/hunt/report/${encodeURIComponent(currentSource)}/${idx}">Open as a page</a>
     ${t.api ? ticket('api', 'Create ServiceNow ticket') : ''}${t.email ? ticket('email', 'Email ServiceNow') : ''}
     ${window.HuntSaved ? HuntSaved.issueButton(idx, issue) : ''}
@@ -282,7 +282,29 @@ document.addEventListener('click', e => {
   else if (b.dataset.copy) copy(reg[+b.dataset.copy], b);
   else if (b.dataset.profile) openProfile(reg[+b.dataset.profile]);
   else if (b.dataset.ticket) ticket(b);
+  else if (b.dataset.report) report(b);
 });
+
+// The finding report: the AI writes its summary, risk rating and plan first (kept, so later downloads are quick),
+// then the PDF downloads. Without AI the report is made from the finding's own words.
+async function report(b) {
+  const { source, issue } = reg[+b.dataset.report];
+  const base = `${API}/hunt/report/${encodeURIComponent(source)}/${issue}`;
+  const msg = b.closest('.issue-actions').querySelector('[data-ticket-msg]');
+  b.disabled = true;
+  msg.textContent = 'Writing the report (the AI drafts the summary and plan; up to a minute)...';
+  try {
+    const out = await api(`${base}/narrative`, { method: 'POST' });
+    msg.textContent = out.note || 'Report ready: downloading.';
+  } catch (e) { msg.textContent = `${e.message} The report uses the finding's own words.`; }
+  const a = document.createElement('a');
+  a.href = `${base}/pdf`;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  b.disabled = false;
+}
 $('hunt-query').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); startHunt(); }
 });

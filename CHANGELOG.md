@@ -7,6 +7,30 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.106.0] - 2026-12-14
+
+### Added
+- **Finding report.** Threat Hunt > Watch > **Generate report (PDF)** now builds a formal cyber security finding report:
+  - cover page with the report ID, severity, status and a document-control table;
+  - executive summary with key points, a risk rating and a 5×5 risk map (likelihood × impact), business impact and the top actions;
+  - the attack path on its own landscape page, filling the page;
+  - details and timeline, affected assets, MITRE ATT&CK, proof (the query and the rows behind it), a remediation plan with priority, timeframe and suggested owner, method, and sign-off;
+  - "Confidential: internal use only" and "Page N of M" on every page.
+- With an AI integration, the AI drafts the summary, ratings, business impact and plan from the finding with addresses masked. The draft is cached per version of the finding and labeled as AI-drafted. Without one, the ratings come from the finding's severity and confidence.
+- **NodeZero cleanup** (External IP Addresses > Edit settings > NodeZero, admins only, audited), replacing the one-group cleanup:
+  - tick any of NodeZero's asset groups (with a tick-all box) and, separately, its IP inventory (Assets > IPs);
+  - addresses that were ours and have moved on are removed from the ticked groups' scopes, set to unauthorized and deleted from the inventory, in that order;
+  - our current addresses there are authorized for pentesting where NodeZero allows it;
+  - an option counts addresses CTEM has never known as stale too, except ones NodeZero found through a domain;
+  - a group's scope is never emptied, CTEM's own groups and domains are never touched, and a timed run stops when it would remove more than half;
+  - "Preview and run now" saves the ticks first, so the preview shows exactly what will run. The earlier one-group setting carries over.
+
+### Changed
+- CTEM's own NodeZero groups authorize current addresses through NodeZero's inventory.
+
+### Fixed
+- When NodeZero no longer lists one of CTEM's own groups, the next sync creates it again instead of failing.
+
 ## [1.105.2] - 2026-12-14
 
 ### Fixed

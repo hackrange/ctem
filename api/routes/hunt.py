@@ -311,10 +311,24 @@ async def hunt_graph(source: str, index: int, current_user: User = Depends(requi
     return build(issue)
 
 
+@router.post("/report/{source}/{index}/narrative", include_in_schema=False)
+async def hunt_report_narrative(source: str, index: int, current_user: User = Depends(require("hunt.run")),
+                                db: AsyncSession = Depends(get_session)):
+    """Write the report's executive summary, risk rating and plan with AI (once per version of the finding; kept),
+    before the PDF is made. Says whether AI wrote it; the PDF falls back to the finding's own words either way."""
+    from api.hunt.handoff import load_issue
+    from api.hunt.report_ai import write
+    if not re.match(r"^[A-Za-z0-9-]{1,64}$", source):
+        raise HTTPException(404)
+    _, issue = await load_issue(db, source, index, _owner_of, str(current_user.id))
+    out = await write(db, issue)
+    return {"by": out.get("by"), "note": out.get("note")}
+
+
 @router.get("/report/{source}/{index}/pdf", include_in_schema=False)
 async def hunt_report_pdf(source: str, index: int, current_user: User = Depends(require("hunt.run")),
                           db: AsyncSession = Depends(get_session)):
-    """The incident report as a PDF: logo, story line, attack map, evidence cards (api/hunt/report_pdf.py)."""
+    """The finding report as a PDF (api/hunt/report_pdf.py), with the AI's narrative when Write report made one."""
     import asyncio
 
     from fastapi.responses import Response
@@ -325,9 +339,11 @@ async def hunt_report_pdf(source: str, index: int, current_user: User = Depends(
     if not re.match(r"^[A-Za-z0-9-]{1,64}$", source):
         raise HTTPException(404)
     result, issue = await load_issue(db, source, index, _owner_of, str(current_user.id))
+    from api.hunt.report_ai import cached
     meta = _report_meta(source, index, current_user, await _get_branding(db), issue)
-    pdf = await asyncio.to_thread(build, issue, result, meta)   # CPU work off the event loop
-    name = f"incident-report-{meta['report_id']}.pdf"
+    narrative = await cached(db, issue)
+    pdf = await asyncio.to_thread(build, issue, result, meta, narrative)   # CPU work off the event loop
+    name = f"finding-report-{meta['report_id']}.pdf"
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"',
                                                                 "Cache-Control": "no-store"})
 
