@@ -65,6 +65,9 @@ tr.is-picked td{background:var(--accent-dim)}
   <button type="button" class="btn btn--ghost btn--sm" id="vd-code-clear">Clear</button>
 </div>
 
+<!-- Owner, application and environment (Admin > Tag mapping), as on the Vulnerability Dashboard (static/js/owner_filters.js) -->
+<div class="filter-bar" id="fx-owner-row" role="group" aria-label="Filter by owner, application or environment" hidden></div>
+
 <section id="fx-detail" class="fx-detail" hidden aria-live="polite"></section>
 <div class="fx-sum" id="fx-sum" aria-live="polite"></div>
 
@@ -90,6 +93,16 @@ tr.is-picked td{background:var(--accent-dim)}
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{{ static('js/owner_filters.js') }}"></script>
 <script src="{{ static('js/vuln_dashboard_picks.js') }}"></script>
 <script src="{{ static('js/fixes.js') }}"></script>
+<script>
+// The dropdowns list what is on the open tab's assets; this page has no tag chips, so it only filters by a tag one of them shows
+(() => {
+  const ASSET = { infra: 'hosts', code: 'repositories' };
+  const tab = () => (document.querySelector('#fx-kind [aria-pressed="true"]') || { dataset: {} }).dataset.kind;
+  OwnerFilters.mount(document.getElementById('fx-owner-row'), { asset: () => ASSET[tab()] || '', strict: true });
+  document.getElementById('fx-kind').addEventListener('click', () => setTimeout(OwnerFilters.refresh, 0));
+})();
+</script>
 {% endblock %}

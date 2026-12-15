@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.116.1] - 2026-12-15
+
+### Fixed
+- **Fixes kept no owner filter.** Opening Fixes from a Vulnerability Dashboard tile or its All fixes link dropped the owner, application and environment choice, so the list counted every asset again. Fixes now has the same Filter by row, and the list, its counts and an open fix's vulnerabilities and assets count only assets with the chosen tags. As elsewhere, the filter only narrows what the viewer may see and an unknown tag is refused.
+
 ## [1.116.0] - 2026-12-15
 
 ### Added

@@ -36,7 +36,7 @@
   async function get(url) {
     const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: pending && pending.signal });
     if (r.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return null; }
-    if (r.status === 422 && VdPicks.query(kind, picks).length) return { stale: true };   // a pick from an old link
+    if (r.status === 422 && (VdPicks.query(kind, picks).length || OwnerFilters.query())) return { stale: true };   // a pick from an old link, or a tag that is gone
     if (!r.ok) throw new Error(r.status);
     return r.json();
   }
@@ -53,9 +53,12 @@
     if ($('fx-q').value.trim()) q.set('q', $('fx-q').value.trim());
     $('fx-rows').style.opacity = '.5';
     try {
-      const d = await get(`/api/v1/fixes?${q}`);
+      const d = await get(`/api/v1/fixes?${q}${OwnerFilters.query()}`);
       if (mine !== pending || !d) return;
-      if (d.stale) { VdPicks.clear(picks); pending = null; return load(); }   // no longer there, or not yours
+      if (d.stale) {   // no longer there, or not yours
+        VdPicks.clear(picks); pending = null;
+        return OwnerFilters.query() ? OwnerFilters.clear() : load();   // clearing the tags loads again
+      }
       VdPicks.fill(d.filters, picks);
       rows(d);
     } catch (e) {
@@ -97,7 +100,7 @@
     box.innerHTML = '<div class="text-muted text-sm">Loading...</div>';
     let d;
     try {
-      const r = await fetch(`/api/v1/fixes/detail?key=${encodeURIComponent(key)}`, { headers: { Accept: 'application/json' } });
+      const r = await fetch(`/api/v1/fixes/detail?key=${encodeURIComponent(key)}${OwnerFilters.query()}`, { headers: { Accept: 'application/json' } });
       d = r.ok ? await r.json() : null;
     } catch (e) { d = null; }
     if (picked !== key) return;
@@ -146,6 +149,7 @@
   VdPicks.bind(picks, () => { offset = 0; load(); }, { lists: true });
   press('fx-kind', 'kind', kind);
   press('fx-sev', 'sev', sev);
-  load();
-  if (picked) detail(picked);
+  // the owner filter row (owner_filters.js): a choice made here or carried from the dashboard narrows the list and the open fix
+  window.addEventListener('tag-focus-changed', () => { offset = 0; load(); if (picked) detail(picked); });
+  OwnerFilters.ready.then(() => { load(); if (picked) detail(picked); });
 })();

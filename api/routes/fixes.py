@@ -14,6 +14,7 @@ from api.auth.device_scope import device_scope
 from api.core import vuln_dashboard as vd
 from api.core import vuln_type_conds as vt
 from api.core.db import get_session
+from api.core.owner_filters import known_tags
 from api.models.user import User
 from api.models.vuln import Finding, Fix, Vulnerability
 from api.routes.vuln_dashboard import _viewer
@@ -92,6 +93,7 @@ async def list_fixes(u: User = Depends(_viewer), db: AsyncSession = Depends(get_
                      repo: str | None = Query(None, max_length=253),
                      category: str | None = Query(None, pattern="^(sast|package|secret|iac)$"),
                      resource_type: str | None = Query(None, pattern=vt.RTYPE.pattern),
+                     tag: list[str] | None = Query(None, max_length=10),
                      limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100000)):
     if source and source not in vd.SOURCES:
         return {"ok": False, "error": "Unknown source"}
@@ -105,6 +107,9 @@ async def list_fixes(u: User = Depends(_viewer), db: AsyncSession = Depends(get_
                                           resource_type=resource_type)
     except vt.UnknownPick as e:
         raise HTTPException(422, detail=str(e)) from None
+    tags = await known_tags(db, tag)   # the owner filter row: real tags only, part of the cache key
+    if tags:
+        picks = {**(picks or {}), "tags": tags}
     rows = await _ranked(db, kind, source, scope, viewer, past_sla, picks)
     fixable = sum(r["findings"] for r in rows)   # open findings with a known fix, before search and filters
     rows = [{**r, "pct": round(r["findings"] * 100.0 / fixable, 2) if fixable else 0.0} for r in rows]
@@ -121,10 +126,11 @@ async def list_fixes(u: User = Depends(_viewer), db: AsyncSession = Depends(get_
 
 @router.get("/detail")
 async def fix_detail(u: User = Depends(_viewer), db: AsyncSession = Depends(get_session),
-                     key: str = Query(..., pattern=_KEY)):
+                     key: str = Query(..., pattern=_KEY), tag: list[str] | None = Query(None, max_length=10)):
     """One fix: what to do, and the vulnerabilities it resolves (with how many of the viewer's assets have each)."""
     scope = await device_scope(u, db)
-    w = vd._where(None, None, "all") + vd.scoped(scope)
+    tags = await known_tags(db, tag)
+    w = vd._where(None, None, "all", {"tags": tags} if tags else None) + vd.scoped(scope)
     vulns = (await db.execute(
         select(Vulnerability.id, Vulnerability.cve_id, Vulnerability.title, Vulnerability.cvss_base, Vulnerability.is_kev,
                Vulnerability.exploit_available, func.count())
