@@ -30,6 +30,9 @@ PAGE = 100            # the API's maximum
 _CVE = re.compile(r"^CVE-\d{4}-\d{4,}$")
 _PENTESTS = """query q($page_input: PageInput) { pentests_page(page_input: $page_input) { pentests {
   op_id op_type name state launched_at completed_at hosts_count services_count weaknesses_count impacts_count } } }"""
+# Archived pentests: the list doesn't say, but it filters on is_archived (confirmed against the live API)
+_ARCHIVED_IDS = """query q($page_input: PageInput) { pentests_page(page_input: $page_input) { pentests { op_id name } } }"""
+ARCHIVED = {"filter_by_inputs": [{"field_name": "is_archived", "values": ["true"]}]}
 _WEAK = """query q($op_id: String!, $page_input: PageInput) { weaknesses_page(input: {op_id: $op_id}, page_input: $page_input) {
   weaknesses { uuid vuln_id vuln_name vuln_category vuln_aliases vuln_cisa_kev vuln_known_ransomware_campaign_use severity
   score base_score context_score ip host_name has_proof impact_paths_count affected_asset_text } } }"""
@@ -248,6 +251,65 @@ class Horizon3Connector(BaseConnector):
                 log.warning("Horizon3 %s not available: %s", key, str(e)[:160])
         return out
 
+    async def _live_ops(self, client) -> tuple[list[dict], dict[str, str] | None]:
+        """The pentests that aren't archived, and id -> name of those that are (None if NodeZero wouldn't say, and then
+        nothing is left out or removed). An archived pentest's results leave CTEM."""
+        ops = await self._pages(client, _PENTESTS, "pentests_page", "pentests", {}, cap=50)
+        try:
+            arch = await self._pages(client, _ARCHIVED_IDS, "pentests_page", "pentests", {}, cap=50, page_extra=ARCHIVED)
+        except ValueError as e:
+            self.notes.append("Horizon3 didn't say which pentests are archived, so none were left out")
+            log.warning("Horizon3 archived pentests refused: %s", str(e)[:200])
+            return ops, None
+        archived = {str(o["op_id"]): str(o.get("name") or "")[:200] for o in arch if o.get("op_id")}
+        live = [o for o in ops if str(o.get("op_id")) not in archived]
+        if ops and not live:   # a filter the API ignored would look like this: never wipe NodeZero out on it
+            self.notes.append("Horizon3 called every pentest archived, so none were left out")
+            log.warning("Horizon3: every pentest came back archived; ignoring the archived list")
+            return ops, None
+        if len(live) < len(ops):
+            self.notes.append(f"{len(ops) - len(live):,} archived pentest(s) left out")
+        return live, archived
+
+    async def _forget_archived(self, db, archived: dict[str, str] | None, live: list[dict]) -> dict:
+        """What CTEM kept from archived pentests is removed: attack paths, run history, an asset's NodeZero view, and
+        the "port closed" judgment they made on other tools' findings (older ones name the pentest but don't give
+        its id: those go by name, only when no live pentest has that name)."""
+        from sqlalchemy import delete
+
+        from api.integrations.horizon3_apply import CLOSED
+        from api.models.device import Device
+        from api.models.risk import AttackPath, PentestRun
+        from api.models.vuln import Finding
+        if not archived:
+            return {"paths": 0, "runs": 0, "views": 0, "closed": 0}
+        views = 0
+        for d in (await db.execute(select(Device).where(Device.pentest.is_not(None)))).scalars():
+            if str((d.pentest or {}).get("pentest_id") or "") in archived:
+                d.pentest = None
+                views += 1
+        names = {v for v in archived.values() if v} - {str(o.get("name") or "")[:200] for o in live}
+        closed = 0
+        for f in (await db.execute(select(Finding).where(Finding.reachability_source == CLOSED))).scalars():
+            nc = (f.details or {}).get("nodezero_closed") or {}
+            if str(nc.get("pentest_id") or "") in archived or (not nc.get("pentest_id") and nc.get("pentest") in names):
+                f.is_reachable, f.reachability_source = None, None   # back to what the scanner said: a rescore follows
+                f.details = {k: v for k, v in (f.details or {}).items() if k != "nodezero_closed"}
+                closed += 1
+        paths = [r.id for r in (await db.execute(select(AttackPath).where(AttackPath.confirmed_by == SOURCE))).scalars()
+                 if str((r.graph or {}).get("pentest_id") or (r.external_id or "").split(":", 1)[0]) in archived]
+        for i in range(0, len(paths), 500):
+            await db.execute(delete(AttackPath).where(AttackPath.id.in_(paths[i:i + 500])))
+        ids = sorted(archived)
+        runs = 0
+        for i in range(0, len(ids), 500):
+            runs += (await db.execute(delete(PentestRun).where(PentestRun.source == SOURCE, PentestRun.op_id.in_(ids[i:i + 500])))).rowcount or 0
+        await db.commit()
+        if paths or runs or views or closed:
+            log.info("Horizon3: from archived pentests, removed %d attack paths, %d pentest runs, %d asset views and %d "
+                     "port-closed judgments", len(paths), runs, views, closed)
+        return {"paths": len(paths), "runs": runs, "views": views, "closed": closed}
+
     async def _paths(self, client, db, ops: list[dict], open_series: list[dict] | None) -> None:
         """Attack paths with their chain, from every pentest that had an impact: read once, then again while recent."""
         from api.integrations import horizon3_apply as apply
@@ -344,7 +406,7 @@ class Horizon3Connector(BaseConnector):
         since = datetime.now(timezone.utc) - timedelta(days=days)
         n = 0
         async with safe_client(timeout=60.0) as client:
-            ops = await self._pages(client, _PENTESTS, "pentests_page", "pentests", {}, cap=50)
+            ops, archived = await self._live_ops(client)
             done = [o for o in ops if str(o.get("state") or "").lower() in ("done", "complete", "completed")
                     and (_dt(o.get("completed_at")) or datetime.min.replace(tzinfo=timezone.utc)) >= since]
             done.sort(key=lambda o: _dt(o.get("completed_at")))   # oldest first, so the newest run has the last word
@@ -360,6 +422,12 @@ class Horizon3Connector(BaseConnector):
                 if old:
                     self.notes.append(f"{old:,} weakness(es) NodeZero still lists as open weren't seen by a pentest in the "
                                       f"last {days} days, so they aren't findings")
+                if archived:   # last seen by an archived pentest: not a finding, so close_the_rest removes it
+                    kept = [s for s in open_series if str(s.get("last_op_id") or "") not in archived]
+                    if len(kept) < len(open_series):
+                        self.notes.append(f"{len(open_series) - len(kept):,} open weakness(es) last seen by an archived "
+                                          "pentest aren't findings")
+                    open_series = kept
             proof = {}
             for op in done:
                 weak = await self._pages(client, _WEAK, "weaknesses_page", "weaknesses", {"op_id": op["op_id"]})
@@ -391,6 +459,7 @@ class Horizon3Connector(BaseConnector):
                 log.info("Horizon3: %d open weaknesses from %d series, %d closed", wrote, len(open_series), closed)
                 n += wrote
             await self._paths(client, db, ops, open_series)
+            await self._forget_archived(db, archived, ops)
         if self.notes:
             log.info("Horizon3: %s", "; ".join(self.notes))
         return n

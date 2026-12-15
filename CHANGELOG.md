@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.118.0] - 2026-12-15
+
+### Changed
+- Archived NodeZero pentests leave open-ctem. The NodeZero sync asks which pentests are archived (NodeZero's pentest list filters on is_archived) and leaves them out: their weaknesses, services, proof, internet exposure and attack paths aren't read, an open weakness whose last pentest is archived is not a finding (findings already in open-ctem from it are deleted, not marked fixed, so fix rates aren't skewed), and what open-ctem kept from an archived pentest is removed: its attack paths, its run history (so SLA reports and decks stop counting its impacts), an asset's NodeZero view taken from it, and its "port closed, not reachable" call on another tool's finding, which is then scored again from what that tool says. The port-closed call now records the pentest's id; older ones are matched by the pentest's name, only when no pentest still in use has that name. The sync's notes say how many pentests and weaknesses were left out. If NodeZero won't say which pentests are archived, nothing is left out or removed and the sync says so. A Cyber Incident opened from an archived pentest's internet exposure stays, since the team may have worked it.
+
 ## [1.117.1] - 2026-12-15
 
 ### Changed

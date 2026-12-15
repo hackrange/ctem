@@ -166,6 +166,7 @@ async def _closed(db, open_ports: dict, when, pentest) -> int:
             continue
         f.is_reachable, f.reachability_source, f.reachability_updated_at = False, CLOSED, when
         f.details = {**(f.details or {}), "nodezero_closed": {"ports": sorted(ports), "pentest": str(pentest.get("name") or "")[:200],
+                                                              "pentest_id": str(pentest.get("op_id") or "")[:64],
                                                               "tested_at": when.isoformat()}}
         n += 1
     return n
