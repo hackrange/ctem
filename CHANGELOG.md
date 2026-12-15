@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.117.0] - 2026-12-15
+
+### Added
+- Administrators can delete a closed Cyber Incident: **Delete incident** at the top of the incident, after typing its title to confirm. Its tasks, notes, findings, evidence, files and leadership updates go with it. The server refuses anyone who isn't an administrator (the same answer whether or not the incident exists) and refuses an incident that is still open, so it has to be closed first. The activity log keeps the incident's earlier history and records who deleted it and when, with its severity, who opened it, when it was opened and closed, and how many entries, files and updates went with it, but not its title or text, which stay encrypted. An incident NodeZero opened for an exposure is not opened again after it is deleted.
+
 ## [1.116.1] - 2026-12-15
 
 ### Fixed

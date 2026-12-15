@@ -159,14 +159,14 @@ async def open_incident(body: IncidentNew, me: User = Depends(require("incident.
 
 
 @router.get("/{inc_id}")
-async def get_incident(inc_id: str, _: User = Depends(require("incident.work")), db: AsyncSession = Depends(get_session)):
+async def get_incident(inc_id: str, me: User = Depends(require("incident.work")), db: AsyncSession = Depends(get_session)):
     from api.models.settings import AuditLog
     inc = await _incident(db, inc_id)
     entries = (await db.execute(select(IncidentEntry).where(IncidentEntry.incident_id == inc.id).order_by(IncidentEntry.created_at))).scalars()
     files = (await db.execute(select(IncidentFile).where(IncidentFile.incident_id == inc.id).order_by(IncidentFile.created_at))).scalars()
     log_rows = (await db.execute(select(AuditLog).where(AuditLog.resource_type == "incident", AuditLog.resource_id == inc.id)
                                  .order_by(AuditLog.created_at.desc()).limit(200))).scalars()
-    return {**_view(inc), "origin": inc.origin, "entries": [_entry(e) for e in entries], "files": [_file(f) for f in files],
+    return {**_view(inc), "can_delete": "admin" in (me.role_names or []), "origin": inc.origin, "entries": [_entry(e) for e in entries], "files": [_file(f) for f in files],
             "activity": [{"when": _iso(a.created_at), "who": a.actor_username, "action": a.action, "detail": a.detail} for a in log_rows]}
 
 
@@ -186,6 +186,38 @@ async def change_incident(inc_id: str, body: IncidentPatch, me: User = Depends(r
     if changed:
         await _audit(me, "incident.change", inc.id, ", ".join(changed), db)
     return _view(inc)
+
+
+@router.delete("/{inc_id}")
+async def delete_incident(inc_id: str, me: User = Depends(require("incident.work")), db: AsyncSession = Depends(get_session)):
+    """Admins only, and only once it's closed: the incident goes with its entries, files and leadership updates. The
+    audit trail stays, so who deleted what and when is still on record."""
+    from sqlalchemy import delete
+    from api.models.incident import IncidentUpdate
+    from api.models.settings import AuditLog
+    if "admin" not in (me.role_names or []):   # checked before the lookup, so nobody else learns which ids exist
+        raise HTTPException(403, detail="Only an administrator can delete an incident")
+    if not re.match(_ID, inc_id or ""):
+        raise HTTPException(404)
+    inc = (await db.execute(select(Incident).where(Incident.id == inc_id).with_for_update())).scalar_one_or_none()
+    if inc is None:
+        raise HTTPException(404)
+    if inc.status != "closed":
+        raise HTTPException(409, detail="Close the incident before deleting it")
+    n = {}
+    for label, model in (("entries", IncidentEntry), ("files", IncidentFile), ("leadership updates", IncidentUpdate)):
+        n[label] = (await db.execute(select(func.count()).select_from(model).where(model.incident_id == inc.id))).scalar_one()
+        await db.execute(delete(model).where(model.incident_id == inc.id))
+    detail = (f"deleted: severity {inc.severity}, opened {inc.created_at:%Y-%m-%d} by {inc.created_by}, closed "
+              f"{inc.closed_at:%Y-%m-%d}" if inc.closed_at else f"deleted: severity {inc.severity}, opened by {inc.created_by}")
+    detail += "".join(f", {k}: {v}" for k, v in n.items()) + (f" (from {(inc.origin or {}).get('kind')})" if (inc.origin or {}).get("kind") else "")
+    await db.delete(inc)
+    # the title stays out: it's encrypted and the audit log isn't
+    db.add(AuditLog(actor_user_id=str(me.id), actor_username=me.username, action="incident.delete", resource_type="incident",
+                    resource_id=inc.id, detail=detail[:500]))
+    await db.commit()
+    log.warning("incident %s deleted by %s", inc.id, me.username)
+    return {"ok": True}
 
 
 @router.post("/{inc_id}/entries")

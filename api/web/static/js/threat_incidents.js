@@ -80,7 +80,20 @@
     $('ir-back').hidden = false;
     $('ir-title').textContent = inc.title;
     $('ir-sub').innerHTML = `${sevChip(inc.severity)} <span class="chip">${esc(inc.status)}</span> Opened ${when(inc.created_at)} by ${esc(inc.created_by)}`;
-    $('ir-head-actions').innerHTML = `<a class="btn btn--ghost" href="${API}/${encodeURIComponent(inc.id)}/report/pdf" download>After-action report (PDF)</a>`;
+    $('ir-head-actions').innerHTML = `<a class="btn btn--ghost" href="${API}/${encodeURIComponent(inc.id)}/report/pdf" download>After-action report (PDF)</a>`
+      + (inc.can_delete && inc.status === 'closed' ? '<button type="button" class="btn btn--danger" id="ir-delete">Delete incident</button>' : '');
+    const del = $('ir-delete');
+    if (del) del.addEventListener('click', () => remove().catch(e => msg(e.message, true)));
+  }
+
+  // Admins only, closed incidents only (the server checks both); typing the title is the "yes, really"
+  async function remove() {
+    const typed = prompt(`Delete this incident with all its tasks, notes, files and leadership updates? This can't be undone. `
+      + `The activity log keeps a record that it was deleted.\n\nType the incident's title to confirm:\n${inc.title}`);
+    if (typed === null) return;
+    if (typed.trim() !== inc.title.trim()) { msg('The title did not match. Nothing was deleted.', true); return; }
+    await call(`${API}/${encodeURIComponent(inc.id)}`, { method: 'DELETE' });
+    location.href = PAGE;
   }
 
   function counts(phase) {
