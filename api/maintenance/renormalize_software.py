@@ -102,12 +102,16 @@ async def run(db: AsyncSession) -> dict:
     by_key = {t.key: t for t in titles.values()}
     renamed = await _rekey_titles(db, by_key)
     titles = {t.id: t for t in by_key.values()}
-    moved, went = 0, {}   # old title id -> the titles its installs went to
+    moved, links, went = 0, 0, {}   # old title id -> the titles its installs went to
     now = datetime.now(timezone.utc)
     led = _led(by_key)
     for old in list(titles.values()):
         rows = (await db.execute(select(SoftwareInstall).where(SoftwareInstall.title_id == old.id))).scalars().all()
         for i in rows:
+            if software_norm.browser_link(i.vendor_raw, i.product, i.install_path):
+                await db.delete(i)   # a website installed from a browser, stored before the rules knew one
+                links += 1
+                continue
             if not (i.vendor_raw or i.family) and not (_package(old) and i.product):
                 continue   # stored before the reported names were kept: its next upload regroups it exactly
             n = software_norm.normalize(i.vendor_raw, i.product, i.family, i.kind, i.cpe)
@@ -166,7 +170,7 @@ async def run(db: AsyncSession) -> dict:
     r = await db.execute(delete(SoftwareTitle).where(empty, unused, SoftwareTitle.status == "unreviewed")
                          .execution_options(synchronize_session=False))
     await db.commit()
-    return {"titles_renamed": renamed, "installs_moved": moved, "titles_removed": r.rowcount or 0}
+    return {"titles_renamed": renamed, "installs_moved": moved, "browser_links_removed": links, "titles_removed": r.rowcount or 0}
 
 
 VERSION_KEY = "software.rules_version"

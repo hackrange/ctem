@@ -36,7 +36,7 @@ tr.is-picked td{background:var(--accent-dim)}
       <button type="button" data-status="" aria-pressed="true">All</button>
       <button type="button" data-status="unreviewed" aria-pressed="false">Unreviewed <span data-count="unreviewed"></span></button>
       <button type="button" data-status="approved" aria-pressed="false">Approved <span data-count="approved"></span></button>
-      <button type="button" data-status="unauthorized" aria-pressed="false">Unauthorized <span data-count="unauthorized"></span></button>
+      <button type="button" data-status="unauthorized" aria-pressed="false">Unauthorized <span data-count="unauthorized" class="count-bubble" hidden></span></button>
     </div>
     <input id="sw-q" type="search" class="search-bar" placeholder="Software or vendor" aria-label="Search software" maxlength="120" style="max-width:220px">
     <input id="sw-user" type="search" class="search-bar" placeholder="User: UPN, username or DOMAIN\name" aria-label="Show the software on one user's machines" title="Exact name: jane.doe@acme.example, jdoe or ACME\jdoe" maxlength="200" style="max-width:260px">

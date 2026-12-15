@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.115.0] - 2026-12-15
+
+### Added
+- Software: the Software link in the menu carries a red bubble with the number of unauthorized titles on the viewer's assets right now (third-party titles with a current install; only the assets that person may see). It is hidden at zero, updates when a title is approved or marked unauthorized, and the Unauthorized filter on the page shows the same count as a red bubble.
+
+### Changed
+- Software: a website installed or pinned from a browser is no longer listed as software. Chrome, Edge and Brave register a site someone installs as an app under the browser's own install folder as the publisher (`Google\Chrome`, `Microsoft\Edge`); those entries, names that are a web address, and items whose install path is a browser's apps folder or an internet shortcut (`.url`, `.website`, `.webloc`) are skipped whichever tool reports them. The ones already stored are removed by the hourly regroup (name rules version 8); a title someone reviewed is kept, with no installs. The browsers themselves are still listed. A tool that reports only a name and version gives nothing to tell an installed site from a program of the same name, so those can still appear.
+
 ## [1.114.0] - 2026-12-14
 
 ### Changed

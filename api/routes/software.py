@@ -89,6 +89,18 @@ async def list_titles(u: User = Depends(require("devices.view")), db: AsyncSessi
             "titles": [_title(t) | {"assets": a, "versions": v} for t, a, v in rows]}
 
 
+@router.get("/summary")
+async def summary(u: User = Depends(require("devices.view")), db: AsyncSession = Depends(get_session)):
+    """How many unauthorized titles are on the viewer's assets now (the navigation bubble). The same count as the
+    page's Unauthorized filter: third-party titles, live installs, the viewer's own assets only."""
+    scope = await device_scope(u, db)
+    n = (await db.execute(select(func.count(func.distinct(SoftwareTitle.id)))
+                          .join(SoftwareInstall, SoftwareInstall.title_id == SoftwareTitle.id)
+                          .where(SoftwareTitle.status == "unauthorized", SoftwareTitle.system == False,  # noqa: E712
+                                 _live(), *_scoped(scope)))).scalar_one()
+    return {"unauthorized": n}
+
+
 def _title(t: SoftwareTitle) -> dict:
     return {"id": str(t.id), "title": t.title, "vendor": t.vendor, "system": t.system, "status": t.status,
             "status_note": t.status_note, "decided_by": t.decided_by,

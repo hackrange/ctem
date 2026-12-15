@@ -48,7 +48,13 @@
     try {
       const d = await get(`${API}?${q}`, mine.signal);
       if (mine !== pending || !d) return;
-      Object.entries(d.counts).forEach(([k, v]) => { const el = document.querySelector(`[data-count="${k}"]`); if (el) el.textContent = `(${n(v)})`; });
+      Object.entries(d.counts).forEach(([k, v]) => {
+        const el = document.querySelector(`[data-count="${k}"]`);
+        if (!el) return;
+        const red = el.classList.contains('count-bubble');   // unauthorized: a red bubble, gone at zero
+        el.textContent = red ? n(v) : `(${n(v)})`;
+        if (red) el.hidden = !v;
+      });
       $('sw-sub').textContent = d.user ? `Software on the machines ${d.user} uses: signed in, assigned, or seen by the identity provider.` : d.scoped ? 'Third-party software on the assets you have access to, one title per product.'
         : 'Third-party software on your assets, one title per product. Approve it or mark it unauthorized.';
       canDecide = !!d.can_decide;
@@ -193,6 +199,7 @@
                                                                          body: JSON.stringify({ status: b.dataset.decide, note: $('sw-note').value.trim() || null }) });
       b.disabled = false;
       if (!r.ok) { $('sw-msg').textContent = r.status === 422 ? 'The note can\'t contain < or >.' : 'Could not save.'; return; }
+      window.dispatchEvent(new Event('software-changed'));
       await detail(id);
       load();
     }));
@@ -308,6 +315,7 @@
     const word = { approved: 'approved', unauthorized: 'marked unauthorized', unreviewed: 'set back to unreviewed' }[decision];
     chosen.clear();
     $('sw-bulk-note').value = '';
+    window.dispatchEvent(new Event('software-changed'));
     load();
     $('sw-bulk-msg').textContent = '';
     if (typeof toast === 'function') toast(`${n(d.updated)} title${d.updated === 1 ? '' : 's'} ${word}`, 'success');

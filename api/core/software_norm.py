@@ -10,7 +10,7 @@ import re
 
 # Bump with every change to the rules below: the hourly maintenance job then regroups what's stored once
 # (api/maintenance/renormalize_software.py), carrying review decisions and exceptions to the new titles
-RULES_VERSION = 7
+RULES_VERSION = 8
 
 _SUFFIX = re.compile(r"[,\s]+(inc|incorporated|corp|corporation|co|company|llc|l\.l\.c|ltd|limited|gmbh|ag|s\.a|sa|bv|"
                      r"b\.v|plc|pty|srl|s\.r\.l|s\.r\.o|sro|spol|oy|ab|as|kk|nv|n\.v|pte|sas|spa|s\.p\.a|ltda|sl|s\.l|a\.s)\.?$", re.I)
@@ -78,6 +78,21 @@ _DISTROS = {"red hat", "canonical", "debian", "ubuntu", "centos", "suse", "opens
 PACKAGE_VENDORS = sorted({PACKAGES, *_DISTROS})   # titles a name sent without its vendor never lands on
 _PKG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_~-]*(?::[a-z0-9_]*)?$")
 _DEB_ARCH = re.compile(r":[a-z0-9_]*$")   # Debian's architecture qualifier ("libc6:amd64"), Tanium sends it
+
+
+# A site someone installed from a browser (a web app or a shortcut) lists itself beside real programs. The browser
+# registers it under its own install folder as the publisher ("Google\\Chrome"), which no program's vendor is.
+_BROWSER_DIR = re.compile(r"^(?:google[\\/]chrome|microsoft[\\/]edge|bravesoftware[\\/]brave-browser)"
+                          r"(?:[ -](?:beta|dev|sxs|canary|nightly))?$", re.I)
+_LINK_NAME = re.compile(r"^(?:https?://|www\.)\S+$", re.I)   # a name that is an address
+_LINK_PATH = re.compile(r"[\\/](?:chrome|edge|brave|chromium|vivaldi) apps(?:\.localized)?(?:[\\/]|$)|\.(?:url|website|webloc)$", re.I)
+
+
+def browser_link(vendor_raw: str | None, product: str | None, install_path: str | None = None) -> bool:
+    """A website installed or pinned from a browser, not software: never stored, whoever reports it."""
+    return bool(_BROWSER_DIR.match(" ".join(str(vendor_raw or "").split()))
+                or _LINK_NAME.match(str(product or "").strip())
+                or _LINK_PATH.search(str(install_path or "").strip()))
 
 
 def distro_package(vendor_raw: str | None, product: str | None) -> bool:
@@ -174,7 +189,10 @@ def system(vendor_name: str, title_name: str, kind: str | None = None, cpe: str 
 
 def normalize(vendor_raw: str | None, product: str | None, family: str | None = None, kind: str | None = None,
               cpe: str | None = None) -> dict | None:
-    """{key, vendor, title, system} for one reported piece of software, or None when there's no usable name."""
+    """{key, vendor, title, system} for one reported piece of software, or None when there's no usable name or it's
+    a website installed from a browser."""
+    if browser_link(vendor_raw, product):
+        return None
     raw = (vendor_raw or "").strip().lower()
     name = (family or product or "").strip()
     tail = name[len(raw) + 1:].strip()

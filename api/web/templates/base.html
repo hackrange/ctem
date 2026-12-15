@@ -86,7 +86,7 @@
 {% if can_see(user, '/software') %}
     <a href="/software" class="sidebar__link {% if active_nav == 'software' %}active{% endif %}">
       <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h3"/></svg>
-      Software
+      Software <span id="nav-sw-badge" class="count-bubble" style="margin-left:auto" hidden></span>
     </a>
     {% endif %}
 {% if can_see(user, '/assets') %}
@@ -377,6 +377,7 @@
   // The phone menu and installable app: static/js/pwa.js
 </script>
 <script src="{{ static('js/pwa.js') }}"></script>
+<script src="{{ static('js/nav_software.js') }}"></script>
 <script src="{{ static('js/idv_badge.js') }}"></script>
 <script src="{{ static('js/idv_send.js') }}"></script>
 <script src="{{ static('js/nav_stars.js') }}"></script>

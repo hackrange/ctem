@@ -22,6 +22,8 @@ async def upsert(db: AsyncSession, items: list[dict], source: str, host_cache: d
     hosts = host_cache if host_cache is not None else {}
     named = []
     for it in items:
+        if software_norm.browser_link(it.get("vendor"), it.get("product"), it.get("install_path")):
+            continue   # a website installed from a browser, not software
         if not it.get("type") and software_norm.os_package(it.get("vendor"), it.get("product"), it.get("version")):
             it = {**it, "type": "package"}   # the distribution's own package: a system component
         named.append((it, software_norm.normalize(it.get("vendor"), it.get("product"), it.get("family"), it.get("type"), it.get("cpe"))))
