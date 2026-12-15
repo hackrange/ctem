@@ -18,7 +18,7 @@ from api.core.device_scope_exempt import in_scope, is_exempt
 from api.core.vendor_names import name as vendor_name
 from api.models.device import Device, DeviceAssignment, DeviceTag
 from api.models.user import User
-from api.core import cloud_findings, sla
+from api.core import cloud_findings, owner_filters, sla
 from api.core import finding_age as age
 from api.models.vuln import Finding, FindingStatus, Vulnerability
 from api.routes import device_query as dq
@@ -169,7 +169,7 @@ async def list_vulns(
     min_cvss: float | None = Query(None, ge=0, le=10),
     source: str | None = Query(None, max_length=64),
     affected_only: bool = False,
-    tag: list[str] | None = _TAGS,
+    tag: list[str] | None = _TAGS, device_type: str | None = Query(None, max_length=32),
     vtype: str | None = _TYPE,
     min_age_days: int | None = _AGE,
     past_sla: bool = False,
@@ -183,7 +183,7 @@ async def list_vulns(
     kind: dict = Depends(vtf.type_filters),
     _sla: None = Depends(sla.fresh),
 ):
-    scope = dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where)
+    scope = owner_filters.typed(dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where), device_type)
     # People who see only some assets see only vulnerabilities on at least one of them: the catalog of everything
     # else would open onto empty affected lists
     affected_only = affected_only or scope is not None
@@ -204,7 +204,7 @@ async def export_vulns(
     min_cvss: float | None = Query(None, ge=0, le=10),
     source: str | None = Query(None, max_length=64),
     affected_only: bool = False,
-    tag: list[str] | None = _TAGS,
+    tag: list[str] | None = _TAGS, device_type: str | None = Query(None, max_length=32),
     vtype: str | None = _TYPE,
     min_age_days: int | None = _AGE,
     past_sla: bool = False,
@@ -216,7 +216,7 @@ async def export_vulns(
     kind: dict = Depends(vtf.type_filters),
     _sla: None = Depends(sla.fresh),
 ):
-    scope = dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where)
+    scope = owner_filters.typed(dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where), device_type)
     affected_only = affected_only or scope is not None
     stmt, cols = _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade)
     stmt = _sorted_vulns(await vtf.apply(db, apply_card(stmt, scope, card), scope, vtype, kind), cols, sort, order)

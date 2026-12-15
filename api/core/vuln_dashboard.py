@@ -64,6 +64,9 @@ def _where(source: str | list | None, device_type: str | None, kind: str = "all"
         out.append(Finding.source.in_(srcs))
     if device_type in DeviceType.__members__:
         out.append(Finding.device_id.in_(select(Device.id).where(Device.device_type == DeviceType[device_type])))
+    if code and code.get("tags"):   # the owner filter row: every one of these tag filters, checked by the route
+        from api.routes.device_query import tag_cond
+        out.append(Finding.device_id.in_(select(Device.id).where(tag_cond(list(code["tags"])))))
     from api.core import vuln_type_conds as vt
     if code and kind == "code" and code.get("category"):
         out.append(Finding.vuln_id.in_(select(Vulnerability.id).where(vt.category_cond(code["category"]))))

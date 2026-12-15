@@ -34,7 +34,8 @@ async def dashboard(u: User = Depends(_viewer), db: AsyncSession = Depends(get_s
                     repo: str | None = Query(None, max_length=253),
                     category: str | None = Query(None, pattern="^(sast|package|secret|iac)$"),
                     site: str | None = Query(None, max_length=253),
-                    resource_type: str | None = Query(None, pattern=vt.RTYPE.pattern)):
+                    resource_type: str | None = Query(None, pattern=vt.RTYPE.pattern),
+                    tag: list[str] | None = Query(None, max_length=10)):
     if source and source not in vd.SOURCES:
         raise HTTPException(422, detail="unknown source")
     if device_type and device_type not in DeviceType.__members__:
@@ -65,6 +66,11 @@ async def dashboard(u: User = Depends(_viewer), db: AsyncSession = Depends(get_s
         if resource_type and resource_type not in {r["value"] for r in pick_opts["resource_types"]}:
             raise HTTPException(422, detail="unknown resource type")
         code = {"resource_type": resource_type} if resource_type else None
+    picked = code   # the tab's own picks; the owner filter row's tags ride along to the build and its cache key
+    from api.core.owner_filters import known_tags
+    tags = await known_tags(db, tag)
+    if tags:
+        code = {**(code or {}), "tags": tags}
     kw = {"code": code} if code else {}
     from api.auth.device_scope import access_key
     out = await vd.cached(db, range, source or None, device_type or None, scope=scope, viewer=str(u.id), kind=kind,
@@ -85,7 +91,7 @@ async def dashboard(u: User = Depends(_viewer), db: AsyncSession = Depends(get_s
                            if code_opts else {}),
                         **({kind: pick_opts} if pick_opts else {})},
             "code_filter": ({"org": org, "app": app, "repo": repo, "category": category} if kind == "code" else
-                            {"site": site} if kind == "web" else {"resource_type": resource_type}) if code else None}
+                            {"site": site} if kind == "web" else {"resource_type": resource_type}) if picked else None}
 
 
 @router.get("/code-filters")

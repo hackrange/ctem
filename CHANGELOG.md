@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.116.0] - 2026-12-15
+
+### Added
+- Vulnerabilities and the Vulnerability Dashboard have the Security Overview's owner filter row: one dropdown per tag role marked as a filter in Admin > Tag mapping (Executive owner, Technical owner, Application owner, Application, Environment), listing only the values found on the open type's assets (hosts, repositories or sites), with a Clear button. A choice is the tag focus, so it follows you between the overview, these two pages and the device pages. On Vulnerabilities the row also has a device type (Infrastructure and All; in the list and its CSV export), and the tag chips stay only for a focused tag no dropdown shows. On the dashboard every number, chart and table counts only the assets with the chosen tags, on every tab including All; a filtered view is built and cached on its own, and its trend covers the window only, like a device type.
+- The filters only narrow what the viewer may already see. A device type that isn't one, or a tag that doesn't exist, is refused (422) instead of building a view for it.
+
 ## [1.115.0] - 2026-12-15
 
 ### Added

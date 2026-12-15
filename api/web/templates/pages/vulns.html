@@ -72,6 +72,8 @@
   <label data-types="cloud">Resource type<select id="vf-rtype" class="filter-select"><option value="">All resource types</option></select></label>
   <button type="button" class="btn btn--ghost btn--sm" id="vf-clear">Clear</button>
 </div>
+<!-- Owner, application, environment and device type, as on the Security Overview (static/js/owner_filters.js) -->
+<div class="filter-bar" id="vl-owner-row" role="group" aria-label="Filter by owner, application, environment or device type" hidden style="margin-bottom:8px"></div>
 <div id="tag-focus" class="filter-bar" hidden style="margin-bottom:8px"></div>
 <div id="vl-card" class="filter-bar" hidden style="margin-bottom:8px"></div>
 <div class="panel" style="padding:0" id="vulns-table"></div>
@@ -80,6 +82,7 @@
 {% block extra_scripts %}
 <script src="{{ static('js/location_filter.js') }}"></script>
 <script src="{{ static('js/vuln_type_filters.js') }}"></script>
+<script src="{{ static('js/owner_filters.js') }}"></script>
 <script src="{{ static('js/sla_settings.js') }}"></script>
 <script src="{{ static('js/data_table.js') }}"></script>
 <script src="{{ static('js/exception_modal.js') }}"></script>
@@ -116,6 +119,7 @@ document.getElementById('vl-kind').addEventListener('click', e => {
   ['sort', 'order', 'page'].forEach(k => u.delete(k));
   history.replaceState(null, '', `${location.pathname}${u.toString() ? '?' + u : ''}`);
   filtersReady = VulnTypeFilters.setKind(vkind);
+  OwnerFilters.refresh();   // the owners and applications on this type's assets
   if (startTable) filtersReady.then(ok => { if (ok !== false) startTable(); });
 });
 
@@ -211,7 +215,7 @@ table = DataTable.create({
   params: () => ({
     q: $('search-input').value.trim(), is_kev: $('filter-kev').value, exploited: $('filter-exploited').value, min_cvss: $('filter-cvss').value,
     source: $('filter-source').value, affected_only: $('filter-affected').checked ? 'true' : 'false',
-    tag: TagFocus.get(), type: vkind === 'all' ? '' : vkind, ...(['infra', 'all'].includes(vkind) ? where : {}), ...card,
+    tag: TagFocus.get(), device_type: OwnerFilters.deviceType(), type: vkind === 'all' ? '' : vkind, ...(['infra', 'all'].includes(vkind) ? where : {}), ...card,
     ...VulnTypeFilters.params(),
   }),
   onLoad: () => syncPicks && syncPicks(),
@@ -247,7 +251,13 @@ $('search-input').addEventListener('input', () => { clearTimeout(timer); timer =
 ['filter-kev', 'filter-exploited', 'filter-cvss', 'filter-source', 'filter-affected'].forEach(id => $(id).addEventListener('change', () => table && table.reload()));
 LocationFilter.mount($('filter-location'), where, () => table && table.reload());
 // A tag focus (from the dashboard or device pages) counts and lists only those devices' vulnerabilities
-TagFocus.chips($('tag-focus'), 'Viewing');
+// The owner row's dropdowns set the same focus; the chips stay only for a focused tag no dropdown shows
+const focusChips = () => { TagFocus.chips($('tag-focus'), 'Viewing'); if (!OwnerFilters.uncovered().length) $('tag-focus').hidden = true; };
+focusChips();
+const OWNER_ASSET = { infra: 'hosts', code: 'repositories', web: 'sites' };
+const hostTypes = () => ['infra', 'all'].includes(vkind);   // a device type only narrows hosts
+OwnerFilters.mount($('vl-owner-row'), { asset: () => OWNER_ASSET[vkind] || '', types: true, typesShown: hostTypes, type: initial.get('device_type'),
+                                        onType: () => table && table.reload(), onSync: focusChips });
 window.addEventListener('tag-focus-changed', () => table && table.reload());
 document.addEventListener('ctem:sla-changed', () => table && table.reload());   // ages recolor with the new SLAs
 fetch('/api/v1/exceptions/summary', { headers: { Accept: 'application/json' } })

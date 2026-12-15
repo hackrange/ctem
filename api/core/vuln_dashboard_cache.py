@@ -72,7 +72,8 @@ async def cached(db: AsyncSession, range_key: str, source: str | None, device_ty
     from api.core.config import get_settings
     # a scoped viewer's numbers are theirs alone, so their cache entry is too
     kind = kind if kind in vd.KINDS else "all"
-    code = {k: v for k, v in (code or {}).items() if v} if kind in ("code", "web", "cloud") else {}
+    # the tab's own picks, and on every tab the owner filter row's tags
+    code = {k: v for k, v in (code or {}).items() if v and (kind in ("code", "web", "cloud") or k == "tags")}
     code_key = "-"
     if code:   # names can be long and hold ":"; a digest keeps the key short and unambiguous
         import hashlib

@@ -80,6 +80,9 @@
   <button type="button" class="btn btn--ghost btn--sm" id="vd-code-clear">Clear</button>
 </div>
 
+<!-- Owner, application and environment (Admin > Tag mapping), as on the Security Overview (static/js/owner_filters.js) -->
+<div class="filter-bar" id="vd-owner-row" role="group" aria-label="Filter by owner, application or environment" hidden></div>
+
 <div id="vd-kpis" class="vd-kpis" aria-live="polite"></div>
 <div id="vd-all" class="vd-all" hidden aria-live="polite"></div>
 
@@ -112,6 +115,17 @@
 
 {% block extra_scripts %}
 <script src="{{ static('vendor/echarts-6.1.0/echarts.min.js') }}"></script>
+<script src="{{ static('js/owner_filters.js') }}"></script>
 <script src="{{ static('js/vuln_dashboard_picks.js') }}"></script>
 <script src="{{ static('js/vuln_dashboard.js') }}"></script>
+<script>
+// The owner dropdowns list what is on the open tab's assets; the dashboard has no tag chips, so it only filters by
+// a tag one of them shows (strict)
+(() => {
+  const ASSET = { infra: 'hosts', code: 'repositories', web: 'sites' };
+  const tab = () => (document.querySelector('#vd-kind [aria-pressed="true"]') || { dataset: {} }).dataset.kind;
+  OwnerFilters.mount(document.getElementById('vd-owner-row'), { asset: () => ASSET[tab()] || '', strict: true });
+  ['vd-kind', 'vd-all'].forEach(id => document.getElementById(id).addEventListener('click', () => setTimeout(OwnerFilters.refresh, 0)));
+})();
+</script>
 {% endblock %}

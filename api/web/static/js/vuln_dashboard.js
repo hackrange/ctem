@@ -254,7 +254,7 @@
     $('vd-all').innerHTML = '<div class="text-muted text-sm">Loading...</div>';
     const one = async k => {
       try {
-        const get = () => fetch(`/api/v1/vuln-dashboard?range=${encodeURIComponent($('vd-range').value)}&kind=${k}`, { headers: { Accept: 'application/json' } });
+        const get = () => fetch(`/api/v1/vuln-dashboard?range=${encodeURIComponent($('vd-range').value)}&kind=${k}${OwnerFilters.query()}`, { headers: { Accept: 'application/json' } });
         let r = await get();
         for (let i = 0; r.status === 202 && i < 40; i++) r = await new Promise(ok => setTimeout(ok, 3000)).then(get);   // being built
         return r.ok && r.status !== 202 ? r.json() : null;
@@ -328,17 +328,17 @@
     const slow = setTimeout(() => mine === pending && status('Still working: your view is being built from the latest data.', true), 4000);
     const limit = setTimeout(() => { mine.timedOut = true; mine.abort(); }, 120000);
     try {
-      const get = () => fetch(`/api/v1/vuln-dashboard?${q}`, { headers: { Accept: 'application/json' }, signal: mine.signal });
+      const get = () => fetch(`/api/v1/vuln-dashboard?${q}${OwnerFilters.query()}`, { headers: { Accept: 'application/json' }, signal: mine.signal });
       let res = await get();
       while (res.status === 202 && mine === pending) {   // built once for everyone asking; it opens at once after that
         status('Still working: this view is being built from the latest data for the first time.', true);
         res = await new Promise(ok => setTimeout(ok, 3000)).then(get);
       }
-      if (res.status === 422 && VdPicks.query(kind, code).length) {
-        // a pick from an old link that no longer exists (or isn't yours)
+      if (res.status === 422 && (VdPicks.query(kind, code).length || OwnerFilters.query())) {
+        // a pick from an old link, or a tag, that no longer exists (or isn't yours)
         VdPicks.clear(code);
         pending = null;
-        return load();
+        return OwnerFilters.query() ? OwnerFilters.clear() : load();   // clearing the tags loads again
       }
       if (!res.ok) throw new Error(res.status);
       const got = await res.json();
@@ -488,12 +488,12 @@
     const tr = e.target.closest('#vd-topv tr[data-href], #vd-topd tr[data-href], #vd-topf tr[data-href]');
     if (tr && !e.target.closest('a')) location.href = tr.dataset.href;
   });
-  ['vd-range', 'vd-source', 'vd-type'].forEach(id => $(id).addEventListener('change', load));
+  ['vd-range', 'vd-source', 'vd-type'].forEach(id => $(id).addEventListener('change', load)); window.addEventListener('tag-focus-changed', load);   // owner_filters.js
   // Charts read colors once per draw, so redraw when the theme flips
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   if (init.get('range')) $('vd-range').value = init.get('range');
   // the filter options arrive with the first answer; a shared link with filters loads again to apply them
-  load().then(() => { if (init.get('source') || init.get('device_type')) load(); });
+  OwnerFilters.ready.then(load).then(() => { if (init.get('source') || init.get('device_type')) load(); });
 })();
