@@ -170,7 +170,7 @@ def _build_title(finding, vuln, device) -> str:
     kev_flag = " [KEV]" if vuln.is_kev else ""
     grade    = finding.risk_grade or "?"
     cve_or_title = vuln.cve_id or vuln.title[:60]
-    return f"[open-ctem] {cve_or_title} on {device.hostname} -- Grade {grade}{kev_flag}"
+    return f"[Vulnerability] {cve_or_title} on {device.hostname} -- Grade {grade}{kev_flag}"
 
 
 def _build_plain_text(finding, vuln, device, requestor: User, notes: str | None) -> str:
@@ -186,7 +186,7 @@ def _build_plain_text(finding, vuln, device, requestor: User, notes: str | None)
 
     lines = [
         "=" * 70,
-        "  OPEN-CTEM SECURITY INCIDENT",
+        "  SECURITY VULNERABILITY",
         "=" * 70,
         "",
         f"  PRIORITY : {sev.upper()}  (Score: {finding.composite_score or 'N/A'}/100  Grade: {finding.risk_grade or '?'})",
@@ -244,10 +244,10 @@ def _build_plain_text(finding, vuln, device, requestor: User, notes: str | None)
         "",
         "── TICKET DETAILS " + "─" * 52,
         f"  Finding ID  : {finding.id}",
-        f"  Requested by: {requestor.username} (open-ctem)",
+        f"  Requested by: {requestor.username}",
         "=" * 70,
-        "  This ticket was created automatically by open-ctem.",
-        "  Update the finding status in open-ctem once remediated.",
+        "  This ticket was created automatically.",
+        "  Update the finding status once remediated.",
         "=" * 70,
     ]
     return "\n".join(lines)
@@ -317,7 +317,7 @@ def _build_html_email(finding, vuln, device, severity: str) -> str:
     return f"""<!DOCTYPE html>
 <html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;max-width:700px;margin:0 auto;">
 <div style="background:{sev_color};color:#fff;padding:14px 20px;border-radius:6px 6px 0 0;">
-  <span style="font-size:1.3em;font-weight:bold;">[{sev_label}] open-ctem Security Incident</span>
+  <span style="font-size:1.3em;font-weight:bold;">[{sev_label}] Security Vulnerability</span>
 </div>
 <div style="border:1px solid #ddd;padding:16px 20px;border-radius:0 0 6px 6px;">
 
@@ -342,8 +342,8 @@ def _build_html_email(finding, vuln, device, severity: str) -> str:
   <ol style="margin:0;padding-left:20px;line-height:1.8;">{remed_html}</ol>
 
   <p style="margin:20px 0 0;font-size:.8em;color:#888;">
-    Created automatically by open-ctem &bull; Finding ID: {esc(str(finding.id))}
-    &bull; Update finding status in open-ctem once remediated.
+    Created automatically &bull; Finding ID: {esc(str(finding.id))}
+    &bull; Update the finding status once remediated.
   </p>
 </div>
 </body></html>"""
@@ -460,7 +460,7 @@ def _remediation_steps(vuln, device) -> list[str]:
 
     steps.append(
         "After patching, run a targeted vulnerability scan to confirm the finding is resolved, "
-        "then update the status in open-ctem to close this ticket."
+        "then update the finding status to close this ticket."
     )
 
     return steps

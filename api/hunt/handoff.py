@@ -39,7 +39,7 @@ async def load_issue(db: AsyncSession, source: str, index: int, owner_of, user_i
 def ticket_text(issue: dict) -> tuple[str, str, str]:
     """(subject, plain body, html body) for a ticket or an email."""
     sev = issue["severity"].upper()
-    subject = f"[open-ctem] [{sev}] {issue['title']}"[:160]
+    subject = f"[Threat Hunt] [{sev}] {issue['title']}"[:160]
     who = issue.get("involved") or {}
     lines = [
         f"SEVERITY: {sev}   CONFIDENCE: {issue['confidence']}",
@@ -55,7 +55,7 @@ def ticket_text(issue: dict) -> tuple[str, str, str]:
         *[f"  {a['id']}  {a['name']}" for a in issue.get("attack", [])],
         "", "WHAT TO DO NOW",
         *[f"  {n}. {s}" for n, s in enumerate(issue.get("what_to_do", []), 1)],
-        "", f"Raised by open-ctem Threat Hunt at {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC",
+        "", f"Raised by Threat Hunt at {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC",
     ]
     # Text in the data can steer what the AI writes: a link in it must not arrive clickable in a ticket or an email
     from api.hunt.ai import defang

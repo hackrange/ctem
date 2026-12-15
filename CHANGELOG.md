@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.117.1] - 2026-12-15
+
+### Changed
+- Tickets no longer name the product. A vulnerability ticket's subject starts with [Vulnerability], its heading reads SECURITY VULNERABILITY (it is a finding to fix, not an incident), and the requester line, footer and last remediation step say to update the finding status without naming where; the HTML email says the same. A Threat Hunt ticket's subject starts with [Threat Hunt]. The hidden ServiceNow source field (u_source) is unchanged, so the ServiceNow sync still finds the tickets it opened, old and new.
+
 ## [1.117.0] - 2026-12-15
 
 ### Added
