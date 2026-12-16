@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.122.0] - 2026-12-16
+
+### Added
+- Microsoft 365 role changes in plain words. A SIEM notable for a role change names only a GUID as the actor (an enterprise application's object ID); after each Splunk sync CTEM reads Microsoft's own audit record for each new role-change notable with one read-only search, keeps the facts with the alert, and the alert page's What happened panel says who did what in one sentence ("Jane Doe turned on temporary Global Reader access through Privileged Identity Management (PIM)"), how much power the role gives (full control, can change settings, read-only), whether it is usually expected, and what to check. Microsoft's own apps are named (Privileged Identity Management, Microsoft support access), a principal from another tenant is called out, and the IDs stay under Technical details.
+- The person is shown by their directory name and title, with a link to them, for those who may see people; others see the address the notable carries.
+- The AI first read gets the same facts (the pattern, the app, the role and its power, never a person's name), so it can tell an approved temporary activation from a change made by hand.
+- Only fixed operations and checked values ever reach a search, at most ten lookups per sync, each notable looked up once (nothing found is remembered too) and kept through later syncs.
+
 ## [1.121.2] - 2026-12-16
 
 ### Fixed

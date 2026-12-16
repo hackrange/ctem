@@ -130,11 +130,31 @@ async def get_threat_alert(
             "steps": (steps := threat_graph.steps(alert, related, _console_links(alert, related, everything))),
             "graph": threat_graph.build(alert, detail),
             "ai": await _ai_read(db, alert, detail, steps),
+            "plain": await _plain(db, me, alert),
             "accepted_by": await _accepted_by(db, alert, hidden),
             "ctem_device": await _ctem_device(db, alert.get("device_id")),
             "can_incident": can(me, "incident.work"),
             "incidents": await _incidents_for(db, me, alert["id"]),
             **await _updates(db, alert, everything)}
+
+
+async def _plain(db: AsyncSession, me: User, alert: dict) -> dict | None:
+    """A Microsoft 365 role change in plain words; the person by name only for those who may see people."""
+    from api.integrations.m365_audit import explain
+    f = alert.get("m365")
+    if not f:
+        return None
+    person = None
+    target = (f.get("target") or {}).get("name") or ""
+    if "@" in target and can(me, "identity.view"):
+        from api.core.encryption import search_hash
+        from api.routes.identity_people import people_for, person_view
+        h = search_hash(target.strip().lower())
+        person = person_view((await people_for(db, {h})).get(h))
+    out = explain(f, person)
+    if out and person:
+        out["person"] = {k: person.get(k) for k in ("id", "name", "title", "disabled")}
+    return out
 
 
 async def _one(db: AsyncSession, id: str) -> dict:

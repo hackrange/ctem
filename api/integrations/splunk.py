@@ -76,6 +76,11 @@ class SplunkConnector(BaseConnector):
                                    "to accept a self-signed one") from None
             raise
         await self._cache_threats(alerts, db)
+        try:   # Microsoft 365 role changes in plain words (api/integrations/m365_audit.py); never fails the sync
+            from api.integrations.m365_audit import enrich
+            await enrich(self, db)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Microsoft 365 audit lookups skipped: %s", type(e).__name__)
         # The map and the host list change slowly; a sync every few minutes mustn't re-read all of Splunk each time
         if await _due(db, "splunk_schema_mapped_at", hours=24):
             from api.hunt.schema import refresh_schema
@@ -182,6 +187,12 @@ class SplunkConnector(BaseConnector):
             }
             result = await db.execute(select(AppSetting).where(AppSetting.key == key))
             setting = result.scalar_one_or_none() or AppSetting(key=key, is_sensitive=False)
+            try:   # keep what was looked up for it (api/integrations/m365_audit.py): it's looked up once
+                old = json.loads(setting.value) if setting.value else {}
+            except ValueError:
+                old = {}
+            if isinstance(old, dict) and "m365" in old:
+                payload["m365"] = old["m365"]
             setting.value = json.dumps(payload)
             db.add(setting)
         await db.commit()

@@ -44,9 +44,15 @@ def facts(alert: dict, detail: dict, steps: list[dict]) -> dict:
         "files_written": len(detail.get("files_written") or []), "documents_opened": len(detail.get("documents") or []),
         "network_connections": len(detail.get("network") or []), "dns_lookups": len(detail.get("dns") or []),
         "files_quarantined": len(detail.get("quarantined") or []), "matched_indicator": bool(detail.get("ioc")),
+        "what_happened": _m365(alert),
         "related_alerts": [{"title": s.get("title"), "tactic": s.get("tactic"), "times": s.get("count"),
                             "tied_by": s.get("why")} for s in steps if not s.get("current")][:15],
     }
+
+
+def _m365(alert: dict) -> dict | None:
+    from api.integrations.m365_audit import ai_facts
+    return ai_facts(alert.get("m365"))
 
 
 _ALERT_FIELDS = ("title", "severity", "status", "source", "detected_at", "tactic", "tactic_id", "technique",

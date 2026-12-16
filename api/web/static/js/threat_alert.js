@@ -27,6 +27,29 @@
     show('al-story-panel', true);
   }
 
+  // A Microsoft 365 role change in plain words (api/integrations/m365_audit.py); the IDs stay under Technical details
+  const VERDICT = { expected: ['chip--low', 'Usually expected', 'var(--severity-low, #15803d)'],
+                    check: ['chip--medium', 'Worth a check', 'var(--severity-medium, #b7791f)'],
+                    reason: ['chip--high', 'Needs a reason', 'var(--severity-high)'],
+                    review: ['chip--high', 'Review', 'var(--severity-high)'] };
+  function plain(a) {
+    const p = a.plain;
+    if (!p) return;
+    const [chip, label, color] = VERDICT[p.verdict] || VERDICT.review;
+    const who = p.person ? `<div class="text-sm text-muted" style="margin-bottom:6px">${esc(p.person.name)}${p.person.title ? ` · ${esc(p.person.title)}` : ''}${p.person.disabled ? ' · <span class="chip chip--critical">disabled</span>' : ''}
+      <a class="dt-link" href="/users?person=${encodeURIComponent(p.person.id)}">Open person &rsaquo;</a></div>` : '';
+    $('al-story').innerHTML = `<p style="margin:0 0 8px;font-size:1.05rem"><b>${esc(p.sentence)}</b></p>${who}
+      <p style="margin:0 0 8px">${esc(p.meaning)}${p.actor_about ? ` ${esc(p.actor_about)}` : ''}</p>
+      <p style="margin:0 0 8px"><span class="chip ${chip}">${esc(label)}</span> ${esc(p.note)}</p>
+      ${p.check ? `<p style="margin:0 0 8px"><b>Check:</b> ${esc(p.check)}</p>` : ''}
+      <details><summary class="text-sm text-muted" style="cursor:pointer">Technical details</summary>
+        <dl style="display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0 0">${(p.technical || []).map(([k, v]) =>
+          `<dt class="text-sm text-muted">${esc(k)}</dt><dd class="text-mono text-sm" style="margin:0;overflow-wrap:anywhere">${esc(v)}</dd>`).join('')}</dl>
+      </details>`;
+    $('al-story-panel').style.borderLeftColor = color;
+    show('al-story-panel', true);
+  }
+
   function details(a, d) {
     const tactic = a.tactic_id
       ? `<a class="dt-link" href="${esc(T.tacticUrl(a.tactic_id))}" target="_blank" rel="noopener noreferrer">${esc(a.tactic_id)}</a> ${txt(a.tactic)}`
@@ -172,6 +195,7 @@
     }
     show('al-nodetail', a.source === 'crowdstrike' && !a.has_detail);
     story(a, d);
+    plain(a);
     details(a, d);
     if (a.description) {
       $('al-desc').textContent = a.description;

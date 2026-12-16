@@ -90,6 +90,8 @@ def normalize(key: str, item: dict, first_seen: datetime | None = None) -> dict:
         "has_detail": bool(item.get("detail_enc")),
         "ends": _ends(src, item),
         "fields": _fields(item),
+        # a Microsoft 365 role change's audit record, parsed (api/integrations/m365_audit.py)
+        "m365": item["m365"] if isinstance(item.get("m365"), dict) and item["m365"].get("actor") else None,
     }
 
 
