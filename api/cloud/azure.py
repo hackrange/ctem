@@ -259,4 +259,19 @@ class AzureConnector(BaseConnector):
         if not found:
             self.warnings.append("the subscriptions it can read have nothing CTEM imports (virtual machines, Arc servers, "
                                  "public load balancers, web apps or API Management)")
-        return await store(db, self.integration_id or "azure", found, bool(self.config.get("create_devices", True)))
+        n = await store(db, self.integration_id or "azure", found, bool(self.config.get("create_devices", True)))
+        await self._entra(db)
+        return n
+
+    async def _entra(self, db: AsyncSession) -> None:
+        """Entra ID through Microsoft Graph once a day, when switched on (api/integrations/entra.py); never fails the sync."""
+        from api.integrations import entra
+        from api.integrations.splunk import _due
+        if not entra.enabled(self.config) or not await _due(db, f"entra_read_at:{self.integration_id or 'azure'}", entra.EVERY_HOURS):
+            return
+        try:
+            async with safe_client(timeout=60.0) as client:
+                await entra.run(self.config, db, self.warnings, client)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Entra ID read failed: %s", type(e).__name__)
+            self.warnings.append("Entra ID couldn't be read this time (signing in to Microsoft Graph failed); the next day tries again")

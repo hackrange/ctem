@@ -15,6 +15,7 @@ const CLOUD_VENDOR_FIELDS = {
     {key:'subscriptions', label:'Subscription IDs (comma separated; blank = every subscription the app can read)', type:'text', placeholder:'', required:false},
     {key:'azure_cloud',   label:'Cloud', type:'select', options:['public', 'usgov'], optionLabels:{public:'Azure (public)', usgov:'Azure US Government'}, required:false},
     {key:'create_devices', label:'Add cloud instances CTEM has never seen', type:'checkbox', required:false, default:true},
+    {key:'read_directory', label:'Read Microsoft Entra ID once a day: admin roles, MFA registration, enterprise apps and their permissions, Conditional Access (needs the read-only Microsoft Graph application permissions Directory.Read.All, Application.Read.All, Policy.Read.All and AuditLog.Read.All)', type:'checkbox', required:false},
   ],
   zscaler: [
     {key:'vanity_domain', label:'ZIdentity vanity domain (the "acme" in acme.zslogin.net)', type:'text', placeholder:'acme', required:true},

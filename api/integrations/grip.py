@@ -331,14 +331,8 @@ class GripSecurityConnector(BaseConnector):
             rec.credential_apps = (getattr(self, "_pw_apps", None) or {}).get(email_hash) or None
 
             # Composite identity risk; a new record has no posture or shadow AI score until it is saved
-            rec.composite_identity_score = round(
-                rec.itdr_score * 0.40
-                + (rec.posture_score or 0.0) * 0.20
-                + rec.credential_score * 0.15     # leaked or reused passwords, risky extensions, low MFA coverage
-                + rec.shadow_saas_score * 0.15
-                + (rec.shadow_ai_score or 0.0) * 0.10,
-                2,
-            )
+            from api.core.identity_posture import composite
+            rec.composite_identity_score = composite(rec)   # the one formula (api/core/identity_posture.py)
 
             db.add(rec)
             count += 1

@@ -7,6 +7,18 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.123.0] - 2026-12-16
+
+### Added
+- Microsoft Entra ID for the Azure integration: with **Read Microsoft Entra ID** on (off by default), once a day, CTEM reads Microsoft Graph with the integration's own app registration, GET requests only, paging links followed on the Graph host only.
+  - Admin roles and MFA registration: too many Global Administrators; cloud-only admin accounts with no MFA, or only SMS, voice or email; guests and apps holding admin roles; cloud-only accounts with no MFA. People on a federated domain are never flagged for MFA, which their identity provider does where Entra can't see it.
+  - Enterprise apps and their permissions on Microsoft Graph, Exchange Online and SharePoint: apps that can make themselves an admin (critical), apps that can read everyone's mail or files, organization-wide consents, people consenting to apps from unverified publishers (the consent-phishing pattern), new secrets on powerful apps and secrets valid over two years. Microsoft's own apps are left out. Each app holding a permission or a consent is also a SaaS app record with what it holds.
+  - Tenant settings: whether people may consent to apps themselves, Conditional Access gaps (legacy sign-in not blocked, no MFA required for Global Administrators, policies not enforced), changes to a federated domain's trust (flagged for two weeks; the first read only records it) and partner organizations whose MFA is accepted.
+  - Everything becomes posture findings (source entra). An area the app registration has no permission for is skipped with a warning on the card naming the permission, and its earlier findings stay as they were; findings no longer found in an area that was read are resolved.
+
+### Fixed
+- A person's posture findings now count toward their identity risk. The posture part (20% of the composite identity score) was never set, so it was always zero; it now comes from the person's open posture findings from every source, weighted by severity, and the composite uses one shared formula.
+
 ## [1.122.0] - 2026-12-16
 
 ### Added
