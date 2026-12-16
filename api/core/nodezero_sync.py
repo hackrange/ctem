@@ -7,6 +7,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import os
 import re
 from datetime import datetime, timezone
 
@@ -270,6 +271,15 @@ SOURCES = {"fortigate": "CTEM - FortiGate WANs", "cloud": "CTEM - Cloud", "range
 MANAGED = "nodezero_managed"
 LAST_MANAGED = "nodezero_managed_last"
 WIDEST = {4: 16, 6: 48}   # NodeZero takes ranges up to /16
+# Demo installs only (DEMO_DOC_RANGES_PUBLIC=true in the demo's compose override): an invented company's addresses sit
+# in the documentation ranges, which belong to no one, so its NodeZero groups can show without any real host being named.
+# Off everywhere else; nothing outside these groups (the outside check, registry lookups) treats them as public.
+DOC_RANGES = tuple(ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32"))
+
+
+def _doc_ok(n) -> bool:
+    return (os.getenv("DEMO_DOC_RANGES_PUBLIC", "").strip().lower() in ("1", "true", "yes")
+            and any(n.version == d.version and n.subnet_of(d) for d in DOC_RANGES))
 
 
 def _hour(v) -> int | None:
@@ -309,7 +319,7 @@ async def _wanted(db: AsyncSession) -> tuple[dict[str, list[str]], dict]:
             why["other_source"] += 1
             continue
         n = _net(i["address"])
-        if n is None or not n.is_global:
+        if n is None or not (n.is_global or _doc_ok(n)):
             why["not_public"] += 1
             continue
         if n.prefixlen < WIDEST[n.version]:

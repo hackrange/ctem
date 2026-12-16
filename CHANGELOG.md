@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.119.1] - 2026-12-16
+
+### Added
+- A demo-only switch, DEMO_DOC_RANGES_PUBLIC=true (off unless set): CTEM's own NodeZero groups also take addresses in the documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32), so a demo built on an invented company shows its groups without naming any real host. Nothing else treats those addresses as public (the outside check and registry lookups still skip them), and private or other reserved addresses never go.
+
 ## [1.119.0] - 2026-12-16
 
 ### Fixed
