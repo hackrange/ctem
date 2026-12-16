@@ -63,6 +63,7 @@ class InsightCloudSecConnector(BaseConnector):
                 if complete:
                     done.add(cloud)
         await saver.save_fixes()
+        await self._inventory(db, saver, started, whole=not failed and listed_all and not (cap and saver.count >= cap))
         if clouds and failed == len(clouds):
             raise CloudSecError(f"InsightCloudSec refused every cloud account ({failed}); nothing was imported")
         if failed:
@@ -74,6 +75,19 @@ class InsightCloudSecConnector(BaseConnector):
             closed = await saver.close_missing(done, set(clouds) if listed_all else None, shared)
             log.info("CloudSec sync: %d findings, %d closed, %d accounts", saver.count, closed, len(done))
         return saver.count
+
+    async def _inventory(self, db: AsyncSession, saver, started, whole: bool) -> None:
+        """The instances its findings name go on the cloud inventory (api/cloud/reported.py); never fails the sync."""
+        from api.cloud import reported
+        iid = getattr(self, "integration_id", None)
+        try:
+            await reported.record(db, store.SRC, iid, list(saver.reported.values()), started)
+            if whole:   # every account read to the end: an instance it no longer names is gone from its list
+                await reported.forget(db, store.SRC, started)
+        except Exception as e:  # noqa: BLE001 -- the findings are saved; the inventory waits for the next sync
+            await db.rollback()
+            log.warning("CloudSec cloud inventory skipped: %s", type(e).__name__)
+            self.warnings.append("its instances couldn't be added to the cloud inventory this time")
 
     @property
     def _base(self) -> str:

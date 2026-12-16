@@ -52,7 +52,8 @@ async def cloud_export(_: User = Depends(require("cloud.view")), db: AsyncSessio
                        sort: str | None = Query(None, max_length=32), order: str | None = Query(None, pattern="^(asc|desc)$")):
     stmt = inv.with_tags(_query(provider, account, region, show, q, sort, order))
     header = ["Provider", "Account", "Region", "Name", "Resource ID", "Public IPs", "Internet exposed", "Open to the internet",
-              "Firewalls", "CTEM device", "Scanned", "EDR", "Open findings", "KEV findings", "Grade", "Owner"]
+              "Firewalls", "CTEM device", "Scanned", "EDR", "Open findings", "KEV findings", "Grade", "Owner",
+              "Private IPs", "Seen by"]
 
     async def fetch(offset: int, limit: int) -> list[list]:
         out = []
@@ -61,7 +62,8 @@ async def cloud_export(_: User = Depends(require("cloud.view")), db: AsyncSessio
             out.append([r["provider"], r["account"], r["region"], r["name"], r["resource_id"], " ".join(r["public_ips"]),
                         r["internet_exposed"], " ".join(r["internet_ports"]),
                         "; ".join(f"{f['id']} {f['name'] or ''}".strip() for f in r["firewalls"]),
-                        r["hostname"], r["scanned"], r["edr"], r["open_findings"], r["kev_findings"], r["risk_grade"], r["owner"]])
+                        r["hostname"], r["scanned"], r["edr"], r["open_findings"], r["kev_findings"], r["risk_grade"], r["owner"],
+                        " ".join(r["private_ips"]), "; ".join(r["seen_by"])])
         db.expunge_all()
         return out
 

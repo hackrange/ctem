@@ -22,6 +22,7 @@
       card('unscanned', s.unscanned ? 'medium' : 'low', 'Not scanned', s.unscanned, 'No vulnerability scanner'),
       card('no_edr', s.no_edr ? 'medium' : 'low', 'No EDR', s.no_edr, 'No healthy EDR agent'),
       card('unmatched', 'info', 'Cloud only', s.unmatched, 'In no other tool'),
+      card('reported', s.reported ? 'medium' : 'low', 'Not read by CTEM', s.reported, 'Another tool sees it; no cloud integration reads its account'),
     ].join('');
   }
 
@@ -51,9 +52,11 @@
                       : '<div class="text-sm text-muted">No CTEM device</div>') },
       { label: 'Where', sort: 'provider', render: c => `<span class="chip chip--info">${esc(PROVIDER[c.provider] || c.provider)}</span>
           <div class="text-sm text-muted nowrap">${esc(c.account || '')}</div><div class="text-sm text-muted">${esc(c.region || '')}</div>` },
-      { label: 'Public IP', render: c => (c.public_ips.length ? c.public_ips.map(ip => `<div class="text-mono text-sm">${esc(ip)}</div>`).join('')
-          : '<span class="text-muted text-sm">None</span>') },
-      { label: 'Reachability', sort: 'exposed', firstOrder: 'desc', render: c => (c.internet_ports.length
+      { label: 'IP', render: c => (c.private_ips || []).slice(0, 3).map(ip => `<div class="text-mono text-sm text-muted" title="Private">${esc(ip)}</div>`).join('') + (c.public_ips.length ? c.public_ips.map(ip => `<div class="text-mono text-sm">${esc(ip)}</div>`).join('')
+          : (c.private_ips || []).length ? '' : '<span class="text-muted text-sm">None</span>') },
+      { label: 'Reachability', sort: 'exposed', firstOrder: 'desc', render: c => c.reported
+          ? '<span class="chip chip--medium">Unknown</span><div class="text-sm text-muted">No cloud integration reads its account</div>'
+          : (c.internet_ports.length
           ? `<span class="chip chip--critical">Internet</span><div class="text-sm text-mono" style="margin-top:2px">${esc(c.internet_ports.join(' '))}</div>`
           : '<span class="chip chip--low">Not from the internet</span>')
           + (c.restricted_ports ? `<div class="text-sm text-muted">${c.restricted_ports} limited rule${c.restricted_ports === 1 ? '' : 's'}</div>` : '') },
@@ -66,6 +69,7 @@
           : '<span class="text-muted">--</span>') },
       { label: 'Grade', sort: 'risk', firstOrder: 'desc', render: c => R.grade(c.risk_grade) },
       { label: 'Owner', render: c => `<span class="text-sm">${esc(c.owner || '--')}</span>` },
+      { label: 'Seen by', render: c => (c.seen_by || []).map(s => `<div class="text-sm nowrap">${esc(s)}</div>`).join('') || '<span class="text-muted">--</span>' },
     ],
   });
 

@@ -370,7 +370,8 @@ async def _cloud_ports(db, device_ids: set[str]) -> dict[str, list]:
         return {}
     out: dict[str, list] = {}
     for dev, ports in (await db.execute(select(CloudAsset.device_id, CloudAsset.ports)
-                                        .where(CloudAsset.device_id.in_(list(device_ids))))).all():
+                                        .where(CloudAsset.device_id.in_(list(device_ids)),
+                                               CloudAsset.reported.is_not(True)))).all():   # a reported row's ports aren't known
         out.setdefault(str(dev), []).extend(ports or [])
     return out
 

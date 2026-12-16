@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.124.0] - 2026-12-16
+
+### Added
+- One cloud inventory, from every source that sees an instance, each instance listed once by provider and instance ID.
+  - InsightCloudSec: the instances its findings name (provider, account and its name, region, name).
+  - GuardDuty findings in the SIEM: once every six hours, one read-only search takes the newest finding per instance from the last 30 days, with the instance's tags, VPC, subnet, private and public addresses, security groups, instance type, image and IAM role.
+  - A row a cloud integration wrote keeps its facts; another source only adds itself to **Seen by** and fills details the cloud API doesn't give. An instance only other tools report is marked **Not read by CTEM**: its open ports are unknown, so it never counts toward scoring, exposure, fleet counts, stale-host checks or the attack surface, and threat hunting reads its exposure as unknown, not closed. A reported instance links to the one host at its private address, never by name. It goes when no source has reported it for seven days; a cloud integration's row never goes this way.
+  - A CSPM's stand-in record for an instance a cloud integration also reads is folded into that integration's device (findings, tags and history move), matched on the exact provider and instance ID only, and never a real host.
+- The Cloud page shows a **Seen by** column, private addresses beside public ones (and finds either in the search), a **Not read by CTEM** card and filter, and reachability "Unknown" for instances no cloud integration reads. The CSV export adds private IPs and Seen by.
+- An alert that names a host only by its cloud instance ID links to the device that instance is tied to (by the ID, not by a name another machine may share), and the alert page lists under the device what it is (description, application, environment, owner, the stack that built it), and for people with Cloud exposure access (cloud.view) where it lives and how it's reached: provider, account, region, network, addresses, firewalls, instance type, image and role, and which tools see it.
+
 ## [1.123.0] - 2026-12-16
 
 ### Added

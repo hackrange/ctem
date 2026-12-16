@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.auth.middleware import get_current_user
 from api.auth.rbac import require
 from api.auth.role_grants import can
+from api.core import alert_cloud
 from api.core.db import get_session
 from api.models.user import User
 
@@ -58,8 +59,8 @@ async def _link_devices(db: AsyncSession, alerts: list[dict]) -> None:
     found = {}
     if keys:
         found = dict((await db.execute(select(Device.host_key, Device.id).where(Device.host_key.in_(keys)))).all())
-    for a in alerts:
-        a["device_id"] = found.get(host_key(a.get("hostname")))
+    for a in alerts:   # the device its cloud instance id is linked to wins over a name match
+        a["device_id"] = a.get("cloud_device_id") or found.get(host_key(a.get("hostname")))
 
 
 @router.get("/alerts")
@@ -133,6 +134,7 @@ async def get_threat_alert(
             "plain": await _plain(db, me, alert),
             "accepted_by": await _accepted_by(db, alert, hidden),
             "ctem_device": await _ctem_device(db, alert.get("device_id")),
+            "cloud": await alert_cloud.view(db, me, alert),
             "can_incident": can(me, "incident.work"),
             "incidents": await _incidents_for(db, me, alert["id"]),
             **await _updates(db, alert, everything)}

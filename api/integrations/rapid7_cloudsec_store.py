@@ -18,6 +18,7 @@ from api.models.integration import IntegrationConfig, Vendor
 from api.models.vuln import Finding, FindingStatus, Vulnerability
 
 SRC = "rapid7_cloudsec"
+_INVENTORY = {"AWS": "aws", "Azure": "azure", "OCI": "oci"}   # the providers the cloud inventory lists
 _OPEN = (FindingStatus.open, FindingStatus.in_progress)
 # Insight severity is 1 (Info) to 5 (Critical); map it onto a CVSS-ish number for scoring
 _SEVERITY_CVSS = {5: 9.5, 4: 7.5, 3: 5.0, 2: 3.0, 1: 0.0}
@@ -113,6 +114,7 @@ class Saver:
         self.fixes: dict[str, dict] = {}
         self.instances: dict[str, str] = {}   # provider instance id -> the device AWS or OCI made for it
         self.seen: set[str] = set()
+        self.reported: dict[str, object] = {}   # instance resource -> what the cloud inventory gets (api/cloud/reported.py)
         self.refreshed: set[str] = set()
         self.refreshed_ids: set[str] = set()   # their vulnerability ids, to mark for rescoring
         self.count = 0
@@ -172,6 +174,8 @@ class Saver:
                 continue   # the API can list a resource twice under one insight
             self.seen.add(fsid)
             insight = insights[row["insight_id"]]
+            if rid not in self.reported and rid.startswith("instance:"):
+                self._report(rid, row)
             vid, stmt = self._vuln(key, insight)
             if stmt is not None:
                 refresh.append(stmt)
@@ -222,6 +226,20 @@ class Saver:
             await self.db.execute(update(Finding).where(Finding.id.in_(reopen[i:i + 1000]))
                                   .values(status=FindingStatus.open))
         await self.db.commit()
+
+    def _report(self, rid: str, row: dict) -> None:
+        """An instance a finding names, for the one cloud inventory row per instance."""
+        from api.cloud.reported import Seen, valid
+        parts = rid.split(":")
+        acct = self.accounts.get(parts[1] if len(parts) > 1 else "") or {}
+        provider = _INVENTORY.get(str(acct.get("provider") or ""))
+        ns = str(row.get("namespace_id") or "")
+        iid = ns if provider == "azure" else instance_key(row)
+        if provider and valid(provider, iid):
+            self.reported[rid] = Seen(provider=provider, resource_id=iid, name=_clean(row.get("resource_name"), 255),
+                                      account=acct.get("account_id"), region=_clean(parts[2] if len(parts) > 2 else None, 64),
+                                      device_id=self._device(rid, row),
+                                      details={"account_name": acct.get("name")})
 
     async def save_fixes(self) -> None:
         """The fix catalog rows for every check seen this run (title and Rapid7's remediation steps)."""

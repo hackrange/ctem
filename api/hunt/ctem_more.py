@@ -61,7 +61,8 @@ TABLES: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
         "Cloud resources (AWS, Azure, OCI) with their IPs, open ports and internet exposure",
         {"provider": "cloud", "account": "account", "region": "region", "name": "name", "resource_id": "id",
          "private_ips": "private IPs", "public_ips": "public IPs", "ports": "open ports",
-         "internet_exposed": "reachable from the internet", "seen_at": "last seen"},
+         "internet_exposed": "reachable from the internet (null: not known, no CTEM cloud integration reads it)",
+         "seen_by": "tools that see it", "seen_at": "last seen"},
         {"provider": "eq", "name": "like", "internet_exposed": "bool"},
     ),
     "web_gateway_devices": (
@@ -210,7 +211,8 @@ async def lookup(db: AsyncSession, table: str, filters: dict, limit: int = 50, d
         rows = (await db.execute(stmt.order_by(model.seen_at.desc()).limit(limit))).scalars().all()
         return [{"provider": c.provider, "account": c.account, "region": c.region, "name": c.name,
                  "resource_id": c.resource_id, "private_ips": _list(c.private_ips), "public_ips": _list(c.public_ips),
-                 "ports": _list(c.ports, 30), "internet_exposed": c.internet_exposed, "seen_at": _iso(c.seen_at)} for c in rows]
+                 "ports": _list(c.ports, 30), "internet_exposed": None if c.reported else c.internet_exposed,
+                 "seen_by": sorted(c.seen_by or {}), "seen_at": _iso(c.seen_at)} for c in rows]
     stmt = where(stmt, {"hostname": model.hostname, "user": model.user, "registration_state": model.registration_state})
     rows = (await db.execute(stmt.order_by(model.last_seen.desc().nullslast()).limit(limit))).scalars().all()
     return [{"hostname": z.hostname, "user": z.user, "os_version": z.os_version, "agent_version": z.agent_version,

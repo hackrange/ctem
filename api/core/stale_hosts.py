@@ -57,7 +57,8 @@ def unseen(cut):
     return and_(Device.device_type.not_in(NON_HOST_TYPES),
                 *(_quiet(c, cut) for c in (Device.last_seen, Device.edr_last_seen, Device.ad_last_logon, Device.alive_at)),
                 ~exists(select(Finding.id).where(Finding.device_id == Device.id, Finding.last_seen >= cut)),
-                ~exists(select(CloudAsset.id).where(CloudAsset.device_id == Device.id, CloudAsset.seen_at >= cut)))
+                ~exists(select(CloudAsset.id).where(CloudAsset.device_id == Device.id, CloudAsset.seen_at >= cut,
+                                                    CloudAsset.reported.is_not(True))))
 
 
 async def prune(db, days: int | None = None) -> dict:

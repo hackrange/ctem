@@ -1,6 +1,6 @@
 """Cloud instances and their network exposure, from AWS, Azure and OCI (api/cloud/).
 
-One row per instance per integration: its private and public addresses and every inbound port its cloud
+One row per instance, whoever reports it (api/cloud/reported.py): its private and public addresses and every inbound port its cloud
 firewalls (security groups, NSGs, security lists) open, with who may reach it. The matching CTEM device gets
 is_internet_exposed from these facts, and scoring reads the ports per finding."""
 from __future__ import annotations
@@ -33,3 +33,10 @@ class CloudAsset(Base, UUIDPrimaryKey, TimestampMixin):
     internet_exposed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     device_id: Mapped[str | None] = mapped_column(ForeignKey("devices.id", ondelete="SET NULL"), index=True)
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Who has seen it, and when: {"aws": iso, "rapid7_cloudsec": iso, "guardduty": iso}
+    seen_by: Mapped[dict | None] = mapped_column(JSON)
+    # What it is and where, from whichever source says: {"tags": {...}, "vpc", "subnet", "groups", "type", "image", "role"}
+    details: Mapped[dict | None] = mapped_column(JSON)
+    # Only another tool reported it (no CTEM cloud integration reads its account): its open ports aren't known, so
+    # it never counts as closed or exposed (scoring, exposure and counts read only the rows a cloud API wrote)
+    reported: Mapped[bool | None] = mapped_column(Boolean)

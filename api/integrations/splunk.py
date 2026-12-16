@@ -81,6 +81,12 @@ class SplunkConnector(BaseConnector):
             await enrich(self, db)
         except Exception as e:  # noqa: BLE001
             log.warning("Microsoft 365 audit lookups skipped: %s", type(e).__name__)
+        try:   # cloud instances its GuardDuty findings describe (api/integrations/siem_cloud_instances.py)
+            from api.integrations.siem_cloud_instances import refresh as cloud_instances
+            await cloud_instances(self, db)
+        except Exception as e:  # noqa: BLE001 -- alerts are saved; the inventory waits for the next read
+            await db.rollback()
+            log.warning("cloud instances from GuardDuty skipped: %s", type(e).__name__)
         # The map and the host list change slowly; a sync every few minutes mustn't re-read all of Splunk each time
         if await _due(db, "splunk_schema_mapped_at", hours=24):
             from api.hunt.schema import refresh_schema

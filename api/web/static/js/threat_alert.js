@@ -50,6 +50,28 @@
     show('al-story-panel', true);
   }
 
+  // The cloud instance under the device: what it is and who owns it, then where it lives and how it's reached
+  function cloudTree(c) {
+    const w = c.what || {}, join = (xs, sep) => xs.filter(Boolean).join(sep || ' · ');
+    const line = (label, v) => v ? `<li><span class="text-muted">${esc(label)}:</span> ${esc(v)}</li>` : '';
+    const items = [
+      line('What it is', w.description),
+      line('Application', join([w.application, w.environment && w.environment + ' environment'])),
+      line('Owner', w.owner),
+      line('Built by', c.built_by && 'stack ' + c.built_by),
+      line('Where', join([c.provider, c.account && 'account ' + c.account + (c.account_name ? ' (' + c.account_name + ')' : ''), c.region])),
+      line('Network', join([c.vpc, c.subnet])),
+      line('Private addresses', join(c.private_ips || [], ', ')),
+      line('Public addresses', join(c.public_ips || [], ', ')),
+      line('Firewalls', join(c.groups || [], ', ')),
+      line('Instance', join([c.type, c.image, c.role && 'role ' + c.role])),
+      line('Instance ID', c.resource_id),
+      line('Seen by', join(c.seen_by || [], ', ')),
+    ];
+    if (c.reported) items.push('<li class="text-muted">No CTEM cloud integration reads this account, so its open ports aren\'t known</li>');
+    return `<ul class="text-sm" style="margin:6px 0 0;padding-left:20px;list-style:disc">${items.join('')}</ul>`;
+  }
+
   function details(a, d) {
     const tactic = a.tactic_id
       ? `<a class="dt-link" href="${esc(T.tacticUrl(a.tactic_id))}" target="_blank" rel="noopener noreferrer">${esc(a.tactic_id)}</a> ${txt(a.tactic)}`
@@ -57,7 +79,8 @@
     const technique = a.technique_id ? `${T.mitre(a)} ${txt(a.technique)}` : txt(a.technique);
     const u = d.user || {}, h = d.host || {}, c = a.ctem_device;
     const rows = [
-      info('Device', T.device(a)),
+      a.cloud ? `<div style="grid-column:1/-1;min-width:0"><dt class="text-sm text-muted">Device</dt><dd style="margin:2px 0 0;overflow-wrap:anywhere">${T.device(a)}${cloudTree(a.cloud)}</dd></div>`
+              : info('Device', T.device(a)),
       info('Source', esc(T.sourceName(a))),
       info('Detected', T.when(a)),
       info('Status', T.statusChip(a.status) + (d.assigned_to ? ` <span class="text-sm text-muted">assigned to ${esc(d.assigned_to)}</span>` : '')),

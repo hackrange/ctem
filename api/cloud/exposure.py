@@ -195,6 +195,7 @@ async def store(db: AsyncSession, integration_id: str, instances: list[Instance]
         row.private_ips, row.public_ips, row.ports, row.internet_exposed = inst.private_ips, inst.public_ips, port_list, exposed
         row.firewalls = inst.firewalls[:50]
         row.device_id, row.seen_at = (str(dev.id) if dev is not None else None), started
+        mark_seen(row, inst.provider, started, {"tags": _tag_dict(inst)})
         count += 1
         if count % 200 == 0:
             await db.commit()
@@ -213,6 +214,19 @@ async def store(db: AsyncSession, integration_id: str, instances: list[Instance]
     await db.commit()
     log.info("cloud %s: %d instances, %d gone", integration_id, count, len(gone))
     return count
+
+
+def _tag_dict(inst: Instance) -> dict:
+    """The instance's own tags, for the inventory and an alert's device panel (AWS's reserved aws: keys dropped)."""
+    from api.cloud.reported import clean_tags
+    return clean_tags(inst.tags)
+
+
+def mark_seen(row, source: str, when: datetime, details: dict) -> None:
+    """A cloud API read it: the row is the API's, this source saw it now, and its facts win over a reporter's."""
+    row.reported = False
+    row.seen_by = {**(row.seen_by or {}), source: when.isoformat()}
+    row.details = {**(row.details or {}), **{k: v for k, v in details.items() if v}}
 
 
 def tag_names(inst: Instance) -> set[str]:
@@ -239,7 +253,8 @@ async def _sync_cloud_tags(db: AsyncSession, dev, inst: Instance, cache: dict) -
 async def for_device(db: AsyncSession, device_id: str) -> list[dict]:
     """Every cloud record for a device, for the device page and for scoring."""
     from api.models.cloud import CloudAsset
-    rows = (await db.execute(select(CloudAsset).where(CloudAsset.device_id == str(device_id)))).scalars().all()
+    rows = (await db.execute(select(CloudAsset).where(CloudAsset.device_id == str(device_id),
+                                                      CloudAsset.reported.is_not(True)))).scalars().all()
     return [{"provider": r.provider, "account": r.account, "region": r.region, "resource_id": r.resource_id,
              "name": r.name, "private_ips": r.private_ips, "public_ips": r.public_ips, "ports": r.ports,
              "firewalls": r.firewalls or [],

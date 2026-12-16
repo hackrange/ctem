@@ -131,7 +131,8 @@ async def _cloud(db: AsyncSession) -> list[Item]:
     from api.models.cloud import CloudAsset
     from api.models.device import Device
     out = []
-    rows = (await db.execute(select(CloudAsset, Device.hostname).outerjoin(Device, Device.id == CloudAsset.device_id))).all()
+    rows = (await db.execute(select(CloudAsset, Device.hostname).outerjoin(Device, Device.id == CloudAsset.device_id)
+                             .where(CloudAsset.reported.is_not(True)))).all()   # the cloud APIs' facts only
     for a, host in rows:
         ports = sorted({f"{p.get('from')}/{p.get('proto')}" if p.get("from") == p.get("to") else
                         f"{p.get('from') or 'all'}-{p.get('to') or ''}/{p.get('proto')}"
