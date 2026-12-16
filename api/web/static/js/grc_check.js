@@ -29,19 +29,31 @@
       g.hidden = !g.hidden;
       e.target.setAttribute('aria-expanded', String(!g.hidden));
     });
-    document.getElementById('ck-assets').innerHTML = x.by_asset.map(r => `<div class="stat-tile" style="${r.findings ? '' : 'opacity:.55'}" data-asset="${esc(r.kind)}" role="button" tabindex="${r.findings ? 0 : -1}" aria-pressed="false"
-        title="Show only ${esc(r.label.toLowerCase())} in the list below">
-      <div class="stat-tile__label">${esc(r.label)}</div><div class="stat-tile__value">${esc(n(r.findings))}</div>
-      <small>findings on ${esc(n(r.assets))} asset${r.assets === 1 ? '' : 's'}</div>
-      ${r.findings ? `<a class="text-sm dt-link" href="/devices?past_sla=1&${ASSET_LIST[r.kind]}" data-stop>Open these assets &rsaquo;</a>` : ''}</div>`).join('');
-    document.getElementById('ck-assets').addEventListener('click', e => {
+    // One card per kind of asset that has findings past SLA, most first; kinds with none are left out, not greyed
+    const kinds = x.by_asset.filter(r => r.findings > 0).sort((a, b) => b.findings - a.findings);
+    const box = document.getElementById('ck-assets');
+    box.hidden = !kinds.length;
+    box.innerHTML = kinds.map(r => `<div class="stat-tile" data-asset="${esc(r.kind)}" data-label="${esc(r.label)}" role="button" tabindex="0"
+        aria-pressed="false" title="Show only ${esc(r.label.toLowerCase())} in the list below">
+      <div class="stat-tile__label">${esc(r.label)}</div>
+      <div class="stat-tile__value">${esc(n(r.findings))}</div>
+      <small>past SLA on ${esc(n(r.assets))} asset${r.assets === 1 ? '' : 's'}</small>
+      ${ASSET_LIST[r.kind] ? `<a class="text-sm dt-link" href="/devices?past_sla=1&${ASSET_LIST[r.kind]}" data-stop>Open these assets &rsaquo;</a>` : ''}
+    </div>`).join('');
+    const pick = t => {
+      asset = asset === t.dataset.asset ? '' : t.dataset.asset;
+      box.querySelectorAll('[data-asset]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.asset === asset)));
+      document.getElementById('ck-list-title').textContent = asset ? `To remediate: ${t.dataset.label}` : 'To remediate';
+      if (table) table.reload(true);
+    };
+    box.addEventListener('click', e => {
       if (e.target.closest('[data-stop]')) return;
       const t = e.target.closest('[data-asset]');
-      if (!t || t.style.opacity) return;
-      asset = asset === t.dataset.asset ? '' : t.dataset.asset;
-      document.querySelectorAll('#ck-assets [data-asset]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.asset === asset)));
-      document.getElementById('ck-list-title').textContent = asset ? `To remediate: ${t.querySelector('.text-muted').textContent}` : 'To remediate';
-      if (table) table.reload(true);
+      if (t) pick(t);
+    });
+    box.addEventListener('keydown', e => {   // a card is a button: Enter and Space pick it too
+      const t = e.target.closest('[data-asset]');
+      if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(t); }
     });
   }
   // A check that sorts its rows into tabs (EDR: missing, can't run, unidentified); the first tab is the one to fix

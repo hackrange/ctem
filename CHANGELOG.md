@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.121.1] - 2026-12-16
+
+### Fixed
+- The Vulnerability remediation SLA check's cards by kind of asset are well formed again: each card closed early, so its "Open these assets" link and a stray tag fell into the grid as extra cells. Kinds with nothing past SLA are left out instead of drawn greyed, the rest are sorted with the most findings first, and each says how many assets its findings are on.
+- Clicking a card to show only that kind of asset in the list below works again (it raised an error), and Enter or Space on a focused card does the same.
+
 ## [1.121.0] - 2026-12-16
 
 ### Changed
