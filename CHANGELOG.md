@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.121.0] - 2026-12-16
+
+### Changed
+- The daily full risk rescore and the rescore after each sync score hosts four at a time, each in its own database session, instead of one by one. Each host is still its own transaction and no two lanes take the same host. On a large fleet this was 2.6 times faster per host.
+- A person's risk score reads their machines with two indexed lookups (assigned to them; detected as theirs and assigned to nobody) instead of one query that read the whole devices table for every person. New index `ix_devices_owner_user_id`, built concurrently after start-up.
+
+### Fixed
+- The rescore's cache of EDR policies held database rows from one session for a minute; after a host's rescore rolled back (a deadlock with a sync, say), the next hosts could fail on the expired rows until the cache refreshed. It now keeps plain copies.
+
 ## [1.120.0] - 2026-12-16
 
 ### Changed

@@ -301,19 +301,18 @@ async def recalculate_user(user_model, db: AsyncSession) -> RiskScore | None:
             log.warning("identity score lookup failed; scoring without it", exc_info=True)
 
     # Gather devices this user owns for blast radius calculation
-    from sqlalchemy import or_
+    from sqlalchemy import exists, union_all
 
     from api.models.device import Device as DeviceModel
     from api.models.device import DeviceAssignment
-    # Assigned machines count for the person they're assigned to; detected ones only when nobody assigned them
-    assigned = select(DeviceAssignment.device_id).where(DeviceAssignment.user_id == user_model.id)
-    taken = select(DeviceAssignment.device_id).where(DeviceAssignment.user_id.is_not(None))
-    dev_result = await db.execute(select(DeviceModel).where(or_(
-        DeviceModel.id.in_(assigned),
-        (DeviceModel.owner_user_id == user_model.id) & DeviceModel.id.not_in(taken),
-    )))
-    devices = dev_result.scalars().all()
-    device_scores = [d.risk_score for d in devices if d.risk_score is not None]
+    # Assigned machines count for the person they're assigned to; detected ones only when nobody assigned them.
+    # Two indexed lookups (by assignee; by owner, ix_devices_owner_user_id): one OR with NOT IN over every
+    # assignment read the whole devices table for each person, most of a full pass's user phase
+    mine = select(DeviceModel.risk_score).join(DeviceAssignment, DeviceAssignment.device_id == DeviceModel.id).where(
+        DeviceAssignment.user_id == user_model.id)
+    owned = select(DeviceModel.risk_score).where(DeviceModel.owner_user_id == user_model.id, ~exists().where(
+        DeviceAssignment.device_id == DeviceModel.id, DeviceAssignment.user_id.is_not(None)))
+    device_scores = [s for (s,) in (await db.execute(union_all(mine, owned))).all() if s is not None]
 
     score, grade, _ = compute_user_score(
         device_scores=device_scores,
@@ -354,10 +353,8 @@ async def recalculate_all(db: AsyncSession) -> None:
     from api.core.vuln_exceptions import sync_all
     await sync_all(db)   # expire exceptions and cover new findings before scoring
     ids = [r[0] for r in (await db.execute(select(Device.id).order_by(Device.id))).all()]
-    for i in range(0, len(ids), 500):
-        for did in ids[i:i + 500]:
-            await _rescore_one(did, db)
-        db.expunge_all()
+    from api.scoring.rescore_lanes import rescore
+    await rescore(ids, db, _rescore_one)   # side by side (api/scoring/rescore_lanes.py)
 
     await refresh_affected_counts(db)
 
@@ -413,10 +410,8 @@ async def recalculate_changed(db: AsyncSession, since: datetime) -> int:
     from api.core.vuln_exceptions import sync_all
     ids += await sync_all(db)
     ids = list(dict.fromkeys(ids))
-    for i in range(0, len(ids), 500):
-        for did in ids[i:i + 500]:
-            await _rescore_one(did, db)
-        db.expunge_all()
+    from api.scoring.rescore_lanes import rescore
+    await rescore(ids, db, _rescore_one)
     await refresh_affected_counts(db)
     await prune_marks(db)
     await db.commit()

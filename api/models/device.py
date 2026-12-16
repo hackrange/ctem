@@ -44,6 +44,8 @@ class RiskGrade(str, enum.Enum):
 
 class Device(Base, UUIDPrimaryKey, TimestampMixin):
     __tablename__ = "devices"
+    # A person's detected machines (risk rescoring reads them for every person); built CONCURRENTLY after start-up
+    __table_args__ = (Index("ix_devices_owner_user_id", "owner_user_id", info={"concurrent": True}),)
 
     hostname: Mapped[str] = mapped_column(String(253), nullable=False, index=True)
     fqdn: Mapped[str | None] = mapped_column(String(512))

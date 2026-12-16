@@ -24,8 +24,15 @@ async def policies(db) -> dict:
         return _cache["rows"]
     from sqlalchemy import select
 
+    from types import SimpleNamespace
+
     from api.models.edr_policy import EdrPolicy
-    rows = {(p.vendor, p.policy_id, p.kind): p for p in (await db.execute(select(EdrPolicy))).scalars()}
+    # Plain copies, not the session's rows: hosts are rescored in several sessions at once, and a rollback in one
+    # would expire rows another is still reading
+    rows = {(p.vendor, p.policy_id, p.kind): SimpleNamespace(vendor=p.vendor, policy_id=p.policy_id, kind=p.kind, name=p.name,
+                                                             enabled=p.enabled, platform=p.platform, body=p.body,
+                                                             reported_at=p.reported_at)
+            for p in (await db.execute(select(EdrPolicy))).scalars()}
     _cache.update(at=time.monotonic(), rows=rows)
     return rows
 
