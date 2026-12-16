@@ -143,7 +143,7 @@
   const say = (t, bad) => { const m = $('nzm-msg'); m.style.color = bad ? 'var(--severity-critical)' : ''; m.textContent = t; };
   const lastLine = l => (!l || !l.at) ? 'Not synced yet.'
     : `Last sync ${new Date(l.at).toLocaleString()} by ${l.by}: ` + (l.groups || []).map(g => `${g.group} +${g.added} -${g.removed}`
-      + (g.verified ? ', matches NodeZero' : '') + (g.note ? ` (${g.note})` : '')).join('; ') + `; ${l.authorized || 0} authorized.`;
+      + (g.verified ? ', matches NodeZero' : '') + (g.note ? ` (${g.note})` : '')).join('; ') + `; ${l.authorized || 0} authorized` + (l.authorize_note ? ` (${l.authorize_note})` : '') + '.';
   const num = v => esc(Number(v || 0).toLocaleString());
   const daily = c => { const m = /^0 (\d+) /.exec(c || ''); return m ? `daily ${String(m[1]).padStart(2, '0')}:00 UTC` : 'not scheduled'; };
 

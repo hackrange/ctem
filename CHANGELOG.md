@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.119.2] - 2026-12-16
+
+### Fixed
+- CTEM's NodeZero groups authorize our addresses again. NodeZero's gateway gives up after about 30 seconds, and its IP inventory pages of 100 often ran past that, so authorizing stopped at the first slow page and the sync said "0 authorized" with no reason. The inventory is now read, authorized and cleaned 25 IPs at a time, a page that times out (or that NodeZero answers with its own unexpected error) is asked again up to three times, and a refusal is never retried.
+- When authorizing does stop, the last-sync line and the activity log say why instead of a silent 0.
+
 ## [1.119.1] - 2026-12-16
 
 ### Added

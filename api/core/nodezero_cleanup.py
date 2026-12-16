@@ -17,8 +17,11 @@ is added. A timed run stops when it would remove more than half of what NodeZero
 in api/integrations/horizon3.py; every run is audited."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
+
+import httpx
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +32,12 @@ log = logging.getLogger(__name__)
 KEY, LAST = nz.KEY, nz.LAST
 INV_Q = ("query q($page_input: PageInput!) { inventory_ips_page(page_input: $page_input) "
          "{ uuid ip authorization_status is_authorizable domains { uuid } } }")
-MAX_PAGES = 200   # 20,000 IPs
+# NodeZero's gateway gives up after about 30 seconds, and its inventory pages of 100 ran past that about a quarter of
+# the time (2026-12-16, 892 IPs) while pages of 25 never did: read and write the inventory 25 at a time, and try a page
+# that times out again before giving up.
+INV_PAGE = 25
+MAX_PAGES = 800   # 20,000 IPs
+TRIES = 3
 
 
 async def settings(db: AsyncSession) -> dict:
@@ -48,12 +56,26 @@ async def save(db: AsyncSession, enabled: bool, every: int, hour: int, unknown_s
                             **nz.schedule({"every": every if enabled else 0, "hour": hour})})
 
 
+async def _retry(call, *args):
+    """One NodeZero call, tried again after a timeout or a gateway error; anything else (a refusal) raises at once."""
+    for attempt in range(TRIES):
+        try:
+            return await call(*args)
+        except (httpx.TimeoutException, httpx.HTTPStatusError, ValueError) as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            busy = isinstance(e, httpx.TimeoutException) or status in (502, 503, 504) or "unexpected error" in str(e).lower()
+            if not busy or attempt == TRIES - 1:
+                raise
+            log.info("NodeZero was slow (%s); trying again", status or type(e).__name__)
+            await asyncio.sleep(2 * (attempt + 1))
+
+
 async def inventory(conn, client) -> list[dict]:
     out = []
     for page in range(1, MAX_PAGES + 1):
-        rows = (await conn._gql(client, INV_Q, {"page_input": {"page_num": page, "page_size": 100}})).get("inventory_ips_page") or []
+        rows = (await _retry(conn._gql, client, INV_Q, {"page_input": {"page_num": page, "page_size": INV_PAGE}})).get("inventory_ips_page") or []
         out += [r for r in rows if isinstance(r, dict) and nz._UUID.match(str(r.get("uuid") or "")) and r.get("ip")]
-        if len(rows) < 100:
+        if len(rows) < INV_PAGE:
             break
     return out
 
@@ -128,9 +150,9 @@ async def preview(db: AsyncSession) -> dict:
 
 async def _batches(fn, client, ids: list[str], *extra) -> int:
     done = 0
-    for i in range(0, len(ids), 100):
-        await fn(client, ids[i:i + 100], *extra)
-        done += len(ids[i:i + 100])
+    for i in range(0, len(ids), INV_PAGE):
+        await _retry(fn, client, ids[i:i + INV_PAGE], *extra)
+        done += len(ids[i:i + INV_PAGE])
     return done
 
 
@@ -169,8 +191,8 @@ async def apply(db: AsyncSession, by: str, user_id: str | None = None, picks: li
         deauth = await _batches(conn.set_authorization, c, [r["uuid"] for r in stale_inv
                                                              if str(r.get("authorization_status") or "").lower() == "authorized"], "unauthorized")
         deleted = 0
-        for i in range(0, len(stale_inv), 100):
-            res = await conn.delete_inventory(c, [r["uuid"] for r in stale_inv[i:i + 100]])
+        for i in range(0, len(stale_inv), INV_PAGE):
+            res = await _retry(conn.delete_inventory, c, [r["uuid"] for r in stale_inv[i:i + INV_PAGE]])
             deleted += int(((res or {}).get("delete_inventory_ips") or {}).get("deleted_count") or 0)
         authorized = await _batches(conn.set_authorization, c, [r["uuid"] for r in d["authorize"]], "authorized")
     out = {"at": datetime.now(timezone.utc).isoformat(), "by": by, "timed": timed, "removed_from_scopes": scoped,

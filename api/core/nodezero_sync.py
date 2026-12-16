@@ -97,6 +97,9 @@ def _why(e: Exception) -> str:
     text = str(e)
     if "not authorized" in text.lower() or "[403]" in text:
         return "NodeZero refused: the Horizon3 API key isn't allowed to make this change (use a key whose user may manage assets and asset groups)"
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    if type(e).__name__.endswith("TimeoutException") or status in (502, 503, 504) or "unexpected error" in text.lower():
+        return "NodeZero was too slow to answer, even when asked again; the next sync tries again"
     return "NodeZero didn't answer as expected"
 
 
@@ -450,18 +453,23 @@ async def managed_sync(db: AsyncSession, by: str, user_id: str | None = None, da
                 except Exception as e:
                     log.warning("NodeZero discovery schedule failed for %s: %s", r["source"], type(e).__name__)
                     r["note"] = "discovery schedule not set: " + _why(e)
-        authorized = 0
+        authorized, auth_note = 0, None
         try:   # the addresses NodeZero has found in them so far, where its rules allow
             from api.core.nodezero_cleanup import authorize_current
             authorized = await authorize_current(conn, c, [a for src in s["sources"] for a in want[src]])
-        except Exception as e:
+        except Exception as e:   # said on the last-sync line and in the activity log, never a silent 0
             log.warning("NodeZero authorization failed: %s", type(e).__name__)
+            auth_note = "authorizing stopped: " + _why(e)
     await _put(db, MANAGED, {**s, "groups": s["groups"]})
     out = {"at": datetime.now(timezone.utc).isoformat(), "by": by, "daily": daily, "groups": results, "authorized": authorized}
+    if auth_note:
+        out["authorize_note"] = auth_note
     await _put(db, LAST_MANAGED, out)
     detail = "; ".join(f"{x['group']}: +{x['added']} -{x['removed']}" + (" verified" if x.get("verified") else "")
                        + (f", discovery {x['discovery']}" if x.get("discovery") else "")
                        + (f" ({x['note']})" if x.get("note") else "") for x in results) + f"; {authorized} authorized"
+    if auth_note:
+        detail += f" ({auth_note})"
     db.add(AuditLog(actor_user_id=user_id, actor_username=by, action="attack_surface.nodezero_groups", resource_type="attack_surface",
                     resource_id="ctem-groups", detail=(detail + (" (timer)" if daily else ""))[:300]))
     return out
