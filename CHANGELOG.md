@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.119.3] - 2026-12-16
+
+### Fixed
+- The Vulnerabilities list no longer times out for a tag or a tag-scoped person when it is searched or filtered by the vulnerability itself (CVE, title, KEV, CVSS, source, exploited). The per-asset counts used to be built for every vulnerability on the tag's assets before the search applied; the matching vulnerabilities are now looked up first and only their open findings are counted. A CVE search on a tag of about 10,000 assets went from over two minutes to well under a second, and broad searches from about 20 seconds to under 10.
+- A tag-scoped list page builds its counts once, with the total read from the same pass, instead of once for the total and again for the rows.
+
+### Changed
+- New partial index of open findings by asset (`ix_findings_open_device`), built concurrently after start-up so reads and writes carry on, so a tag-scoped view no longer reads every asset's closed findings.
+- Only the scoped list's walk over every asset's findings gets more sort memory for its transaction; searches don't need it, which keeps memory use low with many people signed in.
+
 ## [1.119.2] - 2026-12-16
 
 ### Fixed

@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import case, distinct, func, literal, or_, select
+from sqlalchemy import distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -70,92 +70,7 @@ _TYPE = Query(None, alias="type", pattern="^(infra|code|web|cloud)$", descriptio
 _GRADE = Query(None, pattern="^[ABCDF]$", description="Only vulnerabilities with an open finding at this risk grade")
 
 
-def _scoped_counts(scope, grade=None):
-    """Per vuln: visible devices with an open finding and the oldest one, in one pass instead of one per vuln."""
-    has_grade = func.max(case((Finding.risk_grade == grade, 1), else_=0)) if grade else literal(1)
-    return (select(Finding.vuln_id.label("vuln_id"), func.count(distinct(Finding.device_id)).label("n"),
-                   func.min(Finding.first_detected).label("oldest"), has_grade.label("has_grade"))
-            .join(Device, Device.id == Finding.device_id)
-            .where(Finding.status.in_(_OPEN), in_scope(), scope)
-            .group_by(Finding.vuln_id)
-            # materialized: otherwise the planner sorts the whole catalog and probes these rows per vuln
-            .cte("scoped_counts").prefix_with("MATERIALIZED"))
-
-
-def _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype=None, min_age_days=None, exploited=None, past_sla=False,
-                grade=None):
-    # Global roles read the stored count and age; tag-scoped users get live ones for only their devices
-    sc = _scoped_counts(scope, grade) if scope is not None else None
-    affected_expr = Vulnerability.affected_devices if sc is None else func.coalesce(sc.c.n, 0)
-    oldest_expr = Vulnerability.first_found if sc is None else sc.c.oldest
-    affected, oldest = affected_expr.label("affected"), oldest_expr.label("oldest")
-    stmt = select(Vulnerability, affected, oldest)
-    if sc is not None:   # affected_only: an inner join keeps just the vulns on this person's devices
-        stmt = stmt.join(sc, sc.c.vuln_id == Vulnerability.id, isouter=not affected_only)
-    if min_age_days is not None:
-        from datetime import datetime, timedelta, timezone
-        stmt = stmt.where(oldest_expr <= datetime.now(timezone.utc) - timedelta(days=min_age_days))
-    if q:
-        like = dq._like(q.strip()[:200])  # partial, case-insensitive match
-        stmt = stmt.where(or_(
-            Vulnerability.cve_id.ilike(like, escape="\\"),
-            Vulnerability.title.ilike(like, escape="\\"),
-            Vulnerability.source_vuln_id.ilike(like, escape="\\"),
-        ))
-    if is_kev is not None:
-        stmt = stmt.where(Vulnerability.is_kev == is_kev)
-    if exploited is not None:   # an autonomous pentest exploited it here, on a finding still open
-        stmt = stmt.where(Vulnerability.pentest_exploited == exploited)
-    if min_cvss is not None:
-        stmt = stmt.where(Vulnerability.cvss_base >= min_cvss)
-    if source:
-        stmt = stmt.where(Vulnerability.source == source[:64])
-    if vtype:
-        stmt = stmt.where(Vulnerability.domain == vtype)
-    if affected_only and scope is None:
-        stmt = stmt.where(Vulnerability.affected_devices > 0)
-    if past_sla:   # an open finding older than its severity's SLA (the Security Overview's "past SLA" rows)
-        from api.dashboards.m_posture import _past_sla
-        if sc is not None:   # some visible finding is past SLA exactly when the oldest one is
-            stmt = stmt.where(_past_sla(sc.c.oldest))
-        else:
-            late = select(Finding.id).join(Device, Device.id == Finding.device_id).where(
-                Finding.vuln_id == Vulnerability.id, Finding.status.in_(_OPEN), in_scope(), _past_sla())
-            stmt = stmt.where(late.correlate(Vulnerability).exists())
-    if grade:   # the dashboard's Risk grade cards: an open finding in the viewer's scope at that grade
-        if sc is not None:
-            stmt = stmt.where(sc.c.has_grade == 1)
-        else:
-            at = select(Finding.id).join(Device, Device.id == Finding.device_id).where(
-                Finding.vuln_id == Vulnerability.id, Finding.status.in_(_OPEN), Finding.risk_grade == grade, in_scope())
-            stmt = stmt.where(at.correlate(Vulnerability).exists())
-    return stmt, (affected, oldest)
-
-
-def _vuln_sorts(affected):
-    return {
-        "cve_id": Vulnerability.cve_id,
-        "title": Vulnerability.title,
-        "cvss_base": Vulnerability.cvss_base,
-        "epss_score": Vulnerability.epss_score,
-        "is_kev": Vulnerability.is_kev,
-        "exploit_available": Vulnerability.exploit_available,
-        "pentest_exploited": Vulnerability.pentest_exploited,
-        "source": Vulnerability.source,
-        "affected": affected,
-    }
-
-
-def _sorted_vulns(stmt, cols, sort, order):
-    affected, oldest = cols
-    asc = (order or "").lower() == "asc"
-    if sort == "age":   # oldest first is the highest age
-        col, asc = oldest, not asc
-    else:
-        col = _vuln_sorts(affected).get(sort or "", Vulnerability.cvss_base)
-    direction = col.asc() if asc else col.desc()
-    then = [Vulnerability.cvss_base.desc().nullslast()] if sort in ("pentest_exploited", "is_kev", "exploit_available") else []
-    return stmt.order_by(direction.nullslast(), *then, Vulnerability.title.asc(), Vulnerability.id.asc())
+from api.routes.vuln_list_query import _matching_ids, _roomy, _sorted_vulns, _vuln_query
 
 
 @router.get("")
@@ -187,10 +102,25 @@ async def list_vulns(
     # People who see only some assets see only vulnerabilities on at least one of them: the catalog of everything
     # else would open onto empty affected lists
     affected_only = affected_only or scope is not None
-    stmt, cols = _vuln_query(scope, q or cve_id, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade)
+    ids = await _matching_ids(db, scope, q or cve_id, is_kev, min_cvss, source, vtype, exploited)
+    stmt, cols = _vuln_query(scope, q or cve_id, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade,
+                             ids)
     stmt = await vtf.apply(db, apply_card(stmt, scope, card), scope, vtype, kind)
-    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
-    rows = (await db.execute(_sorted_vulns(stmt, cols, sort, order).limit(limit).offset(offset))).all()
+    if scope is None:
+        total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+        rows = (await db.execute(_sorted_vulns(stmt, cols, sort, order).limit(limit).offset(offset))).all()
+    else:   # the per-device count is the costly part: build it once, with the total read off the same pass
+        if ids is None:   # walking the assets' findings (no narrowing search): room to sort them in memory
+            await _roomy(db)
+        got = (await db.execute(_sorted_vulns(stmt.add_columns(func.count().over().label("total_rows")), cols, sort, order)
+                                .limit(limit).offset(offset))).all()
+        if got:
+            total = got[0][3]
+        elif offset == 0:
+            total = 0
+        else:   # a page past the end: the total still comes from a count
+            total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+        rows = [r[:3] for r in got]
     return {"vulns": [_vuln_summary(v, n, old) for v, n, old in rows], "total": total, "limit": limit, "offset": offset}
 
 
@@ -218,8 +148,11 @@ async def export_vulns(
 ):
     scope = owner_filters.typed(dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where), device_type)
     affected_only = affected_only or scope is not None
-    stmt, cols = _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade)
+    ids = await _matching_ids(db, scope, q, is_kev, min_cvss, source, vtype, exploited)
+    stmt, cols = _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade, ids)
     stmt = _sorted_vulns(await vtf.apply(db, apply_card(stmt, scope, card), scope, vtype, kind), cols, sort, order)
+    if scope is not None and ids is None:
+        await _roomy(db)
     header = ["CVE", "Title", "Type", "Category", "CVSS", "EPSS", "KEV", "KEV added", "Exploit available", "Affected",
               "First found", "Age (days)", "Past SLA", "Source", "Source ID"]
 

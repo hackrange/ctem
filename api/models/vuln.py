@@ -61,8 +61,12 @@ class Vulnerability(Base, UUIDPrimaryKey, TimestampMixin):
 class Finding(Base, UUIDPrimaryKey, TimestampMixin):
     """A specific vulnerability instance on a specific device."""
     __tablename__ = "findings"
-    # Every connector upserts by (source, source_id): without this each incoming row scanned the whole table
-    __table_args__ = (Index("ix_findings_source_sid", "source", "source_id", info={"concurrent": True}),)
+    # Every connector upserts by (source, source_id): without this each incoming row scanned the whole table.
+    # Open findings by asset: a tag-scoped view counts these per asset, and without it every asset's closed findings
+    # (about three in four) were read and thrown away. Both built CONCURRENTLY after start-up (api/core/db_indexes.py)
+    __table_args__ = (Index("ix_findings_source_sid", "source", "source_id", info={"concurrent": True}),
+                      Index("ix_findings_open_device", "device_id", "vuln_id", "first_detected",
+                            postgresql_where=text("status IN ('open', 'in_progress')"), info={"concurrent": True}))
 
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
     vuln_id: Mapped[str] = mapped_column(ForeignKey("vulnerabilities.id", ondelete="CASCADE"), nullable=False, index=True)
