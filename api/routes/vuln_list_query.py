@@ -99,10 +99,16 @@ async def _matching_ids(db: AsyncSession, scope, q, is_kev, min_cvss, source, vt
 
 
 def _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype=None, min_age_days=None, exploited=None, past_sla=False,
-                grade=None, vuln_ids=None):
+                grade=None, vuln_ids=None, counts_key=None):
     vconds = _vconds(q, is_kev, min_cvss, source, vtype, exploited)
     # Global roles read the stored count and age; tag-scoped users get live ones for only their devices
-    sc = _scoped_counts(scope, grade, vconds, vuln_ids) if scope is not None else None
+    if scope is None:
+        sc = None
+    elif counts_key:   # the scope's saved counts (api/core/vuln_scope_counts.py): the vuln conditions apply below
+        from api.core.vuln_scope_counts import counts
+        sc = counts(counts_key, grade)
+    else:
+        sc = _scoped_counts(scope, grade, vconds, vuln_ids)
     affected_expr = Vulnerability.affected_devices if sc is None else func.coalesce(sc.c.n, 0)
     oldest_expr = Vulnerability.first_found if sc is None else sc.c.oldest
     affected, oldest = affected_expr.label("affected"), oldest_expr.label("oldest")

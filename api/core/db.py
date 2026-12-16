@@ -53,6 +53,7 @@ async def init_db() -> None:
     import api.models.user          # noqa: F401
     import api.models.device        # noqa: F401
     import api.models.vuln          # noqa: F401
+    import api.models.vuln_scope    # noqa: F401 -- a scoped Vulnerabilities list's saved counts
     import api.models.risk          # noqa: F401 -- includes ThirdPartyRisk/Gap + RiskException
     import api.models.integration   # noqa: F401
     import api.models.tag           # noqa: F401
@@ -324,6 +325,7 @@ def init_db_worker() -> None:
     import api.models.user          # noqa: F401
     import api.models.device        # noqa: F401
     import api.models.vuln          # noqa: F401
+    import api.models.vuln_scope    # noqa: F401 -- a scoped Vulnerabilities list's saved counts
     import api.models.risk          # noqa: F401
     import api.models.integration   # noqa: F401
     import api.models.tag           # noqa: F401

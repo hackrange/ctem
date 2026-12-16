@@ -195,6 +195,8 @@ async def warm(db: AsyncSession, refresh) -> None:
                 await refresh(None, None, kind, v)
             except Exception:  # noqa: BLE001 -- one person's view failing doesn't stop the rest
                 log.exception("scoped dashboard view not warmed")
+    from api.core import vuln_scope_counts   # the scoped Vulnerabilities lists opened lately, recounted after a sync
+    await vuln_scope_counts.warm(db)
 
 
 from api.core import vuln_dashboard as vd  # noqa: E402 -- last, so either module can be imported first

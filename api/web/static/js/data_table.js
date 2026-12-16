@@ -152,6 +152,11 @@
         if (!res.ok) throw new Error(res.status);
         const data = await res.json();
         if (seq !== st.seq) return;  // a newer request already won
+        if (res.status === 202 && data.building) {   // the server is counting this view for the first time: ask again
+          tbody.innerHTML = `<tr><td colspan="${opts.columns.length}" class="text-muted" style="text-align:center;padding:24px">Counting these assets' findings for the first time; the list appears in a moment…</td></tr>`;
+          setTimeout(() => { if (seq === st.seq) load(); }, 3000);
+          return;
+        }
         busy(false);
         const rows = data[opts.listKey] || [];
         st.rows = rows;

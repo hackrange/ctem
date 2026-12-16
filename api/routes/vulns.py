@@ -5,6 +5,7 @@ import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,7 @@ from api.core.vendor_names import name as vendor_name
 from api.models.device import Device, DeviceAssignment, DeviceTag
 from api.models.user import User
 from api.core import cloud_findings, owner_filters, sla
+from api.core import vuln_scope_counts as vsc
 from api.core import finding_age as age
 from api.models.vuln import Finding, FindingStatus, Vulnerability
 from api.routes import device_query as dq
@@ -98,19 +100,26 @@ async def list_vulns(
     kind: dict = Depends(vtf.type_filters),
     _sla: None = Depends(sla.fresh),
 ):
-    scope = owner_filters.typed(dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where), device_type)
+    base = await device_scope(current_user, db)
+    scope = owner_filters.typed(dq.with_location(dq.with_tags(base, tag), where), device_type)
     # People who see only some assets see only vulnerabilities on at least one of them: the catalog of everything
     # else would open onto empty affected lists
     affected_only = affected_only or scope is not None
     ids = await _matching_ids(db, scope, q or cve_id, is_kev, min_cvss, source, vtype, exploited)
+    ckey = None
+    if scope is not None:   # the scope's saved counts, built once (api/core/vuln_scope_counts.py), every filter on top
+        ckey, ok = await vsc.for_list(db, current_user, base, tag, where, device_type, scope, wait=0 if ids is not None else None)
+        if not ok and ids is None:   # the first build is still running: the page shows that it is counting and asks again
+            return JSONResponse({"building": True, "vulns": [], "total": 0}, status_code=202)
+        ckey = ckey if ok else None   # a narrow search meanwhile counts its own matches live
     stmt, cols = _vuln_query(scope, q or cve_id, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade,
-                             ids)
+                             ids, ckey)
     stmt = await vtf.apply(db, apply_card(stmt, scope, card), scope, vtype, kind)
     if scope is None:
         total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
         rows = (await db.execute(_sorted_vulns(stmt, cols, sort, order).limit(limit).offset(offset))).all()
     else:   # the per-device count is the costly part: build it once, with the total read off the same pass
-        if ids is None:   # walking the assets' findings (no narrowing search): room to sort them in memory
+        if ids is None and ckey is None:   # walking the assets' findings: room to sort them in memory
             await _roomy(db)
         got = (await db.execute(_sorted_vulns(stmt.add_columns(func.count().over().label("total_rows")), cols, sort, order)
                                 .limit(limit).offset(offset))).all()
@@ -146,12 +155,18 @@ async def export_vulns(
     kind: dict = Depends(vtf.type_filters),
     _sla: None = Depends(sla.fresh),
 ):
-    scope = owner_filters.typed(dq.with_location(dq.with_tags(await device_scope(current_user, db), tag), where), device_type)
+    base = await device_scope(current_user, db)
+    scope = owner_filters.typed(dq.with_location(dq.with_tags(base, tag), where), device_type)
     affected_only = affected_only or scope is not None
     ids = await _matching_ids(db, scope, q, is_kev, min_cvss, source, vtype, exploited)
-    stmt, cols = _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade, ids)
+    ckey = None
+    if scope is not None:   # saved counts when they are built already; otherwise counted here
+        ckey, ok = await vsc.for_list(db, current_user, base, tag, where, device_type, scope, wait=0)
+        ckey = ckey if ok else None
+    stmt, cols = _vuln_query(scope, q, is_kev, min_cvss, source, affected_only, vtype, min_age_days, exploited, past_sla, grade, ids,
+                             ckey)
     stmt = _sorted_vulns(await vtf.apply(db, apply_card(stmt, scope, card), scope, vtype, kind), cols, sort, order)
-    if scope is not None and ids is None:
+    if scope is not None and ids is None and ckey is None:
         await _roomy(db)
     header = ["CVE", "Title", "Type", "Category", "CVSS", "EPSS", "KEV", "KEV added", "Exploit available", "Affected",
               "First found", "Age (days)", "Past SLA", "Source", "Source ID"]
@@ -339,6 +354,7 @@ async def update_finding_status(
     if body.note:
         finding.status_note = body.note
     finding.status_updated_at = __import__("datetime").datetime.utcnow()
+    await vsc.mark_stale(db)   # scoped lists recount on their next visit
     await db.commit()
     return {"updated": True}
 

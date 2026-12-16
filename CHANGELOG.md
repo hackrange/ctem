@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.120.0] - 2026-12-16
+
+### Changed
+- A scoped Vulnerabilities list (a tag, a place, an asset type, or what a tag-scoped person may see) opens at once. Its per-vulnerability counts used to be rebuilt from every open finding on those assets on each page load (over 30 seconds for a tag of about 10,000 workstations); they are now counted once per scope, saved in the database and shared by everyone with the same access. Every filter and sort applies on top of the saved counts.
+- Saved counts are redone in the background when a sync changes the data, when they are more than 15 minutes old, or when someone changes a finding's status, while the last counts are still shown. A scope nobody has counted yet is counted once however many people open it; the list says it is counting and loads by itself when done, instead of timing out. Scopes opened in the last week are recounted after each sync, and ones nobody opened in a week are dropped.
+- The key for saved counts carries what the viewer may see, so a change of access is never answered from someone else's counts. A viewer limited in a way that fingerprint doesn't capture is always counted live.
+- Nginx's access log records how long each request took, and how long the app took, so slow pages can be found from real use.
+
 ## [1.119.3] - 2026-12-16
 
 ### Fixed
