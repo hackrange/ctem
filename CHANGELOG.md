@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.121.2] - 2026-12-16
+
+### Fixed
+- A SIEM notable whose destination is an ID rather than a machine (Microsoft 365 notables carry the tenant's ID there) is no longer taken as its host. Every Microsoft 365 alert in a tenant counted as "the same host", so an alert's story tied unrelated people's admin actions together, and the AI first read could call routine admin work an account takeover.
+- A SIEM notable's own user now ties it to that person's other alerts ("same user"), with the same keyed hash an EDR alert's person gets, so their SIEM and EDR alerts tie together too. Service accounts, machine accounts and IDs tie nothing.
+
 ## [1.121.1] - 2026-12-16
 
 ### Fixed

@@ -15,6 +15,9 @@ SORTS = ("severity", "detected_at", "title", "source", "hostname", "status", "te
 _TECH = re.compile(r"^T\d{4}(?:\.\d{3})?$")
 _TACTIC = re.compile(r"^TA\d{4}$")
 _LINK = re.compile(r"^https://falcon(?:\.[a-z0-9-]+)*\.crowdstrike\.com/[^\s\"'<>]*$")
+_GUID = re.compile(r"^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$", re.I)
+_NOBODY = {"", "-", "unknown", "not available", "n/a", "none", "null", "system", "local service", "network service",
+           "localsystem"}
 
 
 def _s(v, cap: int = 300) -> str | None:
@@ -76,19 +79,42 @@ def normalize(key: str, item: dict, first_seen: datetime | None = None) -> dict:
         "status": status.lower().replace(" ", "_") if status else None,
         "detected_at": detected or (first_seen.isoformat() if first_seen else None),
         "detected_estimated": not detected,
-        "hostname": _s(item.get("hostname") or item.get("device_hostname") or item.get("source_asset")
-                       or (hosts[0] if hosts else None), 253),
+        "hostname": _host(item, hosts),
         "tactic": _s(item.get("tactic"), 128),
         "tactic_id": tactic_id if _TACTIC.match(tactic_id) else None,
         "technique": _s(item.get("technique"), 128) or _s(item.get("classification"), 128) or _s(item.get("category"), 128),
         "technique_id": _technique(item),
         "link": link if link and _LINK.match(link) else None,
         "aggregate_id": _s(item.get("aggregate_id"), 200),
-        "user_key": _s(item.get("user_key"), 128),   # keyed hash of the alert's user, for tying alerts together
+        "user_key": _s(item.get("user_key"), 128) or _siem_user_key(item),   # keyed hash of the alert's user, for tying alerts together
         "has_detail": bool(item.get("detail_enc")),
         "ends": _ends(src, item),
         "fields": _fields(item),
     }
+
+
+def _host(item: dict, hosts: list) -> str | None:
+    """The machine the alert is on. A SIEM notable's dest can be an ID instead: Microsoft 365 puts the tenant's there,
+    and taking it as a host made every Microsoft 365 alert in the tenant "the same host" (one story, one attacker)."""
+    h = _s(item.get("hostname") or item.get("device_hostname") or item.get("source_asset") or (hosts[0] if hosts else None), 253)
+    if h and isinstance(item.get("raw"), dict) and _GUID.match(h.strip()):
+        return None
+    return h
+
+
+def _siem_user_key(item: dict) -> str | None:
+    """A SIEM notable's own user, as the same keyed hash an EDR alert's person gets, so one person's alerts tie together
+    (and different people's don't). Service accounts, machine accounts and IDs would tie everyone together: none."""
+    raw = item.get("raw")
+    name = raw.get("user") if isinstance(raw, dict) else None
+    if not isinstance(name, str):
+        return None
+    from api.core.user_match import bare
+    b = bare(name)
+    if b in _NOBODY or b.endswith("$") or _GUID.match(b) or len(b) > 128:
+        return None
+    from api.core.encryption import search_hash
+    return search_hash(f"alert-user:{b}")
 
 
 def _fields(item: dict) -> dict | None:
