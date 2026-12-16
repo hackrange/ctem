@@ -41,7 +41,7 @@
     const picked = new Set(s.groups || []);
     $('nz-groups').innerHTML = (d.groups || []).map(g => `<label class="text-sm"><input type="checkbox" class="nz-group" value="${esc(g.uuid)}"`
       + `${picked.has(g.uuid) ? ' checked' : ''}> ${esc(g.name)} <span class="text-muted">(${n(g.ips)})</span></label>`).join('')
-      || '<span class="text-sm text-muted">NodeZero has no other asset groups.</span>';
+      || '<span class="text-sm text-muted">NodeZero shows no asset groups besides CTEM\'s own.</span>';
     syncAll();
     $('nz-every').value = String(s.every || 0);
     $('nz-hour').value = String(s.hour ?? 5);
@@ -143,7 +143,9 @@
   const say = (t, bad) => { const m = $('nzm-msg'); m.style.color = bad ? 'var(--severity-critical)' : ''; m.textContent = t; };
   const lastLine = l => (!l || !l.at) ? 'Not synced yet.'
     : `Last sync ${new Date(l.at).toLocaleString()} by ${l.by}: ` + (l.groups || []).map(g => `${g.group} +${g.added} -${g.removed}`
-      + (g.note ? ` (${g.note})` : '') + (g.verified === false ? ' (check it in NodeZero)' : '')).join('; ') + `; ${l.authorized || 0} authorized.`;
+      + (g.verified ? ', matches NodeZero' : '') + (g.note ? ` (${g.note})` : '')).join('; ') + `; ${l.authorized || 0} authorized.`;
+  const num = v => esc(Number(v || 0).toLocaleString());
+  const daily = c => { const m = /^0 (\d+) /.exec(c || ''); return m ? `daily ${String(m[1]).padStart(2, '0')}:00 UTC` : 'not scheduled'; };
 
   window.NodeZeroGroups = {
     fill(d) {
@@ -151,6 +153,7 @@
       $('nzm-enabled').checked = !!m.enabled;
       $('nzm-every').value = String(m.every || 0);
       $('nzm-hour').value = String(m.hour ?? 5);
+      $('nzm-discovery').value = m.discovery_hour == null ? '' : String(m.discovery_hour);
       $('nzm-sources').innerHTML = Object.keys(LABEL).map(k => `<label class="text-sm" style="display:flex;gap:6px;align-items:center">
         <input type="checkbox" class="nzm-src" value="${esc(k)}"${(m.sources || []).includes(k) ? ' checked' : ''}> ${esc(LABEL[k])}
         <span class="text-muted">(${esc((m.names || {})[k] || '')})</span></label>`).join('');
@@ -159,7 +162,9 @@
   };
   $('nzm-save').addEventListener('click', async () => {
     try {
+      const dh = $('nzm-discovery').value;
       await send(`${API}/groups`, 'PUT', { enabled: $('nzm-enabled').checked, every: Number($('nzm-every').value), hour: Number($('nzm-hour').value),
+        discovery_hour: dh === '' ? null : Number(dh),
         sources: [...document.querySelectorAll('.nzm-src:checked')].map(b => b.value) });
       say('Saved.');
     } catch (e) { say(e.message, true); }
@@ -169,10 +174,22 @@
     try {
       const p = await send(`${API}/groups/preview`, 'GET');
       const any = p.groups.some(g => !g.skip && (!g.exists || g.add.length || g.remove.length));
-      $('nzm-plan').innerHTML = `<table class="data-table no-cards"><thead><tr><th>Group</th><th>Ours now</th><th>In NodeZero</th><th>Add</th><th>Remove</th><th></th></tr></thead><tbody>
-        ${p.groups.map(g => `<tr><td>${esc(g.group)}${g.exists ? '' : ' <span class="chip chip--info">new</span>'}</td><td>${esc(String(g.current))}</td>
-          <td>${esc(String(g.in_group))}</td><td>${esc(String(g.add.length))}</td><td>${esc(String(g.remove.length))}</td><td class="text-sm text-muted">${esc(g.skip || '')}</td></tr>`).join('')}
+      const k = p.check || {};
+      const inStep = !k.missing && !k.extra;
+      const left = [k.no_address ? `${num(k.no_address)} without an address (a name only)` : '',
+        k.shared ? `${num(k.shared)} sharing an address with another row` : '', k.not_public ? `${num(k.not_public)} not public` : '',
+        k.too_wide ? `${num(k.too_wide)} ranges wider than /16` : '', k.other_source ? `${num(k.other_source)} from a source with no group` : ''].filter(Boolean);
+      $('nzm-plan').innerHTML = `<div class="text-sm" style="margin-bottom:8px"><strong>Check:</strong> CTEM lists ${num(k.rows)} external IP addresses as ours;
+        ${num(k.addresses)} distinct addresses go to NodeZero${left.length ? ` (${esc(left.join(', '))})` : ''}.
+        ${(k.unpicked || []).length ? `Not synced: ${esc(k.unpicked.join(', '))}. ` : ''}NodeZero holds ${num(k.held)} of the ${num(k.picked)} picked
+        <span class="chip ${inStep ? 'chip--low' : 'chip--high'}">${inStep ? 'in step' : `${num(k.missing)} missing, ${num(k.extra)} not ours`}</span></div>
+        <table class="data-table no-cards"><thead><tr><th>Group</th><th>Ours now</th><th>In NodeZero</th><th>Add</th><th>Remove</th><th>Found by discovery</th><th>Discovery</th><th></th></tr></thead><tbody>
+        ${p.groups.map(g => `<tr><td>${esc(g.group)}${g.exists ? '' : ' <span class="chip chip--info">new</span>'}</td><td>${num(g.current)}</td>
+          <td>${num(g.in_group)}</td><td>${num(g.add.length)}</td><td>${num(g.remove.length)}</td><td>${g.found == null ? '' : num(g.found)}</td>
+          <td class="text-sm">${esc(daily(g.discovery))}${g.last_discovery ? `<div class="text-muted">last ${esc(new Date(g.last_discovery + (/[zZ+]/.test(g.last_discovery.slice(-6)) ? '' : 'Z')).toLocaleString())}</div>` : ''}</td>
+          <td class="text-sm text-muted">${esc(g.skip || '')}</td></tr>`).join('')}
         </tbody></table>
+        <p class="text-sm text-muted" style="margin-top:4px">In NodeZero is the group's own address list (NodeZero's Scopes page, CIDRs). Found by discovery is NodeZero's Total IPs: the addresses its last discovery found, which is lower until discovery runs again.</p>
         <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button type="button" class="btn btn--primary" id="nzm-sync">Sync now</button>
         <span class="text-sm text-muted">${any ? 'Creates any new group, updates each to match, then authorizes ours.' : 'Already in step; Sync now still authorizes any newly found addresses.'}</span></div>`;
       $('nzm-plan').hidden = false;

@@ -34,7 +34,8 @@
     <p class="text-sm text-muted">CTEM creates its own NodeZero asset groups, one per source, and keeps each equal to that source's current addresses:
       new addresses are added, ones no longer ours are removed, and the ones NodeZero finds are authorized for pentesting when its rules allow.
       An address added to these groups by hand in NodeZero is removed at the next sync. A source with no current addresses leaves its group as it is.
-      Your other groups are cleaned only by the cleanup below.</p>
+      Your other groups are cleaned only by the cleanup below. Each sync reads every group back from NodeZero and counts it done only when
+      NodeZero holds exactly what was sent.</p>
     <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nzm-enabled"> Keep CTEM's groups in NodeZero</label>
     <div id="nzm-sources" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px"></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
@@ -43,6 +44,10 @@
         <option value="12">Every 12 hours</option><option value="24">Once a day</option></select>
       <label for="nzm-hour" class="text-sm">starting at</label>
       <select id="nzm-hour" class="form-input" style="width:auto"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select><span class="text-sm text-muted">UTC</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+      <label for="nzm-discovery" class="text-sm">NodeZero discovers each group daily at</label>
+      <select id="nzm-discovery" class="form-input" style="width:auto"><option value="">Leave as set in NodeZero</option><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select><span class="text-sm text-muted">UTC (keeps NodeZero's Total IPs current)</span>
     </div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
       <button type="button" class="btn btn--primary" id="nzm-save">Save</button>

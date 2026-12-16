@@ -7,6 +7,18 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.119.0] - 2026-12-16
+
+### Fixed
+- CTEM's own NodeZero groups now really match CTEM. NodeZero keeps a scope's addresses as the scope's own list, and the update CTEM sent changed only the scope's scan settings, which CTEM then read back: the groups looked in step in CTEM while NodeZero's lists stayed as they were when the groups were made (addresses that became ours missing, ones no longer ours still there). CTEM now updates each scope through the scope itself (NodeZero's update_inventory_op_scope, pinned to the address list and nothing else) and compares against what the scope holds.
+- Each sync reads every group back from NodeZero and counts it done only when NodeZero holds exactly what was sent; otherwise the last-sync line and the activity log say how many are missing and how many aren't ours.
+- External IP Addresses > Edit settings > Clean up NodeZero lists only the asset groups NodeZero shows today, read live from NodeZero each time the settings open, so a group added or removed in NodeZero appears or goes on its own. NodeZero's older asset group list still returns groups its portal no longer shows; the cleanup no longer offers them, ignores a saved tick on one, and never changes its scope. CTEM's own per-source groups are still found in either list. If NodeZero refuses its current group list, the settings say so instead of showing no groups.
+- The cleanup removes stale addresses from a scope through the scope itself too; a scope that also holds domains is left alone with a note (change it in NodeZero).
+
+### Added
+- External IP Addresses > Edit settings > CTEM's groups in NodeZero: NodeZero discovers each group daily at a chosen hour (UTC), so its Total IPs keep up; set through the same pinned scope update (a daily schedule, turned on or moved, never anything else), or left as set in NodeZero.
+- Preview and sync now opens with a check: how many external IP addresses CTEM lists as ours, how they come down to the distinct addresses sent (names without an address, rows sharing an address, not public, ranges wider than /16), and how many NodeZero holds, marked in step or with what's missing. The table adds what NodeZero's discovery found and each group's discovery schedule and last run.
+
 ## [1.118.0] - 2026-12-15
 
 ### Changed

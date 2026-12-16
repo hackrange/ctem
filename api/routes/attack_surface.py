@@ -322,6 +322,7 @@ class NodeZeroManaged(BaseModel):
     sources: list[Literal["fortigate", "cloud", "range", "office"]] = Field(default_factory=list, max_length=4)
     every: Literal[0, 6, 12, 24] = 0
     hour: int = Field(5, ge=0, le=23)
+    discovery_hour: int | None = Field(None, ge=0, le=23, strict=True)   # NodeZero's daily discovery of each group; None leaves it as it is
 
 
 @router.put("/nodezero/groups")
@@ -332,9 +333,10 @@ async def nodezero_groups_put(body: NodeZeroManaged, u: User = Depends(require("
         raise HTTPException(404)
     if body.enabled and not body.sources:
         raise HTTPException(400, "Pick at least one source")
-    await nz.save_managed(db, body.enabled, list(body.sources), body.every, body.hour)
+    await nz.save_managed(db, body.enabled, list(body.sources), body.every, body.hour, body.discovery_hour)
+    disc = "left as set in NodeZero" if body.discovery_hour is None else f"daily {body.discovery_hour:02d}:00 UTC"
     _audit(db, u, "attack_surface.nodezero_groups_settings", "ctem-groups",
-           f"CTEM NodeZero groups {'on' if body.enabled else 'off'}; sources {', '.join(body.sources) or 'none'}; {_nz_timer(body)}")
+           f"CTEM NodeZero groups {'on' if body.enabled else 'off'}; sources {', '.join(body.sources) or 'none'}; {_nz_timer(body)}; discovery {disc}")
     await db.commit()
     return {"ok": True}
 

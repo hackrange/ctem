@@ -52,78 +52,10 @@ _SERVICES = """query q($op_id: String!, $page_input: PageInput) { services_page(
   services { ip port protocol host_name } } }"""
 
 
-# The one write CTEM may send (api/core/nodezero_sync.py, approved 2026-12-14): set the IP scope of one asset group's
-# own op template to its current list minus stale addresses. A partial update: no other setting is sent or changed.
-SCOPE_WRITE = ("mutation ctem_remove_stale($input: UpdateOpTemplateInput!) "
-               "{ update_op_template(input: $input) { op_template { uuid schedule_op_form { op_param_max_scope } } } }")
-_TPL_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_SCOPE_RE = re.compile(r"^[0-9a-fA-F:./, ]{1,200000}$")
-
-
-# The third (user, 2026-12-14): create CTEM's own asset groups, one per source, with their current addresses
-CREATE_WRITE = ("mutation ctem_create_group($schedule_op_form: ScheduleOpFormInput!) { create_asset_group(schedule_op_form: $schedule_op_form) "
-                "{ asset_group { uuid name op_template_uuid op_series_uuid } } }")
-CTEM_GROUPS = frozenset({"CTEM - FortiGate WANs", "CTEM - Cloud", "CTEM - Public ranges", "CTEM - Offices"})
-
-
-def create_write_ok(query: str, variables: dict) -> bool:
-    if query != CREATE_WRITE or not isinstance(variables, dict) or set(variables) != {"schedule_op_form"}:
-        return False
-    form = variables["schedule_op_form"]
-    # an external asset group, like those made in the portal (without op_type NodeZero would make an internal pentest one)
-    if (not isinstance(form, dict) or set(form) != {"op_name", "op_type", "op_param_max_scope"} or form["op_name"] not in CTEM_GROUPS
-            or form["op_type"] != "ExternalAssetDiscovery"):
-        return False
-    scope = form["op_param_max_scope"]
-    return isinstance(scope, str) and bool(scope.strip(" ,")) and bool(_SCOPE_RE.match(scope))
-
-
-# The cleanup (user, 2026-12-14: stale addresses "removed, unauthorized and removed from the external ips"): set an
-# inventory IP's authorization (and nothing else), and delete stale inventory IPs, by their inventory ids
-INVENTORY_AUTH = ("mutation ctem_inventory_auth($input: [UpdateInventoryIpInput!]!) "
-                  "{ update_inventory_ips(input: $input) { uuid ip authorization_status } }")
-INVENTORY_DELETE = "mutation ctem_inventory_delete($uuids: [ID!]!) { delete_inventory_ips(uuids: $uuids) { deleted_count } }"
-_INV_ID = _TPL_UUID
-MAX_INVENTORY = 100
-
-
-def inventory_auth_ok(query: str, variables: dict) -> bool:
-    if query != INVENTORY_AUTH or not isinstance(variables, dict) or set(variables) != {"input"}:
-        return False
-    rows = variables["input"]
-    return (isinstance(rows, list) and 0 < len(rows) <= MAX_INVENTORY
-            and all(isinstance(r, dict) and set(r) == {"uuid", "authorization_status"} and _INV_ID.match(str(r["uuid"]))
-                    and r["authorization_status"] in ("Authorized", "Unauthorized") for r in rows))
-
-
-def inventory_delete_ok(query: str, variables: dict) -> bool:
-    if query != INVENTORY_DELETE or not isinstance(variables, dict) or set(variables) != {"uuids"}:
-        return False
-    ids = variables["uuids"]
-    return isinstance(ids, list) and 0 < len(ids) <= MAX_INVENTORY and all(isinstance(x, str) and _INV_ID.match(x) for x in ids)
-
-
-def scope_write_ok(query: str, variables: dict) -> bool:
-    """True only for SCOPE_WRITE with exactly {input: {uuid, schedule_op_form: {op_param_max_scope}}} and a non-empty
-    list of addresses and ranges: never another mutation, field or setting."""
-    if query != SCOPE_WRITE or not isinstance(variables, dict) or set(variables) != {"input"}:
-        return False
-    inp = variables["input"]
-    if not isinstance(inp, dict) or set(inp) != {"uuid", "schedule_op_form"} or not _TPL_UUID.match(str(inp["uuid"])):
-        return False
-    form = inp["schedule_op_form"]
-    if not isinstance(form, dict) or set(form) != {"op_param_max_scope"}:
-        return False
-    scope = form["op_param_max_scope"]
-    return isinstance(scope, str) and bool(scope.strip(" ,")) and bool(_SCOPE_RE.match(scope))
-
-
-def read_only(query: str) -> str:
-    """CTEM only reads from NodeZero: one query operation, never a mutation or subscription."""
-    body = re.sub(r"#[^\n]*", "", str(query)).strip()
-    if not body.startswith(("query", "{")) or re.search(r"\b(mutation|subscription)\b", body):
-        raise PermissionError("Horizon3: CTEM sends read-only queries only")
-    return query
+from api.integrations.horizon3_writes import (  # noqa: F401  (re-exported: callers and tests use horizon3.<name>)
+    _SCOPE_RE, _TPL_UUID, CREATE_WRITE, CTEM_GROUPS, INVENTORY_AUTH, INVENTORY_DELETE, MAX_INVENTORY, SCOPE_UPDATE, SCOPE_WRITE,
+    create_write_ok, inventory_auth_ok, inventory_delete_ok, read_only, scope_update_ok, scope_write_ok,
+)
 
 
 def _dt(v):
@@ -189,8 +121,23 @@ class Horizon3Connector(BaseConnector):
             raise PermissionError("Horizon3: CTEM deletes only stale inventory IPs")
         return await self._send(client, INVENTORY_DELETE, v)
 
+    async def update_scope(self, client, scope_uuid: str, scope: str) -> dict:
+        """A scope's own address list (SCOPE_UPDATE). Refused here, before anything leaves, unless it is exactly that."""
+        v = {"input": {"uuid": scope_uuid, "schedule_op_form": {"op_param_max_scope": scope}}}
+        if not scope_update_ok(SCOPE_UPDATE, v):
+            raise PermissionError("Horizon3: CTEM sends only the approved scope update")
+        return await self._send(client, SCOPE_UPDATE, v)
+
+    async def schedule_discovery(self, client, scope_uuid: str, hour: int) -> dict:
+        """A scope's daily discovery at hour:00 UTC (SCOPE_UPDATE): turned on or moved, never off."""
+        v = {"input": {"uuid": scope_uuid, "ead_schedule_enabled": True, "ead_cron_expression": f"0 {int(hour)} * * *"}}
+        if not scope_update_ok(SCOPE_UPDATE, v):
+            raise PermissionError("Horizon3: CTEM sends only the approved discovery schedule")
+        return await self._send(client, SCOPE_UPDATE, v)
+
     async def _send(self, client, query: str, variables: dict | None = None) -> dict:
         if not ((query == SCOPE_WRITE and scope_write_ok(query, variables or {}))
+                or (query == SCOPE_UPDATE and scope_update_ok(query, variables or {}))
                 or (query == INVENTORY_AUTH and inventory_auth_ok(query, variables or {}))
                 or (query == INVENTORY_DELETE and inventory_delete_ok(query, variables or {}))
                 or (query == CREATE_WRITE and create_write_ok(query, variables or {}))):

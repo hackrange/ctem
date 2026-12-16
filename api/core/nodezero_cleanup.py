@@ -59,8 +59,9 @@ async def inventory(conn, client) -> list[dict]:
 
 
 async def all_groups(conn, client) -> list[dict]:
-    """Every asset group CTEM may clean: all but CTEM's own (their sync keeps them exact)."""
-    return sorted((g for g in (await nz._all(conn, client)).values() if g["name"] not in nz.SOURCES.values()),
+    """Every asset group CTEM may clean: the ones NodeZero shows today, read live, all but CTEM's own (their sync keeps
+    them exact). Groups only NodeZero's older list still returns are left out, and a saved tick on one is ignored."""
+    return sorted((g for g in (await nz._all(conn, client, older=False)).values() if g["name"] not in nz.SOURCES.values()),
                   key=lambda g: g["name"].lower())
 
 
@@ -158,7 +159,11 @@ async def apply(db: AsyncSession, by: str, user_id: str | None = None, picks: li
             if not keep:
                 notes.append(f"{g['name']}: every address is stale, left as it is (remove the group in NodeZero)")
                 continue
-            await conn.write_scope(c, g["template"], ", ".join(keep))
+            try:
+                await nz.put_scope(conn, c, g, keep)
+            except nz.SyncError as e:
+                notes.append(str(e)[:160])
+                continue
             scoped += gone
         stale_inv = [r for r in inv if r["ip"] in drop]
         deauth = await _batches(conn.set_authorization, c, [r["uuid"] for r in stale_inv
