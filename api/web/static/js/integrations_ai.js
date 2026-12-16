@@ -31,6 +31,7 @@ const AI_VENDOR_FIELDS = {
     {key:'api_key',    label:'API Key',         type:'password', placeholder:'sk-ant-...', required:true},
     {key:'model',      label:'Default Model',   type:'model_select', vendor:'anthropic', required:false,
       options:['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5','claude-fable-5-2','claude-opus-5','claude-sonnet-5','claude-haiku-4-5','claude-sonnet-4-6']},
+    {key:'web_search', label:'Allow web search (threat intel and Watch research may ask it to search the web; only public names and addresses are sent)', type:'checkbox', required:false},
   ],
   bedrock: [
     {key:'aws_region', label:'AWS Region',      type:'select', options:BEDROCK_REGIONS, required:true},
@@ -52,12 +53,14 @@ const AI_VENDOR_FIELDS = {
   gcr_ai: [
     {key:'rate_limit_rpm', label:'Questions per minute CTEM may send (GitHub Code Review also has its own limit)',
       type:'number', placeholder:'20', required:false},
+    {key:'web_search', label:'Allow web search (threat intel and Watch research may ask it to search the web; only public names and addresses are sent)', type:'checkbox', required:false},
   ],
   custom_ai: [
     {key:'base_url',   label:'API Base URL',    type:'text',     placeholder:'https://your-llm-provider.example.com', required:true},
     {key:'api_key',    label:'API Key',         type:'password', placeholder:'', required:false},
     {key:'model',      label:'Default Model',   type:'text',     placeholder:'', required:false},
     {key:'extra_headers', label:'Extra Headers (JSON; may hold credentials, stored like a secret)',type:'secret_text', placeholder:'{"X-Custom": "value"}', required:false},
+    {key:'web_search', label:'Allow web search (threat intel and Watch research may ask it to search the web; only public names and addresses are sent)', type:'checkbox', required:false},
   ],
 };
 

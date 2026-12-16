@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.models.settings import AppSetting
 
+log = logging.getLogger("open-ctem.hunt")
 WATCH_KEY = "hunt_watch"
 WATCH_RANGE = "7d"
 WATCH_QUESTION = ("What is probably really happening that a security team must act on? Look for "
@@ -98,6 +100,12 @@ async def run_watch(db: AsyncSession) -> dict:
             step["lookup"] = remap.get(step.get("lookup"))
     from api.hunt import watch_actions, watch_kept   # what people added by hand stays until someone closes it
     watch_kept.merge(result, watch_kept.live(await watch_kept.load(db), await watch_actions.closures(db)))
+    try:   # find out what an unidentified web destination is before anyone reads it (api/hunt/research.py)
+        from api.hunt.research import run as research
+        await research(db, result)
+    except Exception as e:  # noqa: BLE001 -- the Watch still saves without it
+        await db.rollback()
+        log.warning("Watch research skipped: %s", type(e).__name__)
     watch = {"ran_at": now, "note": note, "result": result}
     row = (await db.execute(select(AppSetting).where(AppSetting.key == WATCH_KEY))).scalar_one_or_none()
     row = row or AppSetting(key=WATCH_KEY, is_sensitive=False)

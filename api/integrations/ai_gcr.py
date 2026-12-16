@@ -76,7 +76,7 @@ async def connector(db: AsyncSession, own: dict | None = None):
     gcr = await gcr_config(db)
     if gcr is None:
         return None
-    conn = GcrAiConnector({**{k: v for k, v in (own or {}).items() if k == "rate_limit_rpm"},
+    conn = GcrAiConnector({**{k: v for k, v in (own or {}).items() if k in ("rate_limit_rpm", "web_search")},
                            "base_url": gcr["base_url"], "api_token": gcr["api_token"]})
     return conn
 

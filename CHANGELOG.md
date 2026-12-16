@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.125.0] - 2026-12-16
+
+### Added
+- **Watch research for unidentified web destinations.** Before a Watch finding about an unknown web address is shown, CTEM finds out what it is, from data it already has:
+  - **Companion sites:** the sites the same machines use in the same days, ranked by how specific they are to those machines. An app's configuration poller shows up beside the app itself, while sites everyone visits rank low. Shared hosting and CDN names are never taken for the app.
+  - **The web proxy's own verdict:** its category, class and action for the address and its companions.
+  - **Approved vendors and SaaS apps:** companions matched to the third-party risk supplier list (tier, status, grade) and the SaaS app inventory (sanctioned or not). Each match says whether it was made by website, which is exact, or by name, which is weaker.
+  - The AI then re-reads the finding with this evidence and says whether it's expected business traffic, still suspicious or not identified, naming the evidence. The reading is shown above the finding with the evidence underneath; the finding's own text, and a kept finding's words, are never rewritten.
+  - Evidence is cached per address for three days and the AI's reading per finding, so the hourly Watch doesn't repeat the same searches. At most six findings are researched per run, and every search is read-only and passes the hunt's search guard.
+- **Allow web search** switch on the GitHub Code Review AI, Custom AI and Anthropic integration cards, off by default. When it's on, the Watch research also asks the AI to search the web for the address. The question names only the public host name and file name, never machine names, users or log fields. GitHub Code Review AI and Custom AI ask in plain words, for gateways that search the web themselves, and the links in the answer are kept as sources. A direct Anthropic integration uses Anthropic's web search tool. Web searches are counted on the AI usage page under their own purpose.
+
 ## [1.124.0] - 2026-12-16
 
 ### Added
