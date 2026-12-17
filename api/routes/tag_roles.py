@@ -86,18 +86,24 @@ async def list_roles(_: User = Depends(get_current_user), db: AsyncSession = Dep
 
 
 @router.get("/filters")
-async def filters(_: User = Depends(get_current_user), db: AsyncSession = Depends(get_session),
-                  asset: str | None = Query(None, pattern="^(hosts|repositories|sites)$")):
-    """The dashboard dropdowns: each role marked as a filter, with the tags in use that map to it. asset: only the
-    values found on hosts, repositories or sites (the Security Overview's tabs)."""
+async def filters(me: User = Depends(get_current_user), db: AsyncSession = Depends(get_session),
+                  asset: str | None = Query(None, pattern="^(hosts|repositories|sites)$"),
+                  tag: list[str] | None = Query(None, max_length=10),
+                  device_type: str | None = Query(None, max_length=40)):
+    """The dashboard dropdowns: each role marked as a filter, with the tags in use that map to it, on the devices the
+    viewer may see. asset: only hosts, repositories or sites (the Security Overview's tabs). tag and device_type:
+    the current picks; each dropdown then lists only what's on the devices the other picks leave
+    (api/core/tag_role_filters.py), and device_types the types left."""
+    from sqlalchemy import and_
+
+    from api.auth.device_scope import device_scope
+    from api.core.tag_role_filters import faceted
     from api.routes.device_query import card_filters
     roles = await tr.ensure(db)
-    cond = None
-    if asset:
-        from sqlalchemy import and_
-        cond = and_(*card_filters({"asset": asset}))
-    opts = await tr.options(db, roles, cond)
-    return {"filters": [{"key": r.key, "name": r.name, "options": merged(opts.get(r.key, []))} for r in roles if r.show_filter]}
+    conds = [c for c in [*(card_filters({"asset": asset}) if asset else []), await device_scope(me, db)] if c is not None]
+    got = await faceted(db, roles, and_(*conds) if conds else None, tag or [], device_type)
+    return {"filters": [{"key": r.key, "name": r.name, "options": merged(got["options"].get(r.key, []))}
+                        for r in roles if r.show_filter], "device_types": got["device_types"]}
 
 
 def merged(options: list[dict]) -> list[dict]:

@@ -200,6 +200,7 @@
 <script src="{{ static('js/dashboard_watch.js') }}" defer></script>
 <script src="{{ static('js/ticket_modal.js') }}"></script>
 <script src="{{ static('js/overview_types.js') }}"></script>
+<script src="{{ static('js/filter_narrow.js') }}"></script>
 <script src="{{ static('js/dashboard_cards.js') }}"></script>
 <script>
 const API = '/api/v1';
@@ -433,6 +434,7 @@ function applyFilters() {
     if (v) activeFilters[{ 'filter-grade': 'grade', 'filter-type': 'device_type' }[id] || id] = v;
   });
   loadSummary();
+  FilterNarrow.update((OverviewTypes.T[OverviewTypes.kind()] || {}).asset, TAG_SELECTS.map(id => document.getElementById(id)).filter(Boolean), document.getElementById('filter-type'));
 }
 
 function clearFilters() {

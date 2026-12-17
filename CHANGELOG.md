@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.126.0] - 2026-12-16
+
+### Changed
+- **Owner filters narrow each other** on the Vulnerabilities page, the Vulnerability Dashboard, the Security Overview and Fixes. Picking an executive owner leaves only that owner's applications, environments, technical owners and device types in the other dropdowns, and the same goes for every other dropdown and the device type. A dropdown is never narrowed by its own pick, so you can still switch to another value, and a pick the others don't list stays visible.
+- **These dropdowns list only values found on devices the viewer may see.** Before, they listed every owner and application in the fleet, even to people who see only some devices.
+
 ## [1.125.0] - 2026-12-16
 
 ### Added

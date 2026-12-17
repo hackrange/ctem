@@ -28,6 +28,8 @@ window.OwnerFilters = (() => {
     if (was && typeSel.hidden && o.onType) o.onType();   // a type left over from a tab it doesn't apply to
   }
   function draw(filters) {
+    // A pick stays in its dropdown even when the other picks no longer list it
+    const prev = Object.fromEntries(selects.filter(s => s.value).map(s => [s.id, [s.value, s.selectedOptions[0] ? s.selectedOptions[0].textContent : s.value]]));
     box.replaceChildren();
     const lead = document.createElement('span');
     lead.className = 'filter-bar__label';
@@ -35,14 +37,16 @@ window.OwnerFilters = (() => {
     box.appendChild(lead);
     selects = [];
     filters.forEach(f => {
-      if (!/^[a-z0-9_]+$/.test(f.key) || !(f.options || []).length) return;   // nothing to pick on these assets
+      const was = prev[`of-role-${f.key}`];
+      if (!/^[a-z0-9_]+$/.test(f.key) || (!(f.options || []).length && !was)) return;   // nothing to pick on these assets
       const sel = document.createElement('select');
       sel.id = `of-role-${f.key}`;
       sel.className = 'filter-select';
       sel.title = f.name;
       sel.setAttribute('aria-label', f.name);
       sel.appendChild(option('', f.name));
-      f.options.forEach(op => sel.appendChild(option(op.tag, String(op.value).toUpperCase())));
+      (f.options || []).forEach(op => sel.appendChild(option(op.tag, String(op.value).toUpperCase())));
+      if (was && ![...sel.options].some(op => op.value === was[0])) sel.appendChild(option(was[0], was[1]));
       sel.addEventListener('change', () => TagFocus.set([...picked(), ...(o.strict ? [] : uncovered())]));
       box.appendChild(sel);
       selects.push(sel);
@@ -62,18 +66,19 @@ window.OwnerFilters = (() => {
     box.hidden = !selects.length && !typeSel;
   }
 
-  // Only the owners, applications and environments found on this tab's assets (hosts, repositories or sites)
+  // Only the owners, applications and environments found on this tab's assets (hosts, repositories or sites), and
+  // of those only the ones on the devices the other picks and the device type leave (FilterNarrow)
   async function refresh() {
     if (!box) return;
     const n = ++seq, asset = o.asset ? o.asset() : '';
     let data = {};
     try {
-      const r = await fetch(`/api/v1/tag-roles/filters${asset ? `?asset=${encodeURIComponent(asset)}` : ''}`, { headers: { Accept: 'application/json' } });
-      if (r.ok) data = await r.json();
+      data = (await FilterNarrow.load(asset, TagFocus.get(), deviceType())) || {};
     } catch (e) { /* no dropdowns then */ }
-    if (n !== seq) return;   // a newer tab is on its way
+    if (n !== seq) return;   // a newer tab or pick is on its way
     draw(data.filters || []);
     showType();
+    FilterNarrow.types(typeSel, data.device_types);
     sync();
     // strict: a page with no chips of its own never filters by a tag it can't show
     if (o.strict && uncovered().length) TagFocus.set(picked());
@@ -94,9 +99,9 @@ window.OwnerFilters = (() => {
       typeSel.appendChild(option('', 'All types'));
       TYPES.forEach(([v, t]) => typeSel.appendChild(option(v, t)));
       if (TYPES.some(([v]) => v === o.type)) typeSel.value = o.type;
-      typeSel.addEventListener('change', () => o.onType && o.onType());
+      typeSel.addEventListener('change', () => { if (o.onType) o.onType(); refresh(); });
     }
-    window.addEventListener('tag-focus-changed', sync);
+    window.addEventListener('tag-focus-changed', refresh);   // a pick here or elsewhere narrows the others
     return refresh();
   }
 

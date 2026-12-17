@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.125.0  
+> Version: 1.126.0  
 > License: MIT
 
 ## Install
@@ -105,6 +105,7 @@ impact       = CVSS and asset criticality                                       
 | KEV + EPSS enrichment | Daily CISA KEV flags and FIRST EPSS scores, refreshed again after every sync (`THREAT_FEEDS_ENABLED=false` to turn off) |
 | Menu search | A type-ahead box at the top of the left navigation (`/` or Ctrl+K): page names to go to, then matches by module with counts (Devices, Assets, Discovered Users, Identity Verification, Cyber Threats, External IP addresses and their history, Cloud, Software, Vulnerabilities) for a hostname, IP or MAC address, username, email, UPN, name, city, state, CVE or software title. Each module is asked through its own page's API with the same permission and scope; menu sections fold |
 | Drill-down lists | Device and vulnerability lists with server-side paging, sorting, search, and detail pages (devices -> findings, vulnerabilities -> affected devices) |
+| Owner filters that narrow each other | On the Vulnerabilities page, Vulnerability Dashboard, Security Overview and Fixes, picking an executive owner (or any other Admin > Tag mapping dropdown, or a device type) leaves only the values found on that owner's devices in the other dropdowns. Each dropdown lists only what's on devices the viewer may see. |
 | Per-type vulnerability filters | The vulnerability list, dashboard, SLA report, fixes and exceptions filter by type (the list's columns follow it too): Code by category (SAST, package, secret, IaC), organization, application and repository; Web apps by site; Cloud by resource type; Infrastructure by KEV, pentest, CVSS and location |
 | CSV export | Every list exports all matching rows with its current filters and sort; formula-injection safe |
 | Findings report and Broad Exception | Each vulnerability downloads as a findings report PDF (plain-language executive summary with an everyday example, potential risks, environment-by-age heat chart, fixes simplest first, compensating controls, every affected resource) and a fillable Broad Exception PDF the owner can answer, save and send back (what types of data the resources hold, from public to PII, SPII, PHI, PCI and secrets; questions that challenge the setup; what an exception needs; sign-off). AI writes the narrative when it is turned on, from kinds and counts only, never names, accounts or addresses; built-in text otherwise. Same permissions and asset scope as the page |
