@@ -31,6 +31,13 @@ _WHY = {401: "GitHub Code Review refused the token: give the GitHub Code Review 
         502: "GitHub Code Review's AI didn't answer; its AI usage page says why"}
 
 
+NO_SEARCH = ("GitHub Code Review has no web search set up for its AI (or isn't sharing its AI): set up web search on "
+             "its AI page")
+NOT_SEARCHED = "GitHub Code Review's web search didn't answer, found nothing or judged the question sensitive"
+SEARCH_TEST = "Search the web for the CISA Known Exploited Vulnerabilities catalog and give its https link."
+_HTTPS = re.compile(r"^https://[A-Za-z0-9.-]{1,253}(?:[/?#][^\s<>\"']{0,290})?$")
+
+
 _last_model: dict = {}   # the model GCR last answered with, so the budget check can price the next question
 
 
@@ -51,9 +58,13 @@ async def gcr_config(db: AsyncSession) -> dict | None:
 
 
 def check_config(config: dict) -> None:
-    """Its own settings: only how many questions a minute CTEM may send (1 to 120). Raises ValueError."""
-    if set(config) - {"rate_limit_rpm"}:
-        raise ValueError("GitHub Code Review AI takes no address or key: it uses the GitHub Code Review integration's")
+    """Its own settings: how many questions a minute CTEM may send (1 to 120) and whether it may ask GitHub Code
+    Review's AI to search the web. Raises ValueError."""
+    if set(config) - {"rate_limit_rpm", "web_search"}:
+        raise ValueError("GitHub Code Review AI takes no address or key of its own: it asks through the GitHub Code "
+                         "Review integration, so only questions per minute and Allow web search are set here")
+    if config.get("web_search") not in (None, "", True, False, "true", "false", "on", "off", "1", "0", 1, 0):
+        raise ValueError("Allow web search is on or off")
     raw = config.get("rate_limit_rpm")
     if raw in (None, ""):
         return
@@ -99,6 +110,13 @@ class GcrAiConnector(BaseConnector):
     async def test_connection(self) -> bool:
         try:
             await self.complete("Reply with the single word OK.", max_tokens=5, retries=1, timeout=30.0, purpose="test")
+            if self.config.get("web_search") in (True, "true", "1", 1, "on"):   # the box is on: say whether it works
+                try:
+                    await self.search(SEARCH_TEST, timeout=90.0)
+                except GcrAiError as e:
+                    self.test_detail = f"The AI answers, but web search doesn't: {e}"
+                    return False
+                self.test_detail = "The AI answers and web search works"
             return True
         except GcrAiError as e:
             self.test_detail = str(e)   # one of the fixed sentences above
@@ -113,6 +131,51 @@ class GcrAiConnector(BaseConnector):
             raise GcrAiError("No GitHub Code Review integration is enabled to ask")
         self.config = {**self.config, "base_url": gcr["base_url"], "api_token": gcr["api_token"]}
         return 1 if await self.test_connection() else 0
+
+    async def search(self, question: str, timeout: float = 90.0) -> tuple[str, list[str]]:
+        """A web search through GitHub Code Review's AI: (answer, https source links). GCR searches the web first and
+        answers only from what it found. Raises GcrAiError when it didn't search, so an answer from memory is never
+        taken for research."""
+        from api.core import ai_usage
+        from api.integrations.ai_connector import _limiter_for
+        from api.integrations.gcr_client import base_url
+        if not self.config.get("api_token") or not self.config.get("base_url"):
+            raise GcrAiError("No GitHub Code Review integration is enabled to ask")
+        await ai_usage.guard(VENDOR, _last_model.get("name"))
+        await _limiter_for(VENDOR, self.config).acquire()
+        started, purpose = time.monotonic(), "web_search"
+        try:
+            async with safe_client(timeout=timeout) as client:
+                r = await client.post(base_url(self.config) + "/api/v1/ai/complete",
+                                      headers={"Authorization": f"Bearer {self.config['api_token']}", "Accept": "application/json"},
+                                      json={"prompt": question[:2000], "max_tokens": 1200, "purpose": purpose, "web_search": True})
+            if r.status_code == 409:
+                raise GcrAiError(NO_SEARCH, 409)
+            if r.status_code != 200:
+                raise GcrAiError(_WHY.get(r.status_code, f"GitHub Code Review answered HTTP {r.status_code}"), r.status_code)
+            try:
+                data = r.json()
+            except ValueError:
+                raise GcrAiError("GitHub Code Review's AI answered in a shape CTEM doesn't read", 502) from None
+            if not isinstance(data, dict) or data.get("searched") is not True:   # an older GCR, or no search ran
+                raise GcrAiError(NOT_SEARCHED, 200)
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip():
+                raise GcrAiError("GitHub Code Review's AI answered with nothing", 502)
+            model_name = str(data.get("model") or "github-code-review")[:80]
+            _last_model["name"] = model_name
+            await ai_usage.record(purpose, VENDOR, {"input": max(0, int(data.get("input_tokens") or 0)),
+                                                    "output": max(0, int(data.get("output_tokens") or 0)),
+                                                    "cache_read": 0, "cache_write": 0, "model": model_name,
+                                                    "finish": "max_tokens" if data.get("cut_off") else None},
+                                  True, int((time.monotonic() - started) * 1000), model_name)
+            raw = data.get("sources") if isinstance(data.get("sources"), list) else []
+            sources = list(dict.fromkeys(s for s in raw if isinstance(s, str) and _HTTPS.match(s)))[:8]
+            return text.strip(), sources
+        except Exception:
+            await ai_usage.record(purpose, VENDOR, None, False, int((time.monotonic() - started) * 1000),
+                                  _last_model.get("name") or "github-code-review")
+            raise   # never asked again: a search that ran may already be paid for
 
     async def complete(self, prompt: str, system: str | None = None, max_tokens: int = 1024, model: str | None = None,
                        retries: int = 3, timeout: float = 60.0, purpose: str = "general") -> str:

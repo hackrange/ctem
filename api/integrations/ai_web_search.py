@@ -1,9 +1,10 @@
 """Web search through the AI integration, when its card's Allow web search switch is on (off by default).
 
-GitHub Code Review AI and Custom AI front a gateway that searches the web itself when the question asks it to, so
-the question is plain text ("search https://example.com for cyber threats") and the sources are the links in the
-answer. A direct Anthropic integration has no such gateway, so it uses Anthropic's web search server tool on the
-Messages API instead. Only public names and addresses go into a question; callers never put internal data in one."""
+GitHub Code Review AI asks GitHub Code Review to search the web first (its token API's web_search flag, set up on
+its AI page) and answer only from what it found; when it didn't search, the lookup fails rather than passing off an
+answer from memory. A direct Anthropic integration uses Anthropic's web search server tool on the Messages API. Custom
+AI fronts a gateway that searches the web itself when the question asks it to, so the question is plain text
+("search https://example.com for cyber threats") and the sources are the links in the answer. Only public names and addresses go into a question; callers never put internal data in one."""
 from __future__ import annotations
 
 import re
@@ -31,8 +32,11 @@ def searcher(ai):
     """An async callable question -> (answer, source links), or None when this AI may not search the web."""
     if not allowed(ai):
         return None
-    if getattr(getattr(ai, "vendor", None), "value", "") == "anthropic":
+    vendor = getattr(getattr(ai, "vendor", None), "value", "")
+    if vendor == "anthropic":
         return lambda q: _tool_search(ai, q)
+    if vendor == "gcr_ai":
+        return lambda q: ai.search(q)
 
     async def ask(q: str) -> tuple[str, list[str]]:
         text = await ai.complete(prompt=q[:2000], max_tokens=1200, purpose=PURPOSE)

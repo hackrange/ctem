@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.131.2] - 2026-12-17
+
+### Fixed
+- **GitHub Code Review AI's Allow web search couldn't be saved.** The card offered the box, but its settings check accepted only questions per minute and refused the box with "takes no address or key". The box saves now, and the message names the two settings the card takes.
+
+### Added
+- **Web search through GitHub Code Review AI.** With Allow web search ticked, Watch research asks GitHub Code Review to search the web first and answer only from what it found (its token API's web search, set up on GitHub Code Review's AI page), and cites the https pages it used. If GitHub Code Review has no web search set up, didn't search, found nothing or judged the question sensitive, the lookup is left out, never answered from memory. The Test button checks web search too when the box is ticked. Only public names and addresses go into these questions.
+
 ## [1.131.1] - 2026-12-17
 
 ### Fixed
