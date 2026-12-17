@@ -7,6 +7,19 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.130.0] - 2026-12-17
+
+### Fixed
+- **NodeZero's "Preview and sync now" no longer fails with a timeout (504).** The sync runs on a worker in the background, and the page waits for its result and shows how long it has been running. A second sync can't start while one is running, and a failed sync is shown with its reason next to the last good one.
+- **The CTEM - Web sites group can be created in NodeZero.** Its name was missing from the short list of groups CTEM may create, so 1.129.0's first sync was refused.
+
+### Added
+- **Web sites list in External IP Addresses' Edit settings.** Paste web sites in any form (URLs, names with a port or path, one per line or comma-separated) and each is cut down to its fully qualified name. Addresses, internal names and anything that isn't a name are refused and listed back.
+  - CTEM looks each site up in DNS when it's added and every hour after, keeping public addresses only. A failed lookup keeps the addresses it had.
+  - Listed sites appear as **Web site** rows tagged **Added**, whether or not the web scanner integration is on, and count toward the CTEM - Web sites NodeZero group like the scanner's sites.
+  - Each site can be removed from the list. Adding and removing are audited.
+- **Discover with Shodan.** Enter a main domain to see the names Shodan's DNS data has under it, with the addresses Shodan has for each, then tick the ones to add. It needs the Shodan integration, reads at most three pages (a Shodan query credit each), runs at most once a minute per person, adds nothing on its own, and is audited.
+
 ## [1.129.0] - 2026-12-17
 
 ### Added

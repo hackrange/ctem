@@ -172,6 +172,7 @@ def create_app() -> FastAPI:
     from api.routes.utilization import router as utilization_router
     from api.routes.cloud import router as cloud_router
     from api.routes.attack_surface import router as attack_surface_router
+    from api.routes.attack_surface_sites import router as attack_surface_sites_router
     from api.routes.dashboards_ai import router as dashboards_ai_router
     from api.routes.tags import router as tags_router
     from api.routes.collector_agent import router as collector_agent_router
@@ -288,6 +289,7 @@ def create_app() -> FastAPI:
     app.include_router(tag_roles_router)
     app.include_router(utilization_router)
     app.include_router(cloud_router)
+    app.include_router(attack_surface_sites_router)   # before /attack-surface's own routes
     app.include_router(attack_surface_router)
     app.include_router(favorites_router)
     app.include_router(finding_proof_router)

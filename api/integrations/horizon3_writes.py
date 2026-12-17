@@ -16,7 +16,7 @@ _SCOPE_RE = re.compile(r"^[0-9a-fA-F:./, ]{1,200000}$")
 # The third (user, 2026-12-14): create CTEM's own asset groups, one per source, with their current addresses
 CREATE_WRITE = ("mutation ctem_create_group($schedule_op_form: ScheduleOpFormInput!) { create_asset_group(schedule_op_form: $schedule_op_form) "
                 "{ asset_group { uuid name op_template_uuid op_series_uuid } } }")
-CTEM_GROUPS = frozenset({"CTEM - FortiGate WANs", "CTEM - Cloud", "CTEM - Public ranges", "CTEM - Offices"})
+CTEM_GROUPS = frozenset({"CTEM - FortiGate WANs", "CTEM - Cloud", "CTEM - Public ranges", "CTEM - Offices", "CTEM - Web sites"})
 
 
 def create_write_ok(query: str, variables: dict) -> bool:

@@ -484,3 +484,4 @@ async def managed_sync(db: AsyncSession, by: str, user_id: str | None = None, da
 
 async def managed_last(db: AsyncSession) -> dict:
     return await _get(db, LAST_MANAGED)
+

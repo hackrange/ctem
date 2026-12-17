@@ -4,10 +4,13 @@ in Splunk (api/core/surface_sources.py)."""
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from celery.schedules import crontab
 
 from api.core.tasks import celery_app
+
+log = logging.getLogger("open-ctem.surface")
 
 celery_app.conf.beat_schedule["surface-registrations"] = {"task": "api.core.tasks_surface.registrations",
                                                           "schedule": crontab(hour=2, minute=20), "options": {"expires": 7200}}
@@ -82,7 +85,27 @@ async def _history():
     from api.core import nodezero_sync, surface_history
     from api.core.db import session_scope
     async with session_scope() as db:
+        from api.core import surface_websites
+        try:   # the listed web sites' addresses, before the list is recorded
+            await surface_websites.refresh(db)
+            await db.commit()
+        except Exception as e:   # noqa: BLE001 -- a DNS problem must not stop the history
+            await db.rollback()
+            log.warning("Web site lookups skipped: %s", type(e).__name__)
         n = await surface_history.record(db)
         await db.commit()
         await nodezero_sync.scheduled(db, datetime.now(timezone.utc).hour)   # each NodeZero sync whose timer is due
         return n
+
+
+@celery_app.task(name="api.core.tasks_surface.nodezero_groups_now", ignore_result=True, time_limit=1200, soft_time_limit=1140)
+def nodezero_groups_now(by: str, user_id: str | None = None):
+    """External IP Addresses > Preview and sync now: CTEM's NodeZero groups, off the web request (it can take minutes)."""
+    asyncio.run(_groups_now(str(by)[:128], user_id))
+
+
+async def _groups_now(by: str, user_id: str | None):
+    from api.core import nodezero_queue
+    from api.core.db import session_scope
+    async with session_scope() as db:
+        await nodezero_queue.run_managed(db, by, user_id)

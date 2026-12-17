@@ -199,6 +199,7 @@
       $('as-manage').hidden = !open;
       $('as-outside').hidden = !open;
       if (window.NodeZeroSync) window.NodeZeroSync.toggle(open);
+      if (window.WebSites) window.WebSites.toggle(open);
       $('as-edit').textContent = open ? 'Done editing' : 'Edit settings';
       $('as-edit').setAttribute('aria-expanded', String(open));
       if (open && !outsideLoaded) { outsideLoaded = true; loadOutside(); }

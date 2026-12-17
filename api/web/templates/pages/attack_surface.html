@@ -9,7 +9,7 @@
     <h1 class="page-header__title">External IP Addresses</h1>
     <p class="page-header__sub">External Attack Surface (EAS). Every public address and internet-facing name: the cloud connectors, FortiGate WAN links (live), the ranges you add, and the addresses several people go out from now (offices)</p>
   </div>
-  <button type="button" class="btn btn--ghost btn--sm" id="as-edit" aria-expanded="false" aria-controls="as-manage as-outside as-nz" hidden>Edit settings</button>
+  <button type="button" class="btn btn--ghost btn--sm" id="as-edit" aria-expanded="false" aria-controls="as-manage as-web as-outside as-nz" hidden>Edit settings</button>
 </div>
 
 <div class="summary-grid ticket--hero" id="as-cards"></div>
@@ -24,6 +24,32 @@
       <button type="button" class="btn btn--primary" id="as-add">Add ranges</button>
       <span id="as-msg" class="text-sm" role="status"></span>
     </div>
+  </div>
+</div>
+
+<div class="panel" id="as-web" hidden>
+  <div class="panel__header"><h2 class="panel__title">Web sites</h2><span class="text-sm text-muted" id="web-count"></span></div>
+  <div style="padding:12px 16px;border-bottom:1px solid var(--border)">
+    <p class="text-sm text-muted">Paste web sites in any form: URLs, names with a port or path, one per line or separated by commas. Each is cut down to its
+      name (https://shop.example.com:8443/login becomes shop.example.com). CTEM looks their addresses up in DNS now and every hour, and lists them as
+      Web site rows. Addresses go in the ranges list above.</p>
+    <textarea id="web-paste" rows="4" style="width:100%;font-family:var(--font-mono, monospace)" maxlength="100000" aria-label="Web sites to add"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+      <button type="button" class="btn btn--primary" id="web-add">Add web sites</button>
+      <span id="web-msg" class="text-sm" role="status"></span>
+    </div>
+    <div id="web-list" style="margin-top:10px;max-height:320px;overflow:auto"></div>
+  </div>
+  <div style="padding:12px 16px">
+    <h3 style="margin:0 0 4px;font-size:1rem">Discover with Shodan</h3>
+    <p class="text-sm text-muted">Enter a main domain to list the names Shodan's DNS data has under it, then tick the ones to add. Needs the Shodan
+      integration; each lookup uses up to 3 Shodan query credits, and nothing is added until you pick.</p>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="text" id="web-domain" class="form-input" style="max-width:20em" maxlength="300" placeholder="example.com" aria-label="Domain to discover">
+      <button type="button" class="btn btn--ghost" id="web-discover">Discover</button>
+      <span id="web-dmsg" class="text-sm" role="status"></span>
+    </div>
+    <div id="web-found" style="margin-top:10px;max-height:400px;overflow:auto"></div>
   </div>
 </div>
 
@@ -168,4 +194,5 @@
 <script src="{{ static('js/data_table.js') }}"></script>
 <script src="{{ static('js/attack_surface.js') }}"></script>
 <script src="{{ static('js/attack_surface_nodezero.js') }}"></script>
+<script src="{{ static('js/attack_surface_sites.js') }}"></script>
 {% endblock %}

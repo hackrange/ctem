@@ -362,19 +362,28 @@ async def nodezero_groups_preview(_: User = Depends(require("cloud.surface")), d
         raise _nz_error(e) from None
 
 
-@router.post("/nodezero/groups/sync")
+@router.post("/nodezero/groups/sync", status_code=202)
 async def nodezero_groups_sync(u: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
-    """Create any missing CTEM group, set each to its source's current addresses, and authorize ours. Audited."""
+    """Queue the sync (it can run past the proxy's timeout): create any missing CTEM group, set each to its source's
+    current addresses and authorize ours. One at a time; the page follows /nodezero/groups/last. Audited when it runs."""
     from api.core import nodezero_sync as nz
     if not await nz.available(db):
         raise HTTPException(404)
-    try:
-        out = await nz.managed_sync(db, u.username, str(u.id))
-    except Exception as e:
-        await db.rollback()
-        raise _nz_error(e) from None
+    from api.core import nodezero_queue
+    if not await nodezero_queue.queue_managed(db):
+        raise HTTPException(429, "A sync is already running")
     await db.commit()
-    return out
+    from api.core.tasks_surface import nodezero_groups_now
+    nodezero_groups_now.delay(u.username, str(u.id))
+    return {"queued": True}
+
+
+@router.get("/nodezero/groups/last")
+async def nodezero_groups_last(_: User = Depends(require("cloud.surface")), db: AsyncSession = Depends(get_session)):
+    """The last group sync and whether one is queued: what the page polls, without asking NodeZero anything."""
+    from api.core import nodezero_queue
+    from api.core import nodezero_sync as nz
+    return {"last": await nz.managed_last(db), "running": await nodezero_queue.managed_running(db)}
 
 
 @router.get("/nodezero/preview")

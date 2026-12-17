@@ -148,8 +148,8 @@
     return data;
   }
   const say = (t, bad) => { const m = $('nzm-msg'); m.style.color = bad ? 'var(--severity-critical)' : ''; m.textContent = t; };
-  const lastLine = l => (!l || !l.at) ? 'Not synced yet.'
-    : `Last sync ${new Date(l.at).toLocaleString()} by ${l.by}: ` + (l.groups || []).map(g => `${g.group} +${g.added} -${g.removed}`
+  const lastLine = l => (!l || !l.at) ? (l && l.error ? `Last sync failed: ${l.error}` : 'Not synced yet.')
+    : (l.error_at && l.error_at > l.at ? `Sync ${new Date(l.error_at).toLocaleString()} by ${l.error_by} failed: ${l.error}. ` : '') + `Last sync ${new Date(l.at).toLocaleString()} by ${l.by}: ` + (l.groups || []).map(g => `${g.group} +${g.added} -${g.removed}`
       + (g.verified ? ', matches NodeZero' : '') + (g.note ? ` (${g.note})` : '')).join('; ') + `; ${l.authorized || 0} authorized` + (l.authorize_note ? ` (${l.authorize_note})` : '') + '.';
   const num = v => esc(Number(v || 0).toLocaleString());
   const daily = c => { const m = /^0 (\d+) /.exec(c || ''); return m ? `daily ${String(m[1]).padStart(2, '0')}:00 UTC` : 'not scheduled'; };
@@ -204,8 +204,26 @@
       $('nzm-sync').addEventListener('click', async () => {
         if (!confirm('Update CTEM’s groups in NodeZero to match the current addresses and authorize ours?')) return;
         const b = $('nzm-sync'); b.disabled = true; say('Syncing...');
-        try { const out = await send(`${API}/groups/sync`, 'POST'); say('Done.'); $('nzm-last').textContent = lastLine(out); $('nzm-plan').hidden = true; }
-        catch (e) { say(e.message, true); b.disabled = false; }
+        try {
+          const before = ((await send(`${API}/groups/last`, 'GET')).last || {});
+          await send(`${API}/groups/sync`, 'POST');
+          $('nzm-plan').hidden = true;
+          const started = Date.now();
+          say('Syncing with NodeZero in the background; this can take a few minutes...');
+          for (;;) {   // the sync runs on a worker: wait for its result, up to 20 minutes
+            await new Promise(r => setTimeout(r, 5000));
+            const d = await send(`${API}/groups/last`, 'GET');
+            const l = d.last || {};
+            const fresh = (l.at && l.at !== before.at) || (l.error_at && l.error_at !== before.error_at);
+            if (fresh || !d.running) {
+              $('nzm-last').textContent = lastLine(l);
+              if (l.error_at && l.error_at !== before.error_at) say(l.error, true); else say(fresh ? 'Done.' : 'The sync stopped; see the last sync below.', !fresh);
+              break;
+            }
+            if (Date.now() - started > 20 * 60 * 1000) { say('Still running; check back in a few minutes.'); break; }
+            say(`Syncing with NodeZero in the background (${Math.round((Date.now() - started) / 1000)} s)...`);
+          }
+        } catch (e) { say(e.message, true); b.disabled = false; }
       });
       say('');
     } catch (e) { say(e.message, true); } finally { btn.disabled = false; }

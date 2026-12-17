@@ -1,4 +1,5 @@
-"""Web sites in External IP Addresses: every public address the web scanner's external sites answer on.
+"""Web sites in External IP Addresses: every public address the web scanner's external sites, and the sites an admin
+listed (api/core/surface_websites.py), answer on.
 
 GitHub Code Review (GCR) lists the organization's external sites with the address it last reached each on
 (telemetry.ip) and, for a site with several, all of them (fields.ips). Each sync keeps that list here; while a GCR
@@ -94,17 +95,24 @@ async def _on(db: AsyncSession) -> bool:
                                                                 IntegrationConfig.is_enabled.is_(True)).limit(1))).first() is not None
 
 
-async def rows(db: AsyncSession) -> list:
-    """One Web site row per unique address, while a GCR integration is on."""
-    from api.core.attack_surface import Item
+async def _scanner_sites(db: AsyncSession) -> list[dict]:
     from api.models.settings import AppSetting
     if not await _on(db):
         return []
     row = (await db.execute(select(AppSetting).where(AppSetting.key == KEY))).scalar_one_or_none()
     try:
-        sites = json.loads(row.value).get("sites") or [] if row and row.value else []
+        return json.loads(row.value).get("sites") or [] if row and row.value else []
     except (ValueError, AttributeError):
         return []
+
+
+async def rows(db: AsyncSession) -> list:
+    """One Web site row per unique address: the web scanner's sites (while a GCR integration is on) and the ones an
+    admin listed (api/core/surface_websites.py)."""
+    from api.core import surface_websites
+    from api.core.attack_surface import Item
+    sites = await _scanner_sites(db) + [{"host": s["host"], "ips": s.get("ips") or [], "live": bool(s.get("ips")), "added": True}
+                                         for s in await surface_websites.listed(db)]
     by_ip: dict[str, list[dict]] = {}
     for s in sites:
         for ip in s.get("ips") or []:
@@ -115,7 +123,8 @@ async def rows(db: AsyncSession) -> list:
         apps = list(dict.fromkeys(s["app"] for s in ss if s.get("app")))
         out.append(Item(key=f"site:{ip}", source="site", address=ip, hostname=ss[0]["host"], kind="website",
                         name=", ".join(apps)[:300] or None, account=", ".join(dict.fromkeys(s["env"] for s in ss if s.get("env")))[:120] or None,
-                        isp=next((s["isp"] for s in ss if s.get("isp")), None), tags=[TAG], sites=[s["host"] for s in ss][:50],
+                        isp=next((s["isp"] for s in ss if s.get("isp")), None), tags=[TAG] + (["Added"] if any(s.get("added") for s in ss) else []),
+                        sites=list(dict.fromkeys(s["host"] for s in ss))[:50],
                         site_ports=sorted({p for s in ss for p in s.get("ports") or []}, key=lambda x: int(x.split("/")[0])),
                         web_live=any(s.get("live") for s in ss)))
     return out
