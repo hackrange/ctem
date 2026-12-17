@@ -29,11 +29,16 @@
       + `${l.deleted} deleted from the inventory, ${l.authorized} current authorized.` + ((l.notes || []).length ? ' ' + l.notes.join(' ') : '');
   }
 
+  // Save and run stay off until the saved settings are on the form: a form shown blank must never be saved over them
+  const ready = on => ['nz-save', 'nz-preview'].forEach(id => { $(id).disabled = !on; });
+  ready(false);
+
   async function load() {
     const d = await send(API, 'GET');
     available = !!d.available;
     $('as-nz').hidden = !available;
     if (!available) return;
+    if (window.NodeZeroGroups) window.NodeZeroGroups.fill(d);
     const s = d.settings || {};
     $('nz-enabled').checked = !!s.enabled;
     $('nz-unknown').checked = !!s.unknown_stale;
@@ -46,7 +51,12 @@
     $('nz-every').value = String(s.every || 0);
     $('nz-hour').value = String(s.hour ?? 5);
     $('nz-last').textContent = lastLine(d.last);
-    if (window.NodeZeroGroups) window.NodeZeroGroups.fill(d);
+    if (d.groups_error) {   // without NodeZero's groups, a save would drop the groups ticked before
+      loaded = false;
+      say(`${d.groups_error}. The cleanup can't be changed until NodeZero lists its groups; reopen Edit settings to try again.`, true);
+      return;
+    }
+    ready(true);
   }
 
   const boxes = () => [...document.querySelectorAll('#nz-groups .nz-group')];
@@ -128,7 +138,7 @@
       if (!open) { $('as-nz').hidden = true; return; }
       if (loaded) { $('as-nz').hidden = !available; return; }
       loaded = true;
-      load().catch(e => { $('as-nz').hidden = false; say(e.message, true); });
+      load().catch(e => { $('as-nz').hidden = false; loaded = false; say(`${e.message}. Reopen Edit settings to try again.`, true); });
     },
   };
 })();
@@ -154,9 +164,11 @@
   const num = v => esc(Number(v || 0).toLocaleString());
   const daily = c => { const m = /^0 (\d+) /.exec(c || ''); return m ? `daily ${String(m[1]).padStart(2, '0')}:00 UTC` : 'not scheduled'; };
 
+  ['nzm-save', 'nzm-preview'].forEach(id => { $(id).disabled = true; });   // until the saved settings are on the form
   window.NodeZeroGroups = {
     fill(d) {
       const m = d.managed || {};
+      ['nzm-save', 'nzm-preview'].forEach(id => { $(id).disabled = false; });
       $('nzm-enabled').checked = !!m.enabled;
       $('nzm-every').value = String(m.every || 0);
       $('nzm-hour').value = String(m.hour ?? 5);

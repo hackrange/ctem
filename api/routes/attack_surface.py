@@ -294,11 +294,13 @@ async def nodezero_get(_: User = Depends(require("cloud.surface")), db: AsyncSes
     from api.core import nodezero_sync as nz
     if not await nz.available(db):
         return {"available": False}
+    listed, listed_error = None, None
     try:
         listed = await cl.listing(db)
-    except Exception as e:
-        raise _nz_error(e) from None
-    return {"available": True, "settings": await cl.settings(db), "groups": listed, "last": await nz.last(db),
+    except Exception as e:   # the saved settings still load, so a form is never shown blank and saved over them
+        listed_error = _nz_error(e).detail
+    return {"available": True, "settings": await cl.settings(db), "groups": listed, "groups_error": listed_error,
+            "last": await nz.last(db),
             "managed": {**await nz.managed_settings(db), "names": nz.SOURCES}, "managed_last": await nz.managed_last(db)}
 
 

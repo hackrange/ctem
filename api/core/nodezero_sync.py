@@ -35,6 +35,9 @@ SCOPES_Q = ("query q($page_input: PageInput!) { inventory_op_scopes_page(page_in
 CIDRS_Q = ("query q($page_input: PageInput!, $cidr_page: PageInput) { inventory_op_scopes_page(page_input: $page_input) "
            "{ uuid scope_cidrs_page(page_input: $cidr_page) { inventory_cidrs { cidr } } } }")
 MAX_CIDR_PAGES = 100   # 10,000 addresses a scope
+# NodeZero refuses a nested read whose page sizes multiply past 500 ("summation of all page_size limited to 500"):
+# 4 scopes a page with 100 addresses each stays at 400
+HELD_SCOPES, HELD_CIDRS = 4, 100
 
 
 EVERY = (0, 6, 12, 24)   # hours between automatic runs; 0 = only when an admin runs it
@@ -114,18 +117,18 @@ def canon(e: str) -> str:
     return e if n is None else (str(n.network_address) if n.num_addresses == 1 else str(n))
 
 
-async def _held(conn, client, pages: int) -> dict[str, list[str]]:
-    """Each scope's own address list, by scope uuid."""
+async def _held(conn, client, scopes: int) -> dict[str, list[str]]:
+    """Each scope's own address list, by scope uuid (scopes: how many the scope list returned)."""
     out: dict[str, list[str]] = {}
-    for page in range(1, pages + 1):
+    for page in range(1, -(-scopes // HELD_SCOPES) + 1):
         for i in range(1, MAX_CIDR_PAGES + 1):
-            got = (await conn._gql(client, CIDRS_Q, {"page_input": {"page_num": page, "page_size": 100},
-                                                     "cidr_page": {"page_num": i, "page_size": 100}})).get("inventory_op_scopes_page") or []
+            got = (await conn._gql(client, CIDRS_Q, {"page_input": {"page_num": page, "page_size": HELD_SCOPES},
+                                                     "cidr_page": {"page_num": i, "page_size": HELD_CIDRS}})).get("inventory_op_scopes_page") or []
             more = False
             for r in got:
                 cs = ((r or {}).get("scope_cidrs_page") or {}).get("inventory_cidrs") or []
                 out.setdefault(str(r.get("uuid")), []).extend(canon(str(x.get("cidr"))) for x in cs if x.get("cidr"))
-                more = more or len(cs) >= 100
+                more = more or len(cs) >= HELD_CIDRS
             if not more:
                 break
     return out
@@ -144,15 +147,13 @@ async def _all(conn, client, older: bool = True) -> dict[str, dict]:
     rows: list[tuple[dict, str]] = []
     held: dict[str, list[str]] = {}
     try:
-        pages = 0
         for page in range(1, 11):
             got = (await conn._gql(client, SCOPES_Q, {"page_input": {"page_num": page, "page_size": 100}})).get("inventory_op_scopes_page") or []
             rows += [(g, "scope") for g in got]
-            pages = page
             if len(got) < 100:
                 break
         if rows:
-            held = await _held(conn, client, pages)
+            held = await _held(conn, client, len(rows))
     except ValueError as e:   # an account or key without scopes: the asset groups alone
         if not older:
             raise

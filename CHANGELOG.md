@@ -7,6 +7,12 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.131.1] - 2026-12-17
+
+### Fixed
+- **NodeZero settings and syncs failed with "NodeZero didn't answer as expected".** NodeZero now refuses a nested read whose page sizes multiply past 500. CTEM read 100 asset groups a page with 100 addresses each, which NodeZero refused once five or more groups existed, so saving the NodeZero settings, the asset group list and the group sync all failed. CTEM now reads 4 groups a page, with every address of every group still read.
+- **A blank NodeZero form could be saved over the settings.** When NodeZero couldn't list its asset groups, Edit settings showed the NodeZero sections empty, and Save stored the blank form (groups off, no sources, 00:00). The saved settings now load even when NodeZero refuses, with the reason shown. Save and run stay off until the saved settings are on the form, and the cleanup can't be saved until NodeZero lists its groups, so the groups ticked before are never dropped.
+
 ## [1.131.0] - 2026-12-17
 
 ### Added
