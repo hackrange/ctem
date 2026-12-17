@@ -456,7 +456,10 @@ async def managed_sync(db: AsyncSession, by: str, user_id: str | None = None, da
         authorized, auth_note = 0, None
         try:   # the addresses NodeZero has found in them so far, where its rules allow
             from api.core.nodezero_cleanup import authorize_current
-            authorized = await authorize_current(conn, c, [a for src in s["sources"] for a in want[src]])
+            held: list[str] = []
+            authorized = await authorize_current(conn, c, [a for src in s["sources"] for a in want[src]], held)
+            from api.core.nodezero_seen import remember
+            await remember(db, held)
         except Exception as e:   # said on the last-sync line and in the activity log, never a silent 0
             log.warning("NodeZero authorization failed: %s", type(e).__name__)
             auth_note = "authorizing stopped: " + _why(e)

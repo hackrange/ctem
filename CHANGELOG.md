@@ -7,6 +7,17 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.128.0] - 2026-12-17
+
+### Added
+- **Missing from NodeZero** in External IP Addresses. An exposed address of ours is marked **Not in NodeZero** when CTEM has known it for over a day and NodeZero's inventory still doesn't list it, so NodeZero isn't testing it. An address counts as exposed when it answers CTEM's outside check, Shodan lists an open port, a cloud firewall rule is open to anyone, or a WAN link allows admin access.
+  - The **Show** dropdown has a **Missing from NodeZero** option, and a summary card appears when any are missing.
+  - The CSV export has an **In NodeZero** column, so the list can go straight into a ticket with Horizon3.
+  - The inventory list comes from the read CTEM's NodeZero group sync already makes, so nothing new is sent to Horizon3. A list older than three days marks nothing, and so does the Horizon3 integration being off.
+
+### Changed
+- **External IP Addresses lists every cloud resource with a public address**, including instances only another tool reports, such as the cloud security posture tool or the provider's threat detections in the SIEM. They're listed as Cloud with no ports claimed, since CTEM hasn't read their firewall rules, and CTEM's NodeZero cloud group picks them up.
+
 ## [1.127.0] - 2026-12-17
 
 ### Changed

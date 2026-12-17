@@ -206,10 +206,14 @@ async def apply(db: AsyncSession, by: str, user_id: str | None = None, picks: li
     return out
 
 
-async def authorize_current(conn, client, ours: list[str]) -> int:
-    """For CTEM's own groups' sync: authorize inventory IPs inside `ours` that NodeZero's rules allow."""
+async def authorize_current(conn, client, ours: list[str], seen: list | None = None) -> int:
+    """For CTEM's own groups' sync: authorize inventory IPs inside `ours` that NodeZero's rules allow. seen: filled
+    with every address the inventory held (the Not in NodeZero marker, api/core/nodezero_seen.py)."""
     nets = [n for n in (nz._net(a) for a in ours) if n is not None]
-    ids = [r["uuid"] for r in await inventory(conn, client)
+    inv = await inventory(conn, client)
+    if seen is not None:
+        seen.extend(str(r["ip"]) for r in inv)
+    ids = [r["uuid"] for r in inv
            if str(r.get("authorization_status") or "").lower() != "authorized" and r.get("is_authorizable") is not False
            and nz._net(r["ip"]) and nz._within(nz._net(r["ip"]), nets)]
     return await _batches(conn.set_authorization, client, ids, "authorized")

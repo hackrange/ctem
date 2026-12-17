@@ -66,6 +66,7 @@ class Item:
     shodan_vulns: list[str] = field(default_factory=list)   # CVEs Shodan lists for it
     shodan_at: str | None = None
     bgp: dict | None = None   # a FortiGate WAN link: its BGP neighbors and whether a local-in policy blocks BGP here
+    nodezero: str | None = None   # "missing": exposed, known a day, and NodeZero's inventory lacks it (nodezero_seen.py)
 
 
 def proxy_owner(owner: str | None) -> bool:
@@ -131,10 +132,11 @@ async def _cloud(db: AsyncSession) -> list[Item]:
     from api.models.cloud import CloudAsset
     from api.models.device import Device
     out = []
-    rows = (await db.execute(select(CloudAsset, Device.hostname).outerjoin(Device, Device.id == CloudAsset.device_id)
-                             .where(CloudAsset.reported.is_not(True)))).all()   # the cloud APIs' facts only
+    # every cloud resource with a public address, including ones only another tool reports (the cloud security
+    # posture tool, the provider's threat detections): those carry no firewall rules, so no ports are claimed for them
+    rows = (await db.execute(select(CloudAsset, Device.hostname).outerjoin(Device, Device.id == CloudAsset.device_id))).all()
     for a, host in rows:
-        ports = sorted({f"{p.get('from')}/{p.get('proto')}" if p.get("from") == p.get("to") else
+        ports = [] if a.reported else sorted({f"{p.get('from')}/{p.get('proto')}" if p.get("from") == p.get("to") else
                         f"{p.get('from') or 'all'}-{p.get('to') or ''}/{p.get('proto')}"
                         for p in a.ports or [] if p.get("reach") == "internet"})
         base = dict(source="cloud", name=a.name, provider=a.provider, account=a.account, region=a.region,
@@ -295,6 +297,8 @@ async def build(db: AsyncSession) -> list[dict]:
             i.asn, i.isp = carrier
         i.link = rdap.link_type(i.isp)
     _exposed(items, await outside_check.exposures(db))
+    from api.core import nodezero_seen
+    await nodezero_seen.mark(db, items)
     # an "office" behind a cloud security proxy is the proxy's egress (the EDR often reports it for tunneled devices)
     items = [i for i in items if not (i.source == "office" and (proxy_owner(i.owner) or proxy_owner(i.isp)))]
     items.sort(key=lambda i: (not i.ours, -len(i.admin_access), -(i.people or 0), -len(i.internet_ports), i.source,
@@ -308,4 +312,5 @@ def summary(items: list[dict]) -> dict:
             "ranges": sum(1 for i in ours if i["source"] == "range"), "offices": sum(1 for i in ours if i["source"] == "office"),
             "internet_ports": sum(1 for i in ours if i["internet_ports"] or i["admin_access"]), "not_ours": len(items) - len(ours),
             "wan_links": sum(1 for i in ours if i["source"] == "fortigate"),
-            "admin_on_wan": sum(1 for i in ours if i["admin_access"])}
+            "admin_on_wan": sum(1 for i in ours if i["admin_access"]),
+            "not_in_nodezero": sum(1 for i in ours if i.get("nodezero") == "missing")}

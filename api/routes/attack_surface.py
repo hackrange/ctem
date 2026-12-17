@@ -22,7 +22,7 @@ from api.models.user import User
 router = APIRouter(prefix="/api/v1/attack-surface", tags=["attack-surface"])
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
-_SOURCE = Query(None, pattern="^(cloud|range|office|fortigate|not_ours|open)$")
+_SOURCE = Query(None, pattern="^(cloud|range|office|fortigate|not_ours|open|nodezero)$")
 _TAG = Query(None, pattern="^(CS|ZS|FG|AWS|AZ|OCI|GCP|Added)$")
 _LINK = Query(None, pattern="^(Cellular|Satellite|Wired|Unknown)$")
 
@@ -50,6 +50,8 @@ def _filter(items: list[dict], show: str | None, q: str | None, tag: str | None 
         items = [i for i in items if i["ours"]]
         if show == "open":
             items = [i for i in items if i["internet_ports"] or i["admin_access"] or i.get("outside") or i.get("shodan_ports")]
+        elif show == "nodezero":   # exposed, and NodeZero's inventory hasn't picked it up (api/core/nodezero_seen.py)
+            items = [i for i in items if i.get("nodezero") == "missing"]
         elif show:
             items = [i for i in items if i["source"] == show]
     if tag:
@@ -84,13 +86,14 @@ async def surface_export(_: User = Depends(require("cloud.view")), db: AsyncSess
     header = ["Address", "Hostname", "Source", "Name", "Provider", "Account", "Region", "Kind", "Open to the internet",
               "People", "Devices", "Ours", "ISP", "ASN", "Link type", "Registered to", "Network name", "Block", "Country", "Last seen (GMT)", "Sources",
               "Admin access on it",
-              "Answered the outside check", "Outside check (GMT)", "Shodan open ports", "Shodan CVEs", "Shodan checked (GMT)"]
+              "Answered the outside check", "Outside check (GMT)", "Shodan open ports", "Shodan CVEs", "Shodan checked (GMT)", "In NodeZero"]
 
     async def fetch(offset: int, limit: int) -> list[list]:
         return [[i["address"], i["hostname"], i["source"], i["name"], i["provider"], i["account"], i["region"], i["kind"],
                  " ".join(i["internet_ports"]), i["people"], i["devices"], i["ours"], i["isp"], (f"AS{i['asn']}" if i.get("asn") else None), i["link"], i["owner"], i["netname"], i["block"],
                  i["country"], i["seen"], " ".join(i["tags"]), " ".join(i["admin_access"]),
-                 " ".join(i["outside"]), i["outside_at"], " ".join(i["shodan_ports"]), " ".join(i["shodan_vulns"]), i["shodan_at"]] for i in rows[offset:offset + limit]]
+                 " ".join(i["outside"]), i["outside_at"], " ".join(i["shodan_ports"]), " ".join(i["shodan_vulns"]), i["shodan_at"],
+                 "Missing" if i.get("nodezero") == "missing" else ""] for i in rows[offset:offset + limit]]
 
     return await csv_paged_response("attack-surface", header, fetch)
 

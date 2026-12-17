@@ -45,6 +45,7 @@
       card('office', 'info', 'Offices', s.offices, '3 or more people in the last 24 hours', true),
       card('open', s.internet_ports ? 'critical' : 'low', 'Open to the internet', s.internet_ports, 'A cloud firewall rule allows anyone'),
       card('not_ours', 'info', 'Marked not ours', s.not_ours, 'Hotels, carriers, proxies'),
+      s.not_in_nodezero ? card('nodezero', 'high', 'Missing from NodeZero', s.not_in_nodezero, 'Exposed, but NodeZero is not testing it') : '',
     ].join('');
     markCard();
   }
@@ -115,7 +116,8 @@
               ? `<div class="text-sm text-muted" title="A local-in policy denies BGP from anywhere on this interface">BGP: blocked here by local-in</div>`
               : `<span class="chip chip--medium" title="This FortiGate runs BGP and no local-in policy stops it on this interface">BGP not limited</span>`)
               + `<div class="text-sm text-muted">${esc(String(i.bgp.neighbors.length))} neighbor${i.bgp.neighbors.length === 1 ? '' : 's'}${i.bgp.ranges.length ? `, ${esc(String(i.bgp.ranges.length))} dynamic range${i.bgp.ranges.length === 1 ? '' : 's'}` : ''}${i.bgp.neighbors.length ? `: <span class="text-mono">${esc(i.bgp.neighbors.slice(0, 4).join(' '))}${i.bgp.neighbors.length > 4 ? ' ...' : ''}</span>` : ''}</div>` : '')
-            + ((i.admin_access.length || i.internet_ports.length || i.outside.length || i.shodan_ports.length) ? '' : '<span class="text-muted text-sm">None known</span>') },
+            + ((i.admin_access.length || i.internet_ports.length || i.outside.length || i.shodan_ports.length) ? '' : '<span class="text-muted text-sm">None known</span>')
+            + (i.nodezero === 'missing' ? '<div><span class="chip chip--high" title="Exposed and known to CTEM for over a day, but NodeZero\'s inventory doesn\'t list it, so NodeZero isn\'t testing it">Not in NodeZero</span></div>' : '') },
         { label: 'People', render: i => (i.people ? `${Number(i.people).toLocaleString()}<div class="text-sm text-muted">${i.devices
               ? `<button type="button" class="dt-link" style="background:none;border:0;padding:0;cursor:pointer" data-devices="${esc(i.key)}" title="Show the devices behind this address">${Number(i.devices).toLocaleString()} devices</button>`
               : '0 devices'}</div>`
