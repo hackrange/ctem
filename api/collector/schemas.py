@@ -22,6 +22,7 @@ class _Lax(BaseModel):
 Place = Annotated[str, StringConstraints(strip_whitespace=True, max_length=256, pattern=r"^[^\x00-\x1f]+$")]
 IPv = Annotated[str, StringConstraints(strip_whitespace=True, max_length=45, pattern=r"^[0-9A-Fa-f.:]{2,45}$")]
 UPN = Annotated[str, StringConstraints(strip_whitespace=True, max_length=256, pattern=r"^[^\s@\x00-\x1f]+@[^\s@\x00-\x1f]+$")]
+SID = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, max_length=184, pattern=r"^[Ss]-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-\d{1,10}$")]
 
 
 class LdapUser(_Lax):
@@ -52,6 +53,17 @@ class LdapUser(_Lax):
     state: Place | None = None
     postal_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=32, pattern=r"^[A-Za-z0-9 -]+$")] | None = None
     department: Place | None = None
+    sid: SID | None = None   # objectSid (shipper 1.12.0+): Windows events often name an account only by it
+
+
+class LdapGroup(_Lax):
+    """An AD group by its SID (shipper 1.12.0+)."""
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256, pattern=r"^[^\x00-\x1f]+$")]
+    display_name: Short | None = None
+    ad_dn: DN | None = None
+    sid: SID
+    members: list[DN] = Field(default_factory=list, max_length=200)   # the first members' DNs
+    member_count: int | None = Field(default=None, ge=0, le=10_000_000)
 
 
 class LdapComputer(_Lax):
@@ -205,6 +217,7 @@ class LdapBatch(_Batch):
     kind: Literal["ldap"]
     users: list[LdapUser] = Field(default_factory=list, max_length=MAX_BATCH)
     computers: list[LdapComputer] = Field(default_factory=list, max_length=MAX_BATCH)
+    groups: list[LdapGroup] = Field(default_factory=list, max_length=MAX_BATCH)
 
 
 Txt = lambda n: Annotated[str, StringConstraints(strip_whitespace=True, max_length=n, pattern=r"^[^<>\x00-\x1f]*$")]  # noqa: E731

@@ -180,12 +180,15 @@ async def apply_batch(db: AsyncSession, batch: LdapBatch | Rapid7Batch | CrowdSt
         from api.core import netprobe
         return await netprobe.apply(db, [p.model_dump() for p in batch.probes])
     if isinstance(batch, LdapBatch):
+        from api.core import directory_sids
         from api.integrations.ldap_ingest import upsert_directory
-        return await upsert_directory(
+        n = await upsert_directory(
             [u.model_dump() for u in batch.users],
             [c.model_dump() for c in batch.computers],
             db, commit=False,
         )
+        await directory_sids.keep_groups(db, [g.model_dump() for g in batch.groups])
+        return n + len(batch.groups)
     if isinstance(batch, SplunkBatch):
         from api.integrations.splunk import SplunkConnector
         sp = SplunkConnector({})

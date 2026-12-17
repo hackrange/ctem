@@ -9,6 +9,7 @@ KIND = "ldap"
 LABEL = "LDAP / Active Directory"
 SECRETS = {"password": "LDAP bind password"}  # nosec B105 - prompt label
 BATCH = 500
+MAX_MEMBERS = 200   # names shown for a group; the count is kept whole
 AD_CAPABILITY = "1.2.840.113556.1.4.800"
 _HOST_RE = re.compile(r"^[A-Za-z0-9._-]{1,253}$")
 
@@ -181,9 +182,35 @@ def _user(e, ad):
                                ("postal_code", "postalCode", 32), ("department", "department", 256)):
             v = _text(a, attr, cap)
             out[key] = v if v and not any(ord(ch) < 32 for ch in v) else None
+        out["sid"] = _sid(a)
         upn = _text(a, "userPrincipalName", 256)
         out["upn"] = upn if upn and "@" in upn and not any(ord(ch) <= 32 for ch in upn) else None
     return out
+
+
+_SID = re.compile(r"^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-\d{1,10}$")
+
+
+def _sid(a):
+    """A domain account's or group's SID as text (S-1-5-21-...), from ldap3's text or AD's binary form."""
+    v = _one(a, "objectSid")
+    if isinstance(v, (bytes, bytearray)) and len(v) >= 8 and v[0] == 1 and len(v) == 8 + 4 * v[1]:
+        auth = int.from_bytes(v[2:8], "big")
+        subs = [int.from_bytes(v[8 + 4 * i:12 + 4 * i], "little") for i in range(v[1])]
+        v = "S-1-" + "-".join(str(x) for x in [auth, *subs])
+    v = str(v or "").strip().upper()
+    return v if _SID.match(v) else None
+
+
+def _group(e):
+    a = e.get("attributes", {})
+    name, sid = _text(a, "sAMAccountName", 256) or _text(a, "cn", 256), _sid(a)
+    if not name or not sid or any(ord(ch) < 32 for ch in name):
+        return None
+    dn = e.get("dn", "")
+    members = [str(m) for m in (a.get("member") or []) if len(str(m)) <= 1024]
+    return {"name": name, "display_name": _text(a, "displayName", 256), "ad_dn": dn if len(dn) <= 1024 else None, "sid": sid,
+            "members": members[:MAX_MEMBERS], "member_count": len(members)}
 
 
 def _int(v):
@@ -274,7 +301,7 @@ def collect(s, secret, state):
                   "lastLogonTimestamp", "pwdLastSet", "msDS-UserPasswordExpiryTimeComputed",
                   "msDS-User-Account-Control-Computed", "givenName", "sn", "title", "telephoneNumber",
                   "mobile", "c", "userPrincipalName", "l", "st", "physicalDeliveryOfficeName", "postalCode",
-                  "department", "whenCreated"] if ad \
+                  "department", "whenCreated", "objectSid"] if ad \
             else ["uid", "cn", "mail", "displayName", "createTimestamp"]
         for chunk in _paged(conn, base, _user_filter("ad" if ad else "openldap"), uattrs):
             yield {"users": [u for u in (_user(e, ad) for e in chunk) if u]}
@@ -282,5 +309,8 @@ def collect(s, secret, state):
         cattrs = ["name", "dNSHostName", "operatingSystem", "lastLogonTimestamp"] if ad else ["cn", "l", "description"]
         for chunk in _paged(conn, base, cflt, cattrs):
             yield {"computers": [c for c in (_computer(e, ad) for e in chunk) if c]}
+        if ad:   # groups by SID: Windows events often name a group added somewhere only by its SID
+            for chunk in _paged(conn, base, "(objectCategory=group)", ["sAMAccountName", "cn", "displayName", "objectSid", "member"]):
+                yield {"groups": [g for g in (_group(e) for e in chunk) if g]}
     finally:
         conn.unbind()

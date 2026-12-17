@@ -162,8 +162,29 @@ function lookupBlock(lk, n, open = false) {
     ${lk.why ? `<p class="text-sm text-muted">${esc(lk.why)}</p>` : ''}${where}${window.HuntLate ? HuntLate.note(lk) : ''}${table(lk, n)}</details>`;
 }
 
+// The directory's name for each account and SID an alert names (api/hunt/people.py)
+function peopleBlock(issue) {
+  const rows = issue.people || [];
+  if (!rows.length) return '';
+  const line = p => {
+    if (p.unknown) return `<li><span class="text-mono">${esc(p.account)}</span> <span class="text-muted">not in the directory CTEM reads yet</span></li>`;
+    const role = [p.title, p.department].filter(Boolean).join(', ');
+    if (p.kind === 'group') {
+      const shown = p.members || [], more = (p.member_count || shown.length) - shown.length;
+      return `<li><span class="text-mono">${esc(p.account)}</span> &rarr; group <b>${esc(p.name)}</b>${p.display_name && p.display_name !== p.name
+        ? ` (${esc(p.display_name)})` : ''} <span class="text-muted">${esc(p.member_count || 0)} member${p.member_count === 1 ? '' : 's'}</span>${shown.length
+        ? `<br><span class="text-sm">${shown.map(esc).join(', ')}${more > 0 ? ` <span class="text-muted">and ${esc(more)} more</span>` : ''}</span>` : ''}</li>`;
+    }
+    return `<li><span class="text-mono">${esc(p.account)}</span> &rarr; <b>${esc(p.display_name || p.name || '')}</b>${p.name && p.name !== p.account
+      ? ` <span class="text-muted">(${esc(p.name)})</span>` : ''}${role ? ` <span class="text-muted">${esc(role)}</span>` : ''}${p.disabled
+      ? ' <span class="chip chip--medium">disabled</span>' : ''}</li>`;
+  };
+  return `<h4>Accounts in this alert</h4><ul class="steps">${rows.map(line).join('')}</ul>`;
+}
+
 function issueCard(issue, lookups, idx) {
   const who = issue.involved || {};
+  const named = Object.fromEntries((issue.people || []).filter(p => !p.unknown).map(p => [String(p.account).toLowerCase(), p.display_name || p.name]));
   const times = (issue.timeline || []).map(t => t.time).filter(Boolean);
   const win = times.length ? { first: times[0], last: times[times.length - 1] } : {};
   const people = [...(who.hosts || []).map(v => ['host', v]), ...(who.users || []).map(v => ['user', v]),
@@ -182,7 +203,9 @@ function issueCard(issue, lookups, idx) {
       : flowDiagram(issue.timeline)}<details class="hunt-details"><summary>Step by step</summary><ol class="flow">${issue.timeline.map(t => `
       <li><span class="flow__time">${esc(t.time)}</span><span class="chip chip--info">${esc(t.source)}</span> ${esc(t.what)}</li>`).join('')}</ol></details>` : ''}
     ${people.length ? `<h4>Who and what was involved <span class="text-muted text-sm">(click for the full picture)</span></h4><div class="who">${people.map(([k, v]) =>
-      `<button type="button" class="pref-chip" data-profile="${ref({ kind: k, value: v, ...win })}">${esc(v)}</button>`).join('')}</div>` : ''}
+      `<button type="button" class="pref-chip" data-profile="${ref({ kind: k, value: v, ...win })}">${esc(v)}${k === 'user' && named[String(v).toLowerCase()]
+        ? ` <span class="text-muted">${esc(named[String(v).toLowerCase()])}</span>` : ''}</button>`).join('')}</div>` : ''}
+    ${peopleBlock(issue)}
     ${issue.window_label ? `<p class="text-sm text-muted">Incident window: ${esc(issue.window_label)}</p>` : ''}
     ${issue.attack && issue.attack.length ? `<h4>Attack techniques (MITRE ATT&amp;CK)</h4><ul class="steps">${issue.attack.map(a =>
       `<li><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.id)}</a> ${esc(a.name)}${a.plain ? ` &middot; <span class="text-muted">${esc(a.plain)}</span>` : ''}</li>`).join('')}</ul>` : ''}

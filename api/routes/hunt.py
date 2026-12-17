@@ -183,6 +183,7 @@ async def hunt_saved_list(me: User = Depends(require("hunt.run")), db: AsyncSess
 @router.get("/saved/{saved_id}")
 async def hunt_saved(saved_id: str, me: User = Depends(require("hunt.run")), db: AsyncSession = Depends(get_session)):
     """One of your own saved hunts, as the page shows it; a 404 for anyone else's and for none."""
+    from api.hunt.people import named
     from api.hunt.results import public
     from api.hunt.saved import mine
     if not re.match(r"^[0-9a-f-]{36}$", saved_id):
@@ -191,7 +192,7 @@ async def hunt_saved(saved_id: str, me: User = Depends(require("hunt.run")), db:
     if sh is None or not isinstance(sh.result, dict):
         raise HTTPException(404)
     return {"id": sh.id, "task_id": sh.task_id, "question": sh.question, "created_at": sh.created_at.isoformat(),
-            "result": public(sh.result)}
+            "result": await named(db, public(sh.result))}
 
 
 @router.post("/saved/{saved_id}/reassess", status_code=202)
@@ -233,7 +234,8 @@ async def hunt_result(task_id: str, current_user: User = Depends(require("hunt.r
         except Exception:   # noqa: BLE001 -- the answer still shows; only its link won't outlive the task result
             log.exception("hunt save failed")
             saved_id, kept = None, None
-        return {"status": "complete", "result": public(kept or result.result), "saved_id": saved_id}
+        from api.hunt.people import named
+        return {"status": "complete", "result": await named(db, public(kept or result.result)), "saved_id": saved_id}
     if result.state == "PROGRESS":
         info = result.info if isinstance(result.info, dict) else {}
         out = {"status": "running", "stage": str(info.get("stage") or "Working")[:200]}
@@ -371,8 +373,9 @@ async def hunt_watch(me: User = Depends(require("hunt.run")), db: AsyncSession =
     if not show_hidden:
         issues = [i for i in issues if not i["hidden"]]
     w["result"]["issues"] = [i for i in issues if show_closed or not i["closed"]]
+    from api.hunt.people import named
     from api.hunt.results import public
-    w["result"] = public(w["result"])
+    w["result"] = await named(db, public(w["result"]))   # the directory's name for each account and SID (api/hunt/people.py)
     return w
 
 

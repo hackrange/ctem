@@ -58,6 +58,10 @@ class LDAPConnector(BaseConnector):
             users = self._fetch_users(conn)
             computers = self._fetch_computers(conn)
             count = await self._upsert_all(users, computers, db)
+            if self._ldap_type != "openldap":   # groups by SID (api/core/directory_sids.py)
+                from api.core import directory_sids
+                count += await directory_sids.keep_groups(db, self._fetch_groups(conn))
+                await db.commit()
         finally:
             conn.unbind()
         return count
@@ -91,7 +95,7 @@ class LDAPConnector(BaseConnector):
         else:
             obj_filter = "(objectClass=user)"
             attrs = ["sAMAccountName", "mail", "displayName", "distinguishedName", "memberOf", "userAccountControl", "lastLogon",
-                     "userPrincipalName", "whenCreated"]
+                     "userPrincipalName", "whenCreated", "objectSid"]
         conn.search(base, obj_filter, search_scope=SUBTREE, attributes=attrs)
         users = []
         for entry in conn.entries:
@@ -119,6 +123,7 @@ class LDAPConnector(BaseConnector):
                     "disabled":     bool(uac & 0x2),
                     "upn":          str(entry.userPrincipalName) if entry.userPrincipalName else None,
                     "created":      _created(entry, "whenCreated"),
+                    "sid":          _sid(entry),
                 })
         return users
 
@@ -154,9 +159,30 @@ class LDAPConnector(BaseConnector):
                 })
         return computers
 
+    def _fetch_groups(self, conn: Connection) -> list[dict]:
+        conn.search(self.config["base_dn"], "(objectCategory=group)", search_scope=SUBTREE,
+                    attributes=["sAMAccountName", "displayName", "distinguishedName", "objectSid", "member"])
+        out = []
+        for entry in conn.entries:
+            sid, name = _sid(entry), str(entry.sAMAccountName) if entry.sAMAccountName else None
+            if sid and name:
+                members = [str(m) for m in (entry.member.values if entry.member else [])]
+                out.append({"sid": sid, "name": name, "display_name": str(entry.displayName) if entry.displayName else None,
+                            "ad_dn": str(entry.distinguishedName), "members": members[:200], "member_count": len(members)})
+        return out
+
     async def _upsert_all(self, users: list[dict], computers: list[dict], db: AsyncSession) -> int:
         from api.integrations.ldap_ingest import upsert_directory
         return await upsert_directory(users, computers, db)
+
+
+def _sid(entry):
+    from api.core.directory_sids import text
+    try:
+        a = entry.objectSid
+    except Exception:  # noqa: BLE001 -- attribute not returned
+        return None
+    return text(a.raw_values[0] if a.raw_values else a.value)
 
 
 def _created(entry, attr):

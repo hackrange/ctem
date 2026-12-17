@@ -7,6 +7,15 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.131.0] - 2026-12-17
+
+### Added
+- **Names for the accounts in Watch alerts and hunts.** Each alert and hunt finding lists "Accounts in this alert": the directory's display name, title and department for every account it names (a UPN, DOMAIN\name or an account name, in the alert's text or its evidence), and the involved-user chips show the name too. An address matches on the whole UPN or email; an address at the organization's own domain, or its Microsoft 365 tenant domain (name.onmicrosoft.com), also matches on the account name when AD's UPN suffix differs. The organization's domains are those of the accounts that sign in through the identity provider and of people already matched. A local sign-in account's domain never counts, so an outside address never borrows an employee's name. The stored Watch is never changed; if the lookup fails, the alert still shows.
+- **SIDs resolved.** A domain SID in an alert (S-1-5-21-…, for example a member added to a local Administrators group) shows the user or group it names. A group also shows its member count and first members. A SID the directory hasn't named is marked "not in the directory CTEM reads yet". The direct LDAP connector and shipper 1.12.0 read each user's and group's objectSid, plus each group's first 200 members (encrypted at rest, like group memberships). The shipper skips anything that isn't a domain SID, and CTEM checks every SID's shape before storing it.
+
+### Upgrade notes
+- Upgrade the shipper with `--upgrade` to 1.12.0 so it sends SIDs and groups. An older shipper keeps working, without SIDs.
+
 ## [1.130.0] - 2026-12-17
 
 ### Fixed

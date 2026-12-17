@@ -43,6 +43,7 @@ async def upsert_directory(users: list[dict], computers: list[dict], db: AsyncSe
     for part in _chunks(list({u["username"].lower() for u in users})):
         for row in (await db.execute(select(User).where(func.lower(User.username).in_(part), directory_person()))).scalars():
             known.setdefault(row.username.lower(), row)
+    sids: list[tuple[dict, User]] = []
     for u in users:
         user = known.get(u["username"].lower())
         if user is None:
@@ -76,7 +77,13 @@ async def upsert_directory(users: list[dict], computers: list[dict], db: AsyncSe
         for field in ("phone", "mobile"):
             if u.get(field):
                 setattr(user, field, normalize(u[field], u.get("country"), region) or u[field])
+        if u.get("sid"):
+            sids.append((u, user))
         count += 1
+    if sids:   # which person each SID names (api/core/directory_sids.py)
+        from api.core import directory_sids
+        await db.flush()
+        await directory_sids.keep_users(db, sids)
 
     computers = [c for c in computers if c.get("hostname")]
     devices = await find_devices(db, [(c["hostname"], c.get("fqdn")) for c in computers])

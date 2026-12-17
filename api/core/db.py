@@ -88,6 +88,7 @@ async def init_db() -> None:
     import api.models.asset           # noqa: F401 -- Asset Management undo snapshots
     import api.models.priority        # noqa: F401 -- the Priority Calculator's derived inputs
     import api.models.incident        # noqa: F401 -- saved hunts and Cyber Incidents
+    import api.models.directory_sid   # noqa: F401 -- which account or group each AD SID names
 
     # Enum values must be added outside any transaction (Postgres requirement)
     async with _engine.connect() as conn:
