@@ -77,13 +77,20 @@
         <table class="data-table no-cards">${head(true)}<tbody>${unknown.map(x => row(x, true)).join('')}</tbody></table></details>` : ''}
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
         <button type="button" class="btn btn--primary" id="nz-apply"${p.will_remove || auth.length ? '' : ' disabled'}>Clean up and authorize</button>
-        <span class="text-sm text-muted">NodeZero is changed only when you click this.</span></div>`;
+        <span class="text-sm text-muted" id="nz-apply-note"></span></div>`;
     $('nz-plan').hidden = false;
-    $('nz-plan').addEventListener('change', e => {
+    const note = picked => {   // say why the button is off instead of leaving it greyed out
+      const busy = p.will_remove || auth.length || picked;
+      $('nz-apply').disabled = !busy;
+      $('nz-apply-note').textContent = busy ? 'NodeZero is changed only when you click this.'
+        : unknown.length ? 'Nothing to do yet: tick any addresses above that are no longer yours.'
+          : 'Nothing to do: every address in NodeZero is current and already authorized.';
+    };
+    note(0);
+    $('nz-plan').onchange = e => {   // one handler, however many times the preview runs
       if (e.target.id === 'nz-pick-all') $('nz-plan').querySelectorAll('.nz-pick:not(:disabled)').forEach(b => { b.checked = e.target.checked; });
-      const picked = $('nz-plan').querySelectorAll('.nz-pick:checked').length;
-      $('nz-apply').disabled = !(p.will_remove || auth.length || picked);
-    });
+      note($('nz-plan').querySelectorAll('.nz-pick:checked:not(:disabled)').length);
+    };
     $('nz-apply').addEventListener('click', async () => {
       const picked = [...$('nz-plan').querySelectorAll('.nz-pick:checked:not(:disabled)')].map(b => b.value);
       const gone = p.will_remove + picked.length;

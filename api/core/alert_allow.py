@@ -65,6 +65,33 @@ def keys(alert: dict) -> set[str]:
     return out
 
 
+# A threat-intel connection names the address's categories: "Connection from a Known Phishing, Known CNC address (*)
+# to *" or "* reached a Known Malware address (*)". An entry for some categories also covers the same detection with
+# fewer of them (only "Known Phishing", say); a category the entry doesn't list, such as a named family ("Androxgh0st -
+# Malware"), never folds in.
+_CATEGORIES = re.compile(r"^(?P<head>connection from an? |.{1,253} reached an? )(?P<cats>[^()]{3,400}) address (?P<tail>\([^()]*\).*)$")
+
+
+def _categories(text: str):
+    m = _CATEGORIES.match(text)
+    if not m:
+        return None
+    cats = {c.strip() for c in m["cats"].split(",") if c.strip()}
+    return (m["head"], m["tail"]), cats
+
+
+def fewer_categories(entry_title: str, alert_keys: set[str]) -> bool:
+    """True when one of the alert's names is the entry's detection with a subset of its categories."""
+    want = _categories(entry_title.strip().lower())
+    if not want:
+        return False
+    for k in alert_keys:
+        got = _categories(k)
+        if got and got[0] == want[0] and got[1] and got[1] <= want[1]:
+            return True
+    return False
+
+
 def _same_host(a, b) -> bool:
     a, b = str(a or "").strip().lower(), str(b or "").strip().lower()
     return a == b or (bool(a) and bool(b) and ("." not in a or "." not in b) and _short(a) == _short(b))
@@ -103,7 +130,8 @@ def matches(r: AlertAllow, alert: dict, summary: dict | None = None) -> bool:
     """alert: a normalized alert (api/core/threat_view.py); summary: its detail summary (api/hunt/alert_detail.py)."""
     if r.source and (alert.get("source") or "") != r.source:
         return False
-    if r.title.strip().lower() not in keys(alert):
+    names = keys(alert)
+    if r.title.strip().lower() not in names and not fewer_categories(r.title, names):
         return False
     from api.core.alert_conditions import narrows_process
     if alert.get("severity") == "critical" and not (r.hostname and (r.process or r.file or r.sha256 or narrows_process(getattr(r, "conditions", None)))) \

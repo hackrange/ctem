@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.127.0] - 2026-12-17
+
+### Changed
+- **Accepted and suppressed alerts cover fewer threat categories.** An entry for a threat-intel connection alert, such as "Connection from a Known Phishing, Known CNC, Known Malware address (*) to *" on a host, now also covers the same alert on that host when the address carries only some of those categories ("Known Phishing", or "Known Phishing, Known CNC"), in any order. A category the entry doesn't list, such as a named malware family ("Androxgh0st - Malware"), still alerts. So do another host, another address when the entry names one, and a critical alert, as before.
+
+### Fixed
+- **NodeZero cleanup's preview says when there's nothing to do.** When every address in NodeZero is current and authorized, it says so beside the greyed-out Clean up and authorize button. When only addresses CTEM has never known remain, it says to tick the ones that are no longer yours. Running the preview again no longer stacks up extra handlers on the list.
+
 ## [1.126.0] - 2026-12-16
 
 ### Changed
