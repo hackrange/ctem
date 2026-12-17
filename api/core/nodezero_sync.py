@@ -270,7 +270,8 @@ async def last(db: AsyncSession) -> dict:
 # CTEM creates and owns these, by their fixed names: each one's scope is kept equal to that source's current addresses
 # (new ones added, ones no longer ours removed), and the addresses NodeZero finds in it are authorized when its rules
 # allow. A source with no current addresses (its integration down, say) leaves its group as it is, never emptied.
-SOURCES = {"fortigate": "CTEM - FortiGate WANs", "cloud": "CTEM - Cloud", "range": "CTEM - Public ranges", "office": "CTEM - Offices"}
+SOURCES = {"fortigate": "CTEM - FortiGate WANs", "cloud": "CTEM - Cloud", "range": "CTEM - Public ranges", "office": "CTEM - Offices",
+           "site": "CTEM - Web sites"}
 MANAGED = "nodezero_managed"
 LAST_MANAGED = "nodezero_managed_last"
 WIDEST = {4: 16, 6: 48}   # NodeZero takes ranges up to /16
@@ -309,7 +310,7 @@ async def _wanted(db: AsyncSession) -> tuple[dict[str, list[str]], dict]:
     """Each source's current addresses, as NodeZero takes them, and how CTEM's external IP rows come down to them."""
     from api.core import attack_surface as surf
     out: dict[str, list[str]] = {k: [] for k in SOURCES}
-    why = {"rows": 0, "no_address": 0, "not_public": 0, "too_wide": 0, "other_source": 0}
+    why = {"rows": 0, "no_address": 0, "not_public": 0, "too_wide": 0, "other_source": 0, "cdn": 0}
     sent = 0
     for i in await surf.build(db):
         if not i.get("ours"):
@@ -320,6 +321,9 @@ async def _wanted(db: AsyncSession) -> tuple[dict[str, list[str]], dict]:
             continue
         if i.get("source") not in SOURCES:
             why["other_source"] += 1
+            continue
+        if i.get("source") == "site" and i.get("cdn"):   # a CDN edge serves other customers too: NodeZero tests the sites by name
+            why["cdn"] += 1
             continue
         n = _net(i["address"])
         if n is None or not (n.is_global or _doc_ok(n)):
@@ -380,7 +384,7 @@ async def managed_plan(db: AsyncSession) -> dict:
     picked = [g for g in out if not g["skip"]]
     check = {**why, "picked": sum(g["current"] for g in picked), "held": sum(g["in_group"] - len(g["remove"]) for g in picked),
              "missing": sum(len(g["add"]) for g in picked), "extra": sum(len(g["remove"]) for g in picked),
-             "unpicked": [SOURCES[k] for k in SOURCES if k not in s["sources"] and want[k]],
+             "unpicked": [SOURCES[k] for k in SOURCES if k not in s["sources"] and want.get(k)],
              "discovery_hour": s["discovery_hour"]}
     return {"groups": out, "check": check}
 

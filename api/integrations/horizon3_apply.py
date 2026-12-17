@@ -30,13 +30,17 @@ async def _device(db, ip: str | None, name: str | None, cache: dict, create: boo
     from api.models.device import Device, DeviceType
     ips = [i for i in dict.fromkeys([ip, *(ips or [])]) if i]
     names = [n for n in dict.fromkeys([name, *(names or [])]) if n]
-    for k in [("ip", i) for i in ips] + [("name", n.lower()) for n in names]:
+    # a named host is looked up by its name: sites sharing an address (a CDN edge) are each their own
+    keys = [("name", n.lower()) for n in names] or [("ip", i) for i in ips]
+    for k in keys:
         if k in cache and (cache[k] is not None or not create):
             return cache[k]
     d = None
     if ips:   # an address several assets share (a CDN or a load balancer in front of many sites) names none of them
         held = (await db.execute(select(Device).where(Device.ip_hash.in_([search_hash(i) for i in ips])).limit(2))).scalars().all()
         d = held[0] if len(held) == 1 else None
+        if d is not None and names and d.hostname in ips:   # a row named only by the address: the named site wins
+            d = None
     if d is None and ips:   # a cloud instance CTEM knows by its private IP
         if "cloud_ips" not in cache:   # once per pentest: private IP -> the instance's asset
             cache["cloud_ips"] = {i: dev for dev, pips in (await db.execute(select(CloudAsset.device_id, CloudAsset.private_ips).where(
@@ -53,7 +57,7 @@ async def _device(db, ip: str | None, name: str | None, cache: dict, create: boo
         await db.flush()
     if d is not None:
         add_source(d, SOURCE)
-    for k in [("ip", i) for i in ips] + [("name", n.lower()) for n in names]:
+    for k in keys:
         cache[k] = d
     return d
 

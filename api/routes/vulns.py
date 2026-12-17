@@ -323,6 +323,8 @@ async def get_vuln(
     out["scoped"] = scope is not None   # the page says so when none of this person's assets have it
     out.update({"source_vuln_id": vuln.source_vuln_id, "exploit_maturity": vuln.exploit_maturity,
                 "epss_updated_at": vuln.epss_updated_at.isoformat() if vuln.epss_updated_at else None})
+    from api.core.same_cve import also
+    out["also"] = await also(db, vuln, access)   # the same CVE as another tool filed it, still open where this person sees
     return out
 
 

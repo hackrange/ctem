@@ -10,6 +10,7 @@
     <div id="tag-focus" class="filter-bar" hidden style="margin:4px 0 8px"></div>
     <h1 class="page-header__title" id="v-title">Loading...</h1>
     <p class="page-header__sub" id="v-sub"></p>
+    <p class="text-sm" id="v-also" hidden></p>
   </div>
   <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
     <div id="v-badges" style="display:flex;align-items:center;gap:8px"></div>
@@ -86,6 +87,12 @@ async function loadVuln() {
   document.title = `${v.cve_id || v.title} -- open-ctem`;
   $('v-title').textContent = v.cve_id || v.title;
   $('v-sub').textContent = v.cve_id ? v.title : (v.source_vuln_id || '');
+  if ((v.also || []).length) {   // the same CVE as another tool filed it, still open
+    const SRC_OF = { github_code_review: 'GitHub Code Review', horizon3: 'NodeZero', rapid7_insightvm: 'InsightVM' };
+    $('v-also').innerHTML = '<b>Also open under this CVE:</b> ' + v.also.map(a => `<a class="dt-link" href="/vulns/${encodeURIComponent(a.id)}">${esc(a.title)}</a>`
+      + ` <span class="text-muted">(${esc(SRC_OF[a.source] || a.source)}, ${esc(String(a.open))} open)</span>`).join('; ');
+    $('v-also').hidden = false;
+  }
   $('v-badges').innerHTML = (v.is_kev ? '<span class="chip chip--critical">CISA KEV</span>' : '')
     + (v.exploit_available ? '<span class="chip chip--high">Exploit available</span>' : '');
   const app = v.domain === 'code' || v.domain === 'web' || v.domain === 'cloud';   // no CVE fields for these

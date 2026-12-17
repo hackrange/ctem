@@ -51,7 +51,7 @@ async def _held(db: AsyncSession, now: datetime) -> tuple[set[str], datetime] | 
 
 
 def _exposed(i) -> bool:
-    return bool(i.internet_ports or i.admin_access or i.outside or i.shodan_ports)
+    return bool(i.internet_ports or i.admin_access or i.outside or i.shodan_ports or i.site_ports or i.web_live)
 
 
 async def _first_seen(db: AsyncSession) -> dict[str, datetime]:
@@ -77,7 +77,7 @@ async def mark(db: AsyncSession, items: list) -> None:
     held, at = got
     first = await _first_seen(db)
     for i in items:
-        if not i.ours or not i.address or not _exposed(i):
+        if not i.ours or not i.address or i.cdn or not _exposed(i):   # a CDN edge: NodeZero tests its sites by name
             continue
         try:
             net = ipaddress.ip_network(i.address, strict=False)

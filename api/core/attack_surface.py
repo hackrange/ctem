@@ -67,6 +67,10 @@ class Item:
     shodan_at: str | None = None
     bgp: dict | None = None   # a FortiGate WAN link: its BGP neighbors and whether a local-in policy blocks BGP here
     nodezero: str | None = None   # "missing": exposed, known a day, and NodeZero's inventory lacks it (nodezero_seen.py)
+    sites: list[str] = field(default_factory=list)       # the web sites answering on it (api/core/external_sites.py)
+    site_ports: list[str] = field(default_factory=list)  # what the web scanner saw open on it
+    web_live: bool = False                               # a site on it answered the web scanner
+    cdn: bool = False                                    # a CDN's edge address: shared with other customers' sites
 
 
 def proxy_owner(owner: str | None) -> bool:
@@ -283,7 +287,9 @@ async def build(db: AsyncSession) -> list[dict]:
     """The whole list, monitored first (most people, then internet-open ports), then what was marked not ours."""
     from api.core import outside_check
     from api.enrichment import asn, rdap
+    from api.core import external_sites
     items = _merge(await _cloud(db), await _ranges(db), await _offices(db), await _fortigates(db))
+    items = external_sites.attach(items, await external_sites.rows(db))
     nets = await rdap.known(db)
     networks = await asn.reader(db)
     for i in items:
@@ -296,6 +302,7 @@ async def build(db: AsyncSession) -> list[dict]:
         if carrier and carrier[1]:
             i.asn, i.isp = carrier
         i.link = rdap.link_type(i.isp)
+        i.cdn = bool(i.address and "/" not in i.address and external_sites.is_cdn(i.isp, i.owner))
     _exposed(items, await outside_check.exposures(db))
     from api.core import nodezero_seen
     await nodezero_seen.mark(db, items)
@@ -309,6 +316,7 @@ async def build(db: AsyncSession) -> list[dict]:
 def summary(items: list[dict]) -> dict:
     ours = [i for i in items if i["ours"]]
     return {"total": len(ours), "cloud": sum(1 for i in ours if i["source"] == "cloud"),
+            "sites": sum(1 for i in ours if i.get("sites")),
             "ranges": sum(1 for i in ours if i["source"] == "range"), "offices": sum(1 for i in ours if i["source"] == "office"),
             "internet_ports": sum(1 for i in ours if i["internet_ports"] or i["admin_access"]), "not_ours": len(items) - len(ours),
             "wan_links": sum(1 for i in ours if i["source"] == "fortigate"),

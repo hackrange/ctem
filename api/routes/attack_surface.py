@@ -22,8 +22,8 @@ from api.models.user import User
 router = APIRouter(prefix="/api/v1/attack-surface", tags=["attack-surface"])
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
-_SOURCE = Query(None, pattern="^(cloud|range|office|fortigate|not_ours|open|nodezero)$")
-_TAG = Query(None, pattern="^(CS|ZS|FG|AWS|AZ|OCI|GCP|Added)$")
+_SOURCE = Query(None, pattern="^(cloud|range|office|fortigate|site|not_ours|open|nodezero)$")
+_TAG = Query(None, pattern="^(CS|ZS|FG|AWS|AZ|OCI|GCP|Added|Web site)$")
 _LINK = Query(None, pattern="^(Cellular|Satellite|Wired|Unknown)$")
 
 
@@ -49,9 +49,11 @@ def _filter(items: list[dict], show: str | None, q: str | None, tag: str | None 
     else:
         items = [i for i in items if i["ours"]]
         if show == "open":
-            items = [i for i in items if i["internet_ports"] or i["admin_access"] or i.get("outside") or i.get("shodan_ports")]
+            items = [i for i in items if i["internet_ports"] or i["admin_access"] or i.get("outside") or i.get("shodan_ports") or i.get("site_ports")]
         elif show == "nodezero":   # exposed, and NodeZero's inventory hasn't picked it up (api/core/nodezero_seen.py)
             items = [i for i in items if i.get("nodezero") == "missing"]
+        elif show == "site":   # every address a web site answers on, its own row or one another source has
+            items = [i for i in items if i.get("sites")]
         elif show:
             items = [i for i in items if i["source"] == show]
     if tag:
@@ -61,7 +63,7 @@ def _filter(items: list[dict], show: str | None, q: str | None, tag: str | None 
     if q:
         needle = q.strip().lower()
         items = [i for i in items if any(needle in str(i.get(k) or "").lower()
-                                         for k in ("address", "hostname", "name", "provider", "account", "region", "owner", "netname", "isp"))]
+                                         for k in ("address", "hostname", "name", "provider", "account", "region", "owner", "netname", "isp", "sites"))]
     return items
 
 
@@ -86,14 +88,16 @@ async def surface_export(_: User = Depends(require("cloud.view")), db: AsyncSess
     header = ["Address", "Hostname", "Source", "Name", "Provider", "Account", "Region", "Kind", "Open to the internet",
               "People", "Devices", "Ours", "ISP", "ASN", "Link type", "Registered to", "Network name", "Block", "Country", "Last seen (GMT)", "Sources",
               "Admin access on it",
-              "Answered the outside check", "Outside check (GMT)", "Shodan open ports", "Shodan CVEs", "Shodan checked (GMT)", "In NodeZero"]
+              "Answered the outside check", "Outside check (GMT)", "Shodan open ports", "Shodan CVEs", "Shodan checked (GMT)", "In NodeZero",
+              "Web sites", "Web scanner open ports", "Behind a CDN"]
 
     async def fetch(offset: int, limit: int) -> list[list]:
         return [[i["address"], i["hostname"], i["source"], i["name"], i["provider"], i["account"], i["region"], i["kind"],
                  " ".join(i["internet_ports"]), i["people"], i["devices"], i["ours"], i["isp"], (f"AS{i['asn']}" if i.get("asn") else None), i["link"], i["owner"], i["netname"], i["block"],
                  i["country"], i["seen"], " ".join(i["tags"]), " ".join(i["admin_access"]),
                  " ".join(i["outside"]), i["outside_at"], " ".join(i["shodan_ports"]), " ".join(i["shodan_vulns"]), i["shodan_at"],
-                 "Missing" if i.get("nodezero") == "missing" else ""] for i in rows[offset:offset + limit]]
+                 "Missing" if i.get("nodezero") == "missing" else "", " ".join(i.get("sites") or []),
+                 " ".join(i.get("site_ports") or []), "Yes" if i.get("cdn") else ""] for i in rows[offset:offset + limit]]
 
     return await csv_paged_response("attack-surface", header, fetch)
 
@@ -322,7 +326,7 @@ async def nodezero_put(body: NodeZeroBody, u: User = Depends(require("cloud.surf
 class NodeZeroManaged(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
-    sources: list[Literal["fortigate", "cloud", "range", "office"]] = Field(default_factory=list, max_length=4)
+    sources: list[Literal["fortigate", "cloud", "range", "office", "site"]] = Field(default_factory=list, max_length=5)
     every: Literal[0, 6, 12, 24] = 0
     hour: int = Field(5, ge=0, le=23)
     discovery_hour: int | None = Field(None, ge=0, le=23, strict=True)   # NodeZero's daily discovery of each group; None leaves it as it is

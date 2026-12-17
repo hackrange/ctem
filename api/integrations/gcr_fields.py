@@ -1,6 +1,7 @@
 """GitHub Code Review's newer finding fields: why it has its grade, triage, waiver or exclusion, advisory details."""
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -93,3 +94,16 @@ def advisory(v, info: dict) -> None:
         v.kev_added_date = date.fromisoformat(kev) if kev else v.kev_added_date
     except ValueError:
         pass
+
+
+_CVE_IN = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
+
+
+def cve_in(*texts) -> str | None:
+    """The first CVE id a web-scan finding names (its own field, then its title, then its references)."""
+    for t in texts:
+        for v in (t if isinstance(t, (list, tuple)) else [t]):
+            m = _CVE_IN.search(str(v or ""))
+            if m:
+                return m.group(0).upper()
+    return None

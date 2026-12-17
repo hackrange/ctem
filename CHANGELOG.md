@@ -7,6 +7,22 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.129.0] - 2026-12-17
+
+### Added
+- **Web sites in External IP Addresses.** While the GitHub Code Review integration is on, every unique public address its external sites answer on is listed, with the type **Web site** and a **Web site** source tag.
+  - Each address row names every site on it, the application and environment, the ISP, and the ports the web scanner saw open.
+  - An address that's already listed (a cloud instance, say) gains its sites there instead of getting a second row.
+  - **Show → Web sites** filters them, a **Web sites** card counts them, search matches site names, and the CSV export has **Web sites**, **Web scanner open ports** and **Behind a CDN** columns.
+  - Addresses on Cloudflare, Akamai, Fastly and other CDN edges are marked **Behind a CDN**, because other customers' sites share them.
+  - CTEM's outside check and the Shodan lookups skip CDN edge addresses, since they aren't ours alone.
+- **CTEM - Web sites group in NodeZero.** Tick **Web sites** under CTEM's groups in NodeZero to keep a group of the sites' own addresses. CDN edge addresses are left out of it, and out of the Missing from NodeZero marker, because NodeZero tests those sites by name.
+- **Other open records of the same CVE.** A vulnerability's page names the other records of its CVE that are still open on assets the viewer may see, such as a web-scan finding on a site next to a host scanner's patch check.
+
+### Fixed
+- **NodeZero results on a shared address land on the site NodeZero reached.** When NodeZero reports an address with the site it tested, such as "203.0.113.10 (portal.example.com)", the finding goes on that web site instead of a new asset named by the address. Two sites behind the same CDN address each get their own finding.
+- **GitHub Code Review web-scan findings carry the CVE they name**, from the finding's own field, its title or its references, and their severity. They now count on that CVE's page and as critical where graded so.
+
 ## [1.128.0] - 2026-12-17
 
 ### Added

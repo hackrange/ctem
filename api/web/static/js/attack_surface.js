@@ -5,10 +5,10 @@
   const $ = id => document.getElementById(id);
   const API = '/api/v1/attack-surface';
   const PROVIDER = { aws: 'AWS', azure: 'Azure', oci: 'OCI', gcp: 'GCP' };
-  const SOURCE = { cloud: 'Cloud', range: 'Range added', office: 'Office', fortigate: 'FortiGate WAN link' };
+  const SOURCE = { cloud: 'Cloud', range: 'Range added', office: 'Office', fortigate: 'FortiGate WAN link', site: 'Web site' };
   const TAG = { CS: "CrowdStrike: 3 or more people's devices there", ZS: "Zscaler: 3 or more people's real ISP address",
     FG: 'A FortiGate reported this address on a WAN link', AWS: 'AWS', AZ: 'Azure', OCI: 'Oracle Cloud', GCP: 'Google Cloud',
-    Added: 'Inside a range an admin added' };
+    Added: 'Inside a range an admin added', 'Web site': "A web site answers on it (the web scanner's external sites)" };
   const tags = i => (i.tags || []).map(t => `<span class="chip chip--info" title="${esc(TAG[t] || t)}">${esc(t)}</span>`).join(' ');
   const initial = new URLSearchParams(location.search);
   const LINK_CHIP = { Cellular: 'chip--medium', Satellite: 'chip--medium', Wired: 'chip--low' };
@@ -44,6 +44,7 @@
       card('range', 'info', 'Added ranges', s.ranges, 'Offices, firewalls, data centers', true),
       card('office', 'info', 'Offices', s.offices, '3 or more people in the last 24 hours', true),
       card('open', s.internet_ports ? 'critical' : 'low', 'Open to the internet', s.internet_ports, 'A cloud firewall rule allows anyone'),
+      card('site', 'info', 'Web sites', s.sites, 'Addresses the external sites answer on', true),
       card('not_ours', 'info', 'Marked not ours', s.not_ours, 'Hotels, carriers, proxies'),
       s.not_in_nodezero ? card('nodezero', 'high', 'Missing from NodeZero', s.not_in_nodezero, 'Exposed, but NodeZero is not testing it') : '',
     ].join('');
@@ -63,6 +64,11 @@
       return `<span class="chip chip--info">${esc(SOURCE.fortigate)}</span>
         <div class="text-sm text-muted">${esc(i.account ? `ADOM ${i.account}` : '')}</div><div class="text-sm text-muted">${esc(i.region || '')}</div>`
         + (i.seen ? `<div class="text-sm text-muted">reported ${esc(new Date(i.seen).toLocaleString())}</div>` : '');
+    }
+    if (i.source === 'site') {
+      return `<span class="chip chip--info">${esc(SOURCE.site)}</span>`
+        + (i.name ? `<div class="text-sm text-muted">${esc(i.name)}</div>` : '') + (i.account ? `<div class="text-sm text-muted">${esc(i.account)}</div>` : '')
+        + (i.web_live ? '' : '<div class="text-sm text-muted">not answering the web scanner</div>');
     }
     return `<span class="chip chip--${i.source === 'office' ? 'medium' : 'info'}">${esc(SOURCE[i.source] || i.source)}</span>`;
   };
@@ -90,7 +96,10 @@
       onLoad: data => { if (data.summary) cards(data.summary); },
       columns: [
         { label: 'Address or name', render: i => (i.address ? `<div class="text-mono"><b>${esc(i.address)}</b></div>` : '')
-            + (i.hostname ? `<div class="text-sm">${esc(i.hostname)}</div>` : '') },
+            + ((i.sites || []).length ? (i.sites || []).slice(0, 5).map(h => `<div class="text-sm">${esc(h)}</div>`).join('')
+              + (i.sites.length > 5 ? `<div class="text-sm text-muted">and ${esc(String(i.sites.length - 5))} more sites</div>` : '')
+              : (i.hostname ? `<div class="text-sm">${esc(i.hostname)}</div>` : ''))
+            + (i.cdn ? '<span class="chip chip--info" title="A CDN edge address: other customers\' sites share it, so NodeZero tests these sites by name">Behind a CDN</span>' : '') },
         { label: 'What it is', render: i => `<div>${esc(i.name || '--')}</div>` },
         { label: 'Where', render: what },
         { label: 'Sources', render: tags },
@@ -108,6 +117,8 @@
             : '')
             + (i.outside.length
             ? `<span class="chip chip--critical" title="Answered CTEM's outside check ${esc(i.outside_at ? new Date(i.outside_at).toLocaleString() : '')}">Answers from outside</span><div class="text-sm text-mono">${esc(i.outside.join(' '))}</div>` : '')
+            + ((i.site_ports || []).length
+            ? `<span class="chip chip--high" title="What the web scanner saw open on it">Web scan</span><div class="text-sm text-mono">${esc(i.site_ports.join(' '))}</div>` : '')
             + (i.shodan_ports.length
             ? `<span class="chip chip--high" title="What Shodan has seen ${esc(i.shodan_at ? new Date(i.shodan_at).toLocaleString() : '')}">Shodan</span><div class="text-sm text-mono">${esc(i.shodan_ports.join(' '))}</div>`
               + (i.shodan_vulns.length ? `<div class="text-sm" style="color:var(--severity-critical)">${esc(String(i.shodan_vulns.length))} CVE${i.shodan_vulns.length === 1 ? '' : 's'}: ${esc(i.shodan_vulns.slice(0, 5).join(' '))}${i.shodan_vulns.length > 5 ? ' ...' : ''}</div>` : '') : '')
@@ -116,7 +127,7 @@
               ? `<div class="text-sm text-muted" title="A local-in policy denies BGP from anywhere on this interface">BGP: blocked here by local-in</div>`
               : `<span class="chip chip--medium" title="This FortiGate runs BGP and no local-in policy stops it on this interface">BGP not limited</span>`)
               + `<div class="text-sm text-muted">${esc(String(i.bgp.neighbors.length))} neighbor${i.bgp.neighbors.length === 1 ? '' : 's'}${i.bgp.ranges.length ? `, ${esc(String(i.bgp.ranges.length))} dynamic range${i.bgp.ranges.length === 1 ? '' : 's'}` : ''}${i.bgp.neighbors.length ? `: <span class="text-mono">${esc(i.bgp.neighbors.slice(0, 4).join(' '))}${i.bgp.neighbors.length > 4 ? ' ...' : ''}</span>` : ''}</div>` : '')
-            + ((i.admin_access.length || i.internet_ports.length || i.outside.length || i.shodan_ports.length) ? '' : '<span class="text-muted text-sm">None known</span>')
+            + ((i.admin_access.length || i.internet_ports.length || i.outside.length || i.shodan_ports.length || (i.site_ports || []).length) ? '' : '<span class="text-muted text-sm">None known</span>')
             + (i.nodezero === 'missing' ? '<div><span class="chip chip--high" title="Exposed and known to CTEM for over a day, but NodeZero\'s inventory doesn\'t list it, so NodeZero isn\'t testing it">Not in NodeZero</span></div>' : '') },
         { label: 'People', render: i => (i.people ? `${Number(i.people).toLocaleString()}<div class="text-sm text-muted">${i.devices
               ? `<button type="button" class="dt-link" style="background:none;border:0;padding:0;cursor:pointer" data-devices="${esc(i.key)}" title="Show the devices behind this address">${Number(i.devices).toLocaleString()} devices</button>`

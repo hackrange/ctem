@@ -337,6 +337,8 @@ class GitHubCodeReviewConnector(BaseConnector):
                 for other in (await db.execute(select(Device).where(Device.ip_hash == search_hash(ip),
                                                                     Device.source != SRC))).scalars():
                     other.is_internet_exposed = True
+        from api.core.external_sites import remember
+        await remember(db, sites)   # every site's addresses, for External IP Addresses' Web sites
         for name, d in repo_dev.items():
             a = facts.get(name) or {}
             d.is_internet_exposed = name in behind_live
@@ -470,7 +472,8 @@ class GitHubCodeReviewConnector(BaseConnector):
                     continue
                 if sev not in keep:   # GCR lowered it below what this integration brings in: no longer counted here
                     status = FindingStatus.risk_accepted
-                v = vuln(f"dast:{x['title'][:200].lower()}", f"{x['title']}"[:512], None, sev)
+                v = vuln(f"dast:{x['title'][:200].lower()}", f"{x['title']}"[:512], gcr_fields.cve_in(x.get("cve"), x["title"], x.get("reference")), sev)
+                v.severity = sev
                 v.attack_vector = "network"
                 if x.get("remediation") and not v.description:
                     v.description = str(x["remediation"])[:4000]

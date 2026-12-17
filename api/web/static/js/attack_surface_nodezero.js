@@ -139,7 +139,7 @@
   const API = '/api/v1/attack-surface/nodezero';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const LABEL = { fortigate: 'FortiGate WANs', cloud: 'Cloud', range: 'Public ranges', office: 'Offices' };
+  const LABEL = { fortigate: 'FortiGate WANs', cloud: 'Cloud', range: 'Public ranges', office: 'Offices', site: 'Web sites' };
   async function send(url, method, body) {
     const r = await fetch(url, { method, credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -185,7 +185,8 @@
       const inStep = !k.missing && !k.extra;
       const left = [k.no_address ? `${num(k.no_address)} without an address (a name only)` : '',
         k.shared ? `${num(k.shared)} sharing an address with another row` : '', k.not_public ? `${num(k.not_public)} not public` : '',
-        k.too_wide ? `${num(k.too_wide)} ranges wider than /16` : '', k.other_source ? `${num(k.other_source)} from a source with no group` : ''].filter(Boolean);
+        k.too_wide ? `${num(k.too_wide)} ranges wider than /16` : '', k.other_source ? `${num(k.other_source)} from a source with no group` : '',
+        k.cdn ? `${num(k.cdn)} web site addresses on a CDN (NodeZero tests those sites by name)` : ''].filter(Boolean);
       $('nzm-plan').innerHTML = `<div class="text-sm" style="margin-bottom:8px"><strong>Check:</strong> CTEM lists ${num(k.rows)} external IP addresses as ours;
         ${num(k.addresses)} distinct addresses go to NodeZero${left.length ? ` (${esc(left.join(', '))})` : ''}.
         ${(k.unpicked || []).length ? `Not synced: ${esc(k.unpicked.join(', '))}. ` : ''}NodeZero holds ${num(k.held)} of the ${num(k.picked)} picked

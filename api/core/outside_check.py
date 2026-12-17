@@ -115,7 +115,7 @@ def targets(items: list[dict]) -> list[str]:
     """Our current public addresses from the attack surface list, ranges up to /28 expanded, capped."""
     out: list[str] = []
     for i in items:
-        if not i.get("ours") or not i.get("address"):
+        if not i.get("ours") or not i.get("address") or i.get("cdn"):   # a CDN's edge carries other customers' sites too
             continue
         try:
             net = ipaddress.ip_network(i["address"], strict=False)

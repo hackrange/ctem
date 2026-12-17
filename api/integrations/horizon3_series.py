@@ -36,19 +36,23 @@ _IPISH = re.compile(r"^[0-9a-f:.]+$", re.I)
 
 
 def host_of(s: dict) -> str | None:
-    """The host name in a series' asset ("portal.example.com : 443"), or None when that is only an address."""
-    head = str(s.get("affected_asset_short_name") or "").split(" : ", 1)[0].split(" (", 1)[0].strip().lower()
+    """The host name in a series' asset ("portal.example.com : 443", "203.0.113.10 (portal.example.com) : 443"), or
+    None when that is only an address."""
+    head = str(s.get("affected_asset_short_name") or "").split(" : ", 1)[0].strip()
+    named = re.match(r"^[0-9a-f:.]+\s*\(([^()\s]+)\)$", head, re.I)   # an address with the site NodeZero reached on it
+    head = (named.group(1) if named else head.split(" (", 1)[0]).strip().lower().rstrip(".")
     return head if head and not _IPISH.match(head) and "." in head and len(head) <= 253 and " " not in head else None
 
 
 def group(series: list[dict]) -> dict:
-    """(ip, weakness id) -> one finding's worth: a weakness open on several ports of a host is one finding."""
+    """(ip, host name, weakness id) -> one finding's worth: a weakness open on several ports of a host is one finding;
+    sites sharing an address (a CDN edge) are one each."""
     out: dict[tuple, dict] = {}
     for s in series:
         vid, ip = str(s.get("vuln_id") or "")[:200], s.get("ip")
         if not vid or not ip or s.get("is_open") is False:
             continue
-        g = out.setdefault((ip, vid), {"ip": ip, "vuln_id": vid, "ports": set(), "first": None, "last": None, "paths": 0, "s": s})
+        g = out.setdefault((ip, host_of(s), vid), {"ip": ip, "vuln_id": vid, "ports": set(), "first": None, "last": None, "paths": 0, "s": s})
         if isinstance(s.get("port"), int) and 0 < s["port"] < 65536:
             g["ports"].add(f"{s['port']}/{str(s.get('protocol') or 'tcp').lower()[:4]}")
         f, la = _dt(s.get("first_seen_at")), _dt(s.get("last_seen_at"))
@@ -85,9 +89,9 @@ async def apply(db, series: list[dict], proof: dict, find, iid: str | None = Non
     mine = await scope(db, iid)
     now, n, seen, vulns, fresh = datetime.now(timezone.utc), 0, set(), {}, set()
     cuts = await cutoffs(db)
-    for (ip, vid), g in group(series).items():
+    for (ip, name, vid), g in group(series).items():
         old = cuts is not None and g["last"] is not None and _utc(g["last"]) < cuts[0]
-        name = host_of(s := g["s"])   # "portal.example.com : 443": the name decides when the address is shared
+        s = g["s"]   # the name ("portal.example.com : 443") decides when the address is shared
         d = await (known or find)(ip, name) if old else await find(ip, name)
         if d is None or (old and gone(d, *cuts)):
             continue
