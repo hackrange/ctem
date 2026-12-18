@@ -21,9 +21,12 @@ SENSORS = {
     "BitLocker Details": [],
     "Running Processes": [],
     "GPS Location": [],   # only when the integration's "Pull device location" is on (api/integrations/tanium_location.py)   # only when the integration's "Pull running processes" is on (api/integrations/tanium_processes.py)
+    "Installed Store Apps": [],   # only when the integration's Microsoft Store apps option is on (api/integrations/tanium_store.py)
 }
 _WRITE = re.compile(r"\b(mutation|subscription)\b", re.I)
 _RETRY = {429, 502, 503, 504}
+_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")   # a name goes into the query text: nothing else may
+LIVE_MAX, LIVE_CHARS = 150, 6000   # endpoints named in one live question: the query travels in the URL (HTTP 431 past ~11 KB)
 
 
 class TaniumError(RuntimeError):
@@ -91,3 +94,28 @@ class Gateway:
             cursor = str(info["endCursor"])
             if not re.fullmatch(r"[A-Za-z0-9+/=_\-]{1,200}", cursor):
                 raise TaniumError("unexpected page cursor from Tanium")
+
+    async def live(self, names: list[str], fields: str) -> list[dict]:
+        """A live question answered only by the named endpoints: whoever replies within 30 seconds. Every online client
+        hears any question, so the names go out in as few questions as the URL allows."""
+        out = []
+        for part in live_batches(names):
+            rx = "^(" + "|".join(n.replace(".", "\\\\.") for n in part) + ")$"
+            data = await self.query(f"{{ endpoints(first: {len(part)}, source: {{ts: {{expectedCount: {len(part)}, stableWaitTime: 5, "
+                                    f'maxWaitTime: 30}}}}, filter: {{path: "name", op: MATCHES, value: "{rx}"}}) '
+                                    f"{{ edges {{ node {{ {fields} }} }} }} }}")
+            out += [e["node"] for e in (data.get("endpoints") or {}).get("edges") or [] if e.get("node")]
+        return out
+
+
+def live_batches(names: list[str]) -> list[list[str]]:
+    """Valid, distinct names split so each question's URL stays well inside what Tanium accepts."""
+    out, part, size = [], [], 0
+    for n in dict.fromkeys(names):
+        if not _HOST.fullmatch(n):
+            continue
+        if part and (len(part) >= LIVE_MAX or size + len(n) + 3 > LIVE_CHARS):
+            out, part, size = out + [part], [], 0
+        part.append(n)
+        size += len(n) + 3
+    return out + [part] if part else out

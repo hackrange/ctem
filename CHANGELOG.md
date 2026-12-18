@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.132.0] - 2026-12-18
+
+### Added
+- **Microsoft Store apps in the software inventory (Tanium).** Packaged apps install per user and never appear in a scanner's or an agent's registry-based application list, so a browser or mail client installed that way was invisible. The Tanium card gets **Microsoft Store apps** (off by default) reading Tanium's Installed Store Apps sensor two ways. **Stored** reads what Tanium collects and mirrors it each sync; the sensor must be registered for collection in Tanium, and the card says so when Tanium holds no readings. **Live** needs nothing set up in Tanium: each sync asks up to **Machines asked per sync** online Windows machines (200 unless set, at most 1000) by name, never asked first, then the ones asked longest ago, so the fleet fills in over a few days and keeps refreshing; silent machines are asked again after 6 hours and what a machine no longer lists is removed. Read-only GET requests; a machine name that could alter the query is never sent, and answers for machines that weren't asked are ignored. Installs are filed under `tanium_store` with the kind Store app, Windows' own packages as system components, and truncating the Tanium integration removes them too.
+
 ## [1.131.2] - 2026-12-17
 
 ### Fixed

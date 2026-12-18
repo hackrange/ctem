@@ -91,7 +91,7 @@ def view(node: dict, encryption: bool) -> dict:
     """What CTEM keeps per endpoint (encrypted on the device row)."""
     s = _sensors(node)
     pu = node.get("primaryUser") or {}
-    out = {"id": _clean(node.get("id"), 64), "seen": _clean(node.get("eidLastSeen"), 40),
+    out = {"id": _clean(node.get("id"), 64), "name": _clean(node.get("name"), 253), "seen": _clean(node.get("eidLastSeen"), 40),
            "serial": _clean(node.get("serialNumber"), 64), "manufacturer": _clean(node.get("manufacturer")),
            "model": _clean(node.get("model")), "chassis": _clean(node.get("chassisType"), 40),
            "virtual": node.get("isVirtual"), "os": _clean((node.get("os") or {}).get("name")),
@@ -131,6 +131,8 @@ class TaniumConnector(BaseConnector):
         from api.integrations import tanium_processes
         if tanium_processes.on(self.config):   # off by default: needs read access to Tanium's Running Processes sensor
             await tanium_processes.sync(gw, db, self.warnings)
+        from api.integrations import tanium_store
+        n += await tanium_store.sync(gw, db, self.config, self.warnings)   # off by default: Microsoft Store apps
         await posture(db, pulls(self.config, "disk_encryption"))
         return n
 

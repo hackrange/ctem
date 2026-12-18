@@ -39,6 +39,11 @@ def _only_src(slug: str):
     return or_(Device.sources == f",{slug},", (Device.source == slug) & or_(Device.sources.is_(None), Device.sources == ","))
 
 
+def _software_sources(slug: str) -> list[str]:
+    """The names a source files software under: Tanium's Store apps come in as their own."""
+    return [slug, "tanium_store"] if slug == "tanium" else [slug]
+
+
 async def preview(db: AsyncSession, cfg) -> dict:
     """What a truncate would remove, and which other integrations share the data."""
     from api.models.device import Device
@@ -55,7 +60,7 @@ async def preview(db: AsyncSession, cfg) -> dict:
         "assets_deleted": (await n(select(func.count()).select_from(Device).where(_only_src(slug)))).scalar_one(),
         "assets_kept": (await n(select(func.count()).select_from(Device).where(_src(slug), ~_only_src(slug)))).scalar_one(),
         "software_installs": (await n(select(func.count()).select_from(SoftwareInstall).where(
-            SoftwareInstall.source == slug))).scalar_one(),
+            SoftwareInstall.source.in_(_software_sources(slug))))).scalar_one(),
     }
 
 
@@ -81,7 +86,7 @@ async def run(db: AsyncSession, cfg, actor: str) -> dict:
     from api.models.vuln import Finding, Vulnerability, VulnException
     slug, vendor, cfg_id, cfg_name = cfg.vendor.value, cfg.vendor, str(cfg.id), cfg.name   # before any commit
     out = {"findings": await _batched(db, Finding, Finding.source == slug),
-           "software_installs": await _batched(db, SoftwareInstall, SoftwareInstall.source == slug)}
+           "software_installs": await _batched(db, SoftwareInstall, SoftwareInstall.source.in_(_software_sources(slug)))}
     out["vulnerabilities"] = await _batched(db, Vulnerability, Vulnerability.source == slug,
                                             ~exists().where(Finding.vuln_id == Vulnerability.id),
                                             ~exists().where(VulnException.vuln_id == Vulnerability.id))

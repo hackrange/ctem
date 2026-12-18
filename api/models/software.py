@@ -62,3 +62,14 @@ class SoftwareException(Base, UUIDPrimaryKey, TimestampMixin):
     reason: Mapped[str] = mapped_column(EncryptedString, nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_by: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
+class SoftwareAsk(Base, UUIDPrimaryKey):
+    """When a source that asks machines a few at a time last asked this one, and when it last answered."""
+    __tablename__ = "software_asks"
+    __table_args__ = (UniqueConstraint("device_id", "source", name="uq_software_ask"),)
+
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
