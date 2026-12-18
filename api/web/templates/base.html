@@ -89,6 +89,12 @@
       Software <span id="nav-sw-badge" class="count-bubble" style="margin-left:auto" hidden></span>
     </a>
     {% endif %}
+{% if can_see(user, '/hardening') %}
+    <a href="/hardening" class="sidebar__link {% if active_nav == 'hardening' %}active{% endif %}">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>
+      Hardening
+    </a>
+    {% endif %}
 {% if can_see(user, '/assets') %}
     <a href="/assets" class="sidebar__link {% if active_nav == 'assets' %}active{% endif %}">
       <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>

@@ -25,6 +25,7 @@ SHADOW = ("grip", "fairtprm:shadow_saas")   # Grip here, or FairTPRM's Grip/HERO
 PENTEST = ("horizon3",)
 HARDENING = ("crowdstrike",)
 PATCH_AGENTS = ("tanium",)   # endpoint agents that patch and report patch history (Device.tanium)
+BENCHMARKS = ("tanium",)     # tools that run configuration benchmarks (api/models/hardening.py)
 
 
 @dataclass
@@ -195,7 +196,7 @@ async def evaluate(db: AsyncSession, check: Check, params: dict, detail: bool = 
 
 def _load() -> None:
     # Import for registration side effects; the modules register into REGISTRY
-    from api.grc.checks import ai, admin_logons, coverage, deprovisioning, endpoint, hygiene, identity, ops, patching, software, vuln_age, vulns  # noqa: F401
+    from api.grc.checks import ai, admin_logons, coverage, deprovisioning, endpoint, hardening, hygiene, identity, ops, patching, software, vuln_age, vulns  # noqa: F401
 
 
 _load()

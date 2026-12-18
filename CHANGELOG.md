@@ -7,6 +7,13 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.133.0] - 2026-12-18
+
+### Added
+- **Hardening: configuration benchmark (CIS) gaps per device and across the fleet.** With **Pull configuration benchmarks** on the Tanium card (off by default), CTEM reads each endpoint's CIS findings from Tanium Comply once a day (read-only GET, CIS standards only) and keeps the device's pass and fail counts and the rules it fails; one rule keeps one identity across benchmark versions and operating systems. A new **Hardening** page lists the rules with how many devices fail each and the devices behind a rule, limited to the devices the viewer may see, and an asset gets a **Hardening** tab with its benchmark, pass rate and failing rules.
+- **Critical rules are the tracked gaps.** A built-in list of about 45 settings, grouped by what each guards against (credential theft, lateral movement, remote-help scams, unapproved software, running malicious code, AI on the endpoint, network exposure, server and Mac basics), marks the rules that matter most; people who may accept posture checks add or remove rules, and each change is audited. A failing rule takes the same exceptions as an EDR posture check (device, tag, device type or everywhere, with a reason and an end date).
+- **Two control checks**, offered while a benchmark tool is integrated: `ctem_hardening_critical` (share of assessed devices failing no critical rule, after exceptions, with the rules behind the gaps) and `ctem_benchmark_adherence` (share of devices passing at least a set percentage of their benchmark). Results older than three days are an error, never a pass, and both report how many devices' own scans are over a month old.
+
 ## [1.132.0] - 2026-12-18
 
 ### Added

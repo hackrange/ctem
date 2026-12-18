@@ -131,6 +131,8 @@ class TaniumConnector(BaseConnector):
         from api.integrations import tanium_processes
         if tanium_processes.on(self.config):   # off by default: needs read access to Tanium's Running Processes sensor
             await tanium_processes.sync(gw, db, self.warnings)
+        from api.integrations import tanium_hardening
+        n += await tanium_hardening.sync(gw, db, self.config, self.warnings)   # off by default: CIS results, once a day
         from api.integrations import tanium_store
         n += await tanium_store.sync(gw, db, self.config, self.warnings)   # off by default: Microsoft Store apps
         await posture(db, pulls(self.config, "disk_encryption"))

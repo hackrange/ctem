@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% set active_nav = 'hardening' %}
+
+{% block title %}Hardening -- open-ctem{% endblock %}
+
+{% block extra_head %}
+<style>
+.hd-stats{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:14px}
+.hd-stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 16px;min-width:170px}
+.hd-stat b{display:block;font-size:22px}
+.hd-detail{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+.hd-detail[hidden]{display:none}
+.hd-detail h2{margin:0 0 4px;font-size:16px}
+.hd-link{border:0;background:none;padding:0;color:var(--accent);cursor:pointer;font:inherit;text-align:left}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Hardening</h1>
+    <p class="page-header__sub" id="hd-sub">Configuration benchmark (CIS) results: which rules devices fail, and the critical ones tracked as gaps.</p>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <select class="filter-select" id="hd-show" aria-label="Rules shown">
+      <option value="critical">Critical rules</option><option value="failing">Every failing rule</option><option value="all">Every rule</option>
+    </select>
+    <input class="filter-input" id="hd-q" type="search" placeholder="Search rules" maxlength="100" aria-label="Search rules">
+  </div>
+</div>
+<div class="hd-stats" id="hd-stats"></div>
+<div class="hd-detail" id="hd-detail" hidden></div>
+<div class="panel" style="padding:0">
+  <table class="data-table">
+    <thead><tr><th>Rule</th><th>Guards against</th><th>Devices failing</th><th>Share</th><th>Critical</th></tr></thead>
+    <tbody id="hd-rows"><tr><td colspan="5" class="text-muted text-sm" style="text-align:center;padding:18px">Loading...</td></tr></tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ static('js/hardening.js') }}"></script>
+{% endblock %}

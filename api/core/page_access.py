@@ -31,6 +31,7 @@ _PAGES: dict[str, PagePolicy] = {p.slug: p for p in [
     # Discovered Users is personal data (phones, AD groups, passwords' state): the same permission its API needs
     PagePolicy("/users",           "identity.view"),
     PagePolicy("/software",        "devices.view", tags=["devices", "cmdb"]),
+    PagePolicy("/hardening",       "devices.view", tags=["devices", "cmdb"]),
     PagePolicy("/vulns",           "vulns.view", tags=["vuln", "cve"]),
     PagePolicy("/dashboards",      "dashboards.view", tags=["dashboard"]),
     PagePolicy("/exceptions",      "exceptions.request", tags=["vuln"]),

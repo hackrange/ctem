@@ -147,6 +147,7 @@ def create_app() -> FastAPI:
     from api.routes.device_context import router as device_context_router
     from api.routes.device_identity import router as device_identity_router
     from api.routes.device_tanium import router as device_tanium_router
+    from api.routes.hardening import device_router as device_hardening_router, router as hardening_router
     from api.routes.device_location import router as device_location_router
     from api.routes.device_zscaler import router as device_zscaler_router
     from api.routes.locations import router as locations_router
@@ -264,6 +265,8 @@ def create_app() -> FastAPI:
     app.include_router(device_context_router)
     app.include_router(device_identity_router)
     app.include_router(device_tanium_router)
+    app.include_router(device_hardening_router)
+    app.include_router(hardening_router)
     app.include_router(device_location_router)
     app.include_router(device_zscaler_router)
     app.include_router(locations_router)
@@ -432,6 +435,7 @@ def _register_web_routes(app: FastAPI) -> None:
     # 1.53.2's RFIs page moved into Exceptions/RFI (Incomplete)
     app.get("/vulns/rfis", include_in_schema=False)(lambda: RedirectResponse("/exceptions?tab=incomplete", status_code=307))
     app.get("/software", response_class=HTMLResponse, include_in_schema=False)(_render("pages/software.html", "/software"))
+    app.get("/hardening", response_class=HTMLResponse, include_in_schema=False)(_render("pages/hardening.html", "/hardening"))
     app.get("/vulns/{vuln_id}", response_class=HTMLResponse, include_in_schema=False)(_render("pages/vuln_detail.html", "/vulns"))
     app.get("/exceptions", response_class=HTMLResponse, include_in_schema=False)(_render("pages/exceptions.html", "/exceptions"))
     app.get("/idv", response_class=HTMLResponse, include_in_schema=False)(_render("pages/idv.html", "/idv"))

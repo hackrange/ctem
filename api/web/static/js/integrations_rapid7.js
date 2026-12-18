@@ -46,6 +46,7 @@ tanium: [
   {key:'pull_software', label:'Pull software inventory', type:'checkbox', default:true, required:false},
   {key:'pull_disk_encryption', label:'Pull disk encryption (BitLocker)', type:'checkbox', default:true, required:false},
   {key:'pull_processes', label:'Pull running processes (finds AI agents on endpoints; needs read access to the Running Processes sensor)', type:'checkbox', default:false, required:false},
+  {key:'pull_hardening', label:'Pull configuration benchmarks (CIS results from Tanium Comply, once a day)', type:'checkbox', default:false, required:false},
   {key:'pull_store_apps', label:'Microsoft Store apps (packaged apps the software inventory above never lists)', type:'select', options:['off','live','stored'], required:false,
    optionLabels:{off:'Off', live:'Live: ask a limited number of online Windows machines each sync', stored:'Stored: read what Tanium collects (register the Installed Store Apps sensor for collection in Tanium first)'}},
   {key:'store_apps_per_run', label:'Machines asked per sync (Live; blank = 200, at most 1000)', type:'number', placeholder:'200', required:false},
