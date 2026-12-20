@@ -83,6 +83,16 @@ async def trial(db, kind: str, match: dict, days: int = TRY_DAYS, alerts: list[d
             "sample": [{"when": a.get("detected_at"), "host": a.get("hostname"), "title": a.get("title")} for a in hits[:10]]}
 
 
+def _named(name: str, names: set[str]) -> str | None:
+    """The known host or user a rule name carries as a whole word, if any. A name inside a longer word is no match
+    (a short user name inside "forward", "admin" inside "administration")."""
+    low = name.lower()
+    for w in sorted(names):
+        if len(w) >= 5 and w in low and re.search(rf"(?<![\w-]){re.escape(w)}(?![\w-])", low):
+            return w
+    return None
+
+
 async def check(db, raw, names: set[str], alerts: list[dict] | None = None, cache: dict | None = None) -> dict:
     """One rule from an AI or a file: {"rule": cleaned, "trial": ..., "duplicate": bool} or {"error": reason, "name": ...}."""
     from sqlalchemy import select
@@ -103,8 +113,9 @@ async def check(db, raw, names: set[str], alerts: list[dict] | None = None, cach
                                       "title_none", "min_hosts", "min_alerts", "spl", "min_rows", "notable", "source", "pattern", "verdict",
                                       "reason", "severity_any", "internet_facing"}:
         return {"error": "the match has fields this framework doesn't have", "name": name}
-    if any(w in name.lower() for w in names if len(w) >= 5):
-        return {"error": "the name must be generic: no host or user in it", "name": name}
+    named = _named(name, names)
+    if named:
+        return {"error": f'the name must be generic: "{named}" is a host or user here, use another word', "name": name}
     try:
         match = curated.validate(kind, raw.get("match") or {}, names)
     except (ValueError, TypeError) as e:

@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.134.1] - 2026-12-20
+
+### Fixed
+- Threat Curated Rules: importing or drafting a rule no longer refuses a name because a host or user name is part of a longer word in it (a short user name inside "forward", for example). The name is refused only when it carries a known host or user as a word of its own, and the reason now says which word to change.
+
 ## [1.134.0] - 2026-12-20
 
 ### Added
