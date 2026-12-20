@@ -58,23 +58,34 @@ async def _audit(me: User, action: str, e: PostureException, detail: str, db: As
     await audit(me, action, "posture_exception", str(e.id), detail[:500], db)
 
 
-async def _get(db: AsyncSession, exc_id: uuid.UUID) -> PostureException:
+async def _get(db: AsyncSession, exc_id: uuid.UUID, me: User) -> PostureException:
+    """The exception, if this person may act on its target. The same 404 for "absent" and "not yours"."""
+    from api.core.posture_requests import in_scope
     e = await db.get(PostureException, str(exc_id))
-    if e is None:
+    if e is None or not await in_scope(db, me, e.scope, e.device_id, e.tag_id):
         raise HTTPException(404)
     return e
 
 
 @router.get("")
-async def list_exceptions(_: User = Depends(require("posture.exceptions")), db: AsyncSession = Depends(get_session)):
+async def list_exceptions(me: User = Depends(require("posture.exceptions")), db: AsyncSession = Depends(get_session)):
+    from api.core.posture_requests import in_scope, tags_allowed
     rows = (await db.execute(select(PostureException).order_by(PostureException.created_at.desc()))).scalars().all()
+    if await tags_allowed(db, me) is not None:   # doesn't see every device: only what they could have made
+        rows = [e for e in rows if await in_scope(db, me, e.scope, e.device_id, e.tag_id)]
     tags = await _tags(db, (e.tag_id for e in rows))
     return {"exceptions": [_view(e, tags) for e in rows]}
 
 
 @router.post("", status_code=201)
 async def add_exception(body: ExceptionBody, me: User = Depends(require("posture.exceptions")), db: AsyncSession = Depends(get_session)):
-    """Exactly the target its scope needs: a device that exists, a tag that exists, or a device type."""
+    """Exactly the target its scope needs: a device that exists, a tag that exists, or a device type. Someone who
+    doesn't see every device gets their own devices and tags only, never a device type or everywhere."""
+    from api.core.posture_requests import in_scope
+    if not await in_scope(db, me, body.scope, str(body.device_id) if body.device_id else None, str(body.tag_id) if body.tag_id else None):
+        raise HTTPException(403 if body.scope in ("type", "all") else 422,
+                            detail="Only people who see every device can except a device type or everywhere." if body.scope in ("type", "all")
+                            else "Pick the device." if body.scope == "device" else "Pick the tag.")
     e = PostureException(check=body.check, scope=body.scope, reason=body.reason, expires_at=_until(body.expires_on),
                          enabled=True, created_by=me.username)
     if body.scope == "device":
@@ -100,7 +111,7 @@ async def add_exception(body: ExceptionBody, me: User = Depends(require("posture
 @router.put("/{exc_id}")
 async def change_exception(exc_id: uuid.UUID, body: ExceptionPatch, me: User = Depends(require("posture.exceptions")),
                            db: AsyncSession = Depends(get_session)):
-    e = await _get(db, exc_id)
+    e = await _get(db, exc_id, me)
     changed = []
     if body.enabled is not None and body.enabled != e.enabled:
         e.enabled = body.enabled
@@ -117,7 +128,7 @@ async def change_exception(exc_id: uuid.UUID, body: ExceptionPatch, me: User = D
 
 @router.delete("/{exc_id}")
 async def remove_exception(exc_id: uuid.UUID, me: User = Depends(require("posture.exceptions")), db: AsyncSession = Depends(get_session)):
-    e = await _get(db, exc_id)
+    e = await _get(db, exc_id, me)
     await _audit(me, "posture_exception.delete", e, f"Removed posture exception '{e.check}'", db)
     await db.delete(e)
     await db.commit()

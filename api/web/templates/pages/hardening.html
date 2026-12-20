@@ -29,6 +29,7 @@
   </div>
 </div>
 <div class="hd-stats" id="hd-stats"></div>
+<div class="hd-detail" id="hd-requests" hidden></div>
 <div class="hd-detail" id="hd-detail" hidden></div>
 <div class="panel" style="padding:0">
   <table class="data-table">
@@ -40,4 +41,5 @@
 
 {% block extra_scripts %}
 <script src="{{ static('js/hardening.js') }}"></script>
+<script src="{{ static('js/posture_requests.js') }}"></script>
 {% endblock %}

@@ -133,10 +133,10 @@ async def device_hardening(device_id: uuid.UUID, u: User = Depends(require("devi
     tags = {str(t.tag_id): t.tag.name for t in (d.tags or []) if getattr(t, "tag", None)}
     failing = [{**hv.rule_view(k, names[k], add, remove), "passed": False} for k in (r.failed_keys or []) if k in names]
     failing.sort(key=lambda s: (not s["critical"], s["group"] or "", s["name"].lower()))
-    view = apply({"signals": failing}, await for_device(db, d), tags)
+    from api.core import posture_requests as pr
+    view = pr.mark(apply({"signals": failing}, await for_device(db, d), tags), await pr.waiting_on(db, d), u, tags)
     return {"available": True, "source": r.source, "benchmark": r.benchmark, "version": r.version, "profile": r.profile,
             "total": r.total, "passed": r.passed, "failed": r.failed, "pct": round(r.passed * 100.0 / r.total, 1) if r.total else 0.0,
             "scanned_at": r.scanned_at.isoformat() if r.scanned_at else None, "updated_at": r.updated_at.isoformat(),
             "rules": view["signals"], "critical_failing": sum(1 for s in failing if s["critical"] and not s.get("excepted")),
-            "can_except": can(u, "posture.exceptions"), "device_type": d.device_type.value if d.device_type else None,
-            "tags": [{"id": k, "name": v} for k, v in sorted(tags.items(), key=lambda x: x[1].lower())]}
+            "device_type": d.device_type.value if d.device_type else None, **await pr.powers(db, u, tags)}

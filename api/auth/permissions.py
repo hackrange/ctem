@@ -40,7 +40,9 @@ SECTIONS: dict[str, list[Perm]] = {
         Perm("devices.location", "See where a device was last reported (the globe on its page); every look is audited",
              ("cyber", "inventory")),
         Perm("software.manage", "Approve or flag software and set software exceptions", ("cyber",)),
-        Perm("posture.exceptions", "Accept failing EDR posture checks", ("cyber",)),
+        Perm("posture.exceptions", "Accept failing posture checks (EDR posture and configuration benchmark rules)", ("cyber",)),
+        Perm("posture.request", "Ask for a posture check to be excepted on their own devices and tags (someone who may accept them decides)",
+             ("cyber", "it_user")),
     ],
     "CMDB": [
         Perm("cmdb.view", "View the CMDB", ("cyber", "it_user", "read_only")),

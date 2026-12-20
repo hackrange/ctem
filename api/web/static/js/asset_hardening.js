@@ -4,9 +4,9 @@
 window.AssetHardening = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function row(s, canExcept) {
+  function row(s, d) {
     const res = s.excepted ? '<span class="chip chip--info">Excepted</span>' : '<span class="chip chip--critical">Fails</span>';
-    const exc = s.excepted || canExcept ? (window.PostureExcept ? PostureExcept.cell(s) : '') : '';
+    const exc = window.PostureExcept ? PostureExcept.cell(s, d) : '';
     return `<tr><td class="text-sm"><b>${esc(s.title)}</b></td><td class="text-sm text-muted">${esc(s.group || '')}</td>
       <td class="text-sm text-muted">${esc(s.why || '')}</td><td>${res}</td><td class="text-sm">${exc}</td></tr>`;
   }
@@ -23,7 +23,7 @@ window.AssetHardening = (() => {
         <span class="chip ${tone}">${esc(d.critical_failing)} critical rule${d.critical_failing === 1 ? '' : 's'} failing</span>
         <a href="/hardening">All rules</a></div>
       <div style="overflow:auto"><table class="data-table"><thead><tr><th>Critical rule</th><th>Guards against</th><th>Why it matters</th><th>Result</th><th>Exception</th></tr></thead><tbody>
-      ${crit.map(s => row(s, d.can_except)).join('')
+      ${crit.map(s => row(s, d)).join('')
         || '<tr><td colspan="5" class="text-muted text-sm" style="text-align:center;padding:14px">This device fails no critical rule.</td></tr>'}</tbody></table></div>
       <details style="padding:10px 14px"><summary class="text-sm" style="cursor:pointer">${esc(rest.length)} other rule${rest.length === 1 ? '' : 's'} this device fails</summary>
         <ul class="text-sm text-muted" style="margin:8px 0 0;padding-left:18px;columns:2;column-gap:28px">${rest.map(s => `<li>${esc(s.title)}</li>`).join('')}</ul></details>`;

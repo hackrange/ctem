@@ -137,9 +137,10 @@ async def device_posture(device_id: uuid.UUID, u: User = Depends(require("device
         return {"available": False, "edr": d.edr_vendor}
     from api.core.posture_exceptions import apply, for_device
     tags = {str(t.tag_id): t.tag.name for t in (d.tags or []) if getattr(t, "tag", None)}
-    view = apply(posture_view(d.edr_posture), await for_device(db, d), tags)
+    from api.core import posture_requests as pr
+    view = pr.mark(apply(posture_view(d.edr_posture), await for_device(db, d), tags), await pr.waiting_on(db, d), u, tags)
     return {"available": True, "edr": d.edr_vendor, **view, "device_type": d.device_type.value if d.device_type else None,
-            "tags": [{"id": k, "name": v} for k, v in sorted(tags.items(), key=lambda x: x[1].lower())]}
+            **await pr.powers(db, u, tags)}
 
 
 @router.get("/{device_id}/pentest")

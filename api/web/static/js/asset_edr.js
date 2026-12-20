@@ -66,7 +66,7 @@ window.AssetEdr = (() => {
       ${d.signals.map(s => `<tr><td class="text-sm"><b>${esc(s.name)}</b>${s.encryption ? ' <span class="chip chip--medium" style="font-size:.65rem">encryption</span>' : ''}</td>
           <td class="text-sm text-muted">${esc(s.group || (s.kind === 'os' ? 'Operating system' : 'Sensor'))}</td>
           <td class="text-sm text-muted">${esc(s.criteria || '')}</td><td>${res(s)}</td>
-          <td class="text-sm">${window.PostureExcept ? PostureExcept.cell(s) : ''}</td></tr>`).join('')
+          <td class="text-sm">${window.PostureExcept ? PostureExcept.cell(s, d) : ''}</td></tr>`).join('')
         || '<tr><td colspan="5" class="text-muted text-sm" style="text-align:center;padding:14px">No checks reported.</td></tr>'}</tbody></table></div>`;
     if (window.PostureExcept) PostureExcept.wire(panel, d, id, async () => {
       const r = await fetch(`/api/v1/devices/${encodeURIComponent(id)}/posture`, { headers: { Accept: 'application/json' } });

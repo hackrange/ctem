@@ -69,6 +69,7 @@ async def init_db() -> None:
     import api.models.user_access   # noqa: F401
     import api.models.software      # noqa: F401
     import api.models.hardening     # noqa: F401
+    import api.models.posture_request     # noqa: F401
     import api.models.edr_policy    # noqa: F401
     import api.models.alert_feed    # noqa: F401
     import api.models.alert_action  # noqa: F401
@@ -339,6 +340,7 @@ def init_db_worker() -> None:
     import api.models.user_access   # noqa: F401
     import api.models.software      # noqa: F401
     import api.models.hardening     # noqa: F401
+    import api.models.posture_request     # noqa: F401
     import api.models.edr_policy    # noqa: F401
     import api.models.alert_feed    # noqa: F401
     import api.models.alert_action  # noqa: F401

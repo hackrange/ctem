@@ -7,6 +7,14 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.134.0] - 2026-12-20
+
+### Added
+- **Ask for a posture exception.** People who may not accept a failing posture check themselves (IT users; new permission `posture.request`) can ask for one from an asset's Hardening or Posture tab, on that device or on one of its tags that their access gives them, with a reason and an end date. The check keeps failing, and the control checks keep counting it, until someone who may accept posture checks approves the request in the new **Exception requests** list on the Hardening page; approving creates the exception. Requests can be rejected with a note or withdrawn by their owner, nobody decides their own request, and every step is audited.
+
+### Security
+- **Posture exceptions follow what the person can see.** Someone who holds `posture.exceptions` without seeing every device (a custom role) can now create, change, remove and list exceptions only for devices they can see and tags their access gives them, and can no longer except a device type or everywhere. Built-in roles are unchanged.
+
 ## [1.133.2] - 2026-12-20
 
 ### Changed
