@@ -3,8 +3,11 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.133.1  
-> License: MIT
+> Version: 1.133.2  
+> License: MIT  
+> Website: [open-ctem.com](https://open-ctem.com)
+
+For guides, videos and more information, visit **[https://open-ctem.com](https://open-ctem.com)**.
 
 ## Install
 
