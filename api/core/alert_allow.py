@@ -13,6 +13,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from datetime import datetime, timezone
+from functools import lru_cache
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,10 +25,18 @@ ACCEPTING = ("accept", "suppress")
 _IP_LIKE = re.compile(r"(?<![0-9A-Fa-f:.])[0-9A-Fa-f:.]{3,45}(?![0-9A-Fa-f:.])")   # one pass, no backtracking
 
 
+_LONG = 1024   # a text longer than this is worked out each time, so the kept answers stay small
+
+
 def addresses(text) -> list[str]:
     """The IP addresses written in a text, in order, each once."""
+    t = str(text or "")
+    return list(_addresses(t) if len(t) <= _LONG else _find_addresses(t))
+
+
+def _find_addresses(text: str) -> tuple[str, ...]:
     out = []
-    for m in _IP_LIKE.findall(str(text or "")):
+    for m in _IP_LIKE.findall(text):
         if "." not in m and ":" not in m:
             continue
         try:
@@ -36,7 +45,10 @@ def addresses(text) -> list[str]:
             continue
         if ip not in out:
             out.append(ip)
-    return out
+    return tuple(out)
+
+
+_addresses = lru_cache(maxsize=32768)(_find_addresses)   # the list reads the same names on every load
 
 
 def _short(host) -> str:
@@ -57,12 +69,22 @@ def template(title, hostname=None, keep=None) -> str:
 
 def keys(alert: dict) -> set[str]:
     """What an entry's detection may be, for this alert: its own name or its template."""
-    host = alert.get("hostname")
+    titles = tuple(sorted({(alert.get("title") or "").strip(), (alert.get("title_tool") or "").strip()} - {""}))
+    host = str(alert.get("hostname") or "")
+    if len(host) + sum(map(len, titles)) > _LONG:
+        return set(_find_keys(titles, host))
+    return set(_keys(titles, host))
+
+
+def _find_keys(titles: tuple[str, ...], host: str) -> frozenset[str]:
     out = set()
-    for title in {(alert.get("title") or "").strip(), (alert.get("title_tool") or "").strip()} - {""}:
+    for title in titles:
         out |= {title.lower(), template(title, host).strip().lower()}
         out |= {template(title, host, keep=ip).strip().lower() for ip in addresses(title)[:5]}
-    return out
+    return frozenset(out)
+
+
+_keys = lru_cache(maxsize=16384)(_find_keys)   # same names and host, same answer: worked out once, not per entry
 
 
 # A threat-intel connection names the address's categories: "Connection from a Known Phishing, Known CNC address (*)

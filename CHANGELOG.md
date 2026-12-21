@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.134.2] - 2026-12-21
+
+### Fixed
+- Cyber Threats: the alert list loads several times faster when thousands of alerts are stored. Working out which accepted-alert entries could cover an alert, and whether an alert came from an authorized scanner's address, was repeated for every alert and entry on every load; each is now worked out once per detection name and host, or per address, and reused. What matches is unchanged.
+
 ## [1.134.1] - 2026-12-20
 
 ### Fixed

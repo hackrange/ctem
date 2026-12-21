@@ -12,6 +12,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+from functools import lru_cache
 
 from sqlalchemy import select
 
@@ -91,12 +92,28 @@ def _is_ip_in(v, entry) -> bool:
         return False
     if "%" in str(v or ""):
         return False
+    a, n = _ip(str(v or "").strip()), _net(str(entry["address"]))
+    return a is not None and n is not None and a.version == n.version and a in n
+
+
+def _ip(text: str):
+    return _ip_kept(text) if len(text) <= 64 else None   # no address is that long
+
+
+@lru_cache(maxsize=8192)
+def _ip_kept(text: str):   # the same few thousand sources are checked against every scanner on every load
     try:
-        a = ipaddress.ip_address(str(v or "").strip())
-        n = ipaddress.ip_network(entry["address"], strict=False)
+        return ipaddress.ip_address(text)
     except ValueError:
-        return False
-    return a.version == n.version and a in n
+        return None
+
+
+@lru_cache(maxsize=256)
+def _net(text: str):
+    try:
+        return ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return None
 
 
 def hides(alert: dict, scanners: list[dict]) -> dict | None:
