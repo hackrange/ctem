@@ -6,7 +6,7 @@
 # New server, restored from a backup:
 #   curl -fsSL https://raw.githubusercontent.com/hackrange/ctem/main/get-ctem.sh | sudo bash -s -- --restore /root/ctem.ctembak
 #
-# From a checkout: sudo ./install.sh [--restore FILE | --backup [--password] [--out DIR] | --upgrade | --maintenance-setup]
+# From a checkout: sudo ./install.sh [--restore FILE | --backup [--password] [--out DIR] | --upgrade | --maintenance-setup | --db-role]
 set -euo pipefail
 
 # Piped in on its own (old one-liner)? Hand over to the bootstrapper, which clones the project first.
@@ -24,12 +24,15 @@ source "${INSTALL_DIR}/scripts/installer/backup.sh"
 source "${INSTALL_DIR}/scripts/installer/restore.sh"
 # shellcheck source=scripts/installer/agent.sh
 source "${INSTALL_DIR}/scripts/installer/agent.sh"
+# shellcheck source=scripts/installer/db_role.sh
+source "${INSTALL_DIR}/scripts/installer/db_role.sh"
 
 MODE=install RESTORE_FILE="" CUSTOM_PW=0 OUT_DIR=""
 while (( $# )); do
   case "$1" in
     --upgrade|-u) MODE=upgrade; shift ;;
     --maintenance-setup) MODE=msetup; shift ;;
+    --db-role)    MODE=dbrole; shift ;;
     --restore)    MODE=restore; [[ -n "${2:-}" ]] || die "--restore needs a backup file"
                   RESTORE_FILE=$(readlink -f -- "$2" 2>/dev/null || true); RESTORE_FILE=${RESTORE_FILE:-$2}; shift 2 ;;
     --backup)     MODE=backup; shift ;;
@@ -50,6 +53,9 @@ open-ctem installer
              [--out DIR]          Write the backup somewhere else.
   install.sh --upgrade            Back up, pull the latest code, rebuild, restart.
   install.sh --maintenance-setup  (Re)install the agent behind Admin > Maintenance.
+  install.sh --db-role            Move the app to its own ordinary database role (an install
+                                  from before 1.134.3 signs in as the database superuser).
+                                  Waits for running syncs, then stops the app for a moment.
 
 Unattended runs can set CTEM_BACKUP_PASSWORD and CTEM_RESTORE_CONFIRM=RESTORE.
 USAGE
@@ -69,6 +75,17 @@ if [[ "$MODE" == msetup ]]; then
   exit 0
 fi
 maintenance_lock
+
+# ── The app's own database role, on a server that is already running ──────────
+if [[ "$MODE" == dbrole ]]; then
+  [[ -f "$ENV_FILE" ]] || die "No install at ${INSTALL_DIR}."
+  # shellcheck source=scripts/installer/ops.sh
+  source "${INSTALL_DIR}/scripts/installer/ops.sh"
+  trap resume_beat EXIT
+  wait_idle 60 || die "Still busy after 60 minutes (${IDLE_BUSY}). Nothing was changed; run this again later."
+  switch_app_role || exit 1
+  exit 0
+fi
 
 # ── Backup ────────────────────────────────────────────────────────────────────
 if [[ "$MODE" == backup ]]; then
@@ -145,6 +162,14 @@ if [[ "$MODE" == upgrade ]]; then
   say "Pulling base images and rebuilding the app..."
   _compose pull --quiet --ignore-buildable
   _compose build --pull || die "Build failed. Still running ${PRE_REV:0:8}; code is at ${POST_REV:0:8}."
+  if ! app_role_in_use; then   # once: the app stops here anyway, so its tables change hands before it starts again
+    say "Giving the app its own database role..."
+    OLD_DB_URL=$(env_get DATABASE_URL)
+    _compose stop app worker worker-interactive beat </dev/null 2>/dev/null || true
+    _compose up -d db </dev/null >/dev/null 2>&1 || true
+    # in a subshell: a database that never answers ends this step, not the upgrade
+    ( ensure_app_role ) || warn "The app keeps its current database sign-in. Later:  sudo bash ${INSTALL_DIR}/install.sh --db-role"
+  fi
   say "Restarting services..."
   restart_app_services
   if ! wait_healthy 300; then
@@ -155,6 +180,7 @@ if [[ "$MODE" == upgrade ]]; then
     fi
     [[ "$BACK_REV" == "$PRE_REV" ]] || warn "${PRE_REV:0:8} can't read secrets this version has re-encrypted; rolling back to ${BACK_REV:0:8} instead."
     warn "App did not come up healthy. Rolling back code to ${BACK_REV:0:8}..."
+    [[ -z "${OLD_DB_URL:-}" ]] || env_set DATABASE_URL "$OLD_DB_URL" "$ENV_FILE"   # and the database sign-in it had
     git checkout "${BACK_REV}" -- .
     _compose build && restart_app_services
     die "Upgrade rolled back. Backup: ${BACKUP_FILE:-none}"
@@ -290,6 +316,8 @@ _compose pull --quiet --ignore-buildable </dev/null || die "Could not pull the c
 _compose build --pull --quiet </dev/null || die "Building the app image failed."
 say "Starting open-ctem..."
 apply_port_env
+_compose up -d db </dev/null || die "Could not start the database."
+ensure_app_role || die "Could not give the app its own database role. Check: docker compose -f ${COMPOSE_FILE} logs db"
 _compose up -d --remove-orphans </dev/null
 wait_healthy 300 || die "App did not respond. Check logs: docker compose -f ${COMPOSE_FILE} logs app"
 trust_local_proxy

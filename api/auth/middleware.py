@@ -163,7 +163,7 @@ async def _authenticate_api_token(raw_token: str, request: Request, db: AsyncSes
 
     # IP enforcement -- token only works from its registered addresses
     caller_ip = _client_ip(request)
-    if not _ip_allowed(caller_ip, api_token.allowed_ips or []):
+    if not _ip_allowed(caller_ip, api_token.allowed_ips or [], named=True):
         raise HTTPException(401, detail="Invalid API token")
 
     result2 = await db.execute(
@@ -190,8 +190,10 @@ async def _authenticate_api_token(raw_token: str, request: Request, db: AsyncSes
 DESK_ACCOUNT = "svc-idv-desk"   # api/routes/desk_admin.py
 
 
-def _ip_allowed(caller_ip: str, allowed: list[str]) -> bool:
-    """Check if caller_ip is in the allowed list (exact IPs or CIDR ranges)."""
+def _ip_allowed(caller_ip: str, allowed: list[str], named: bool = False) -> bool:
+    """Check if caller_ip is in the allowed list (exact IPs or CIDR ranges). named: an API token's list, where a range
+    wider than /16 (IPv4) or /48 (IPv6) no longer counts: the form refuses one, and one saved before it did (or
+    written into the table) is "from anywhere", which a token never is."""
     import ipaddress
     if not allowed:
         return False
@@ -199,13 +201,18 @@ def _ip_allowed(caller_ip: str, allowed: list[str]) -> bool:
         addr = ipaddress.ip_address(caller_ip)
     except ValueError:
         return False
+    addr = getattr(addr, "ipv4_mapped", None) or addr   # ::ffff:192.0.2.1 is 192.0.2.1
     for entry in allowed:
         try:
             if "/" in entry:
-                if addr in ipaddress.ip_network(entry, strict=False):
+                net = ipaddress.ip_network(entry, strict=False)
+                if named and net.prefixlen < (16 if net.version == 4 else 48):
+                    continue
+                if addr in net:
                     return True
             else:
-                if addr == ipaddress.ip_address(entry):
+                one = ipaddress.ip_address(entry)
+                if addr == (getattr(one, "ipv4_mapped", None) or one):
                     return True
         except ValueError:
             continue

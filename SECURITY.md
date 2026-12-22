@@ -31,4 +31,5 @@ belong with those vendors.
 
 Every release passes, before it ships: a secrets scan, static analysis (Bandit), a dependency audit (pip-audit), the
 SBOM check (both `sbom.cdx.json` and `sbom-collector.cdx.json` match what ships), and the full automated test suite.
-Base images are pinned to exact versions.
+Base images are pinned to exact versions. The app connects to its database as an ordinary role, not a superuser (an install from
+before 1.134.3: run `install.sh --db-role` once), and every container runs without the Linux capabilities it doesn't need.

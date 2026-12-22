@@ -137,9 +137,16 @@ async def update_prefs(
     """Merge preference changes into the user's ui_prefs store."""
     updates = body.model_dump(exclude_unset=True)
     if "email" in updates:
-        email_val = updates.pop("email")
-        current_user.email = email_val or None
-        current_user.email_hash = search_hash(email_val) if email_val else None
+        email_val = (updates.pop("email") or "").strip() or None
+        if email_val != (current_user.email or None):
+            from api.auth.role_grants import can
+            from api.models.settings import AuditLog
+            if can(current_user, "idv.approve"):   # their email is how CTEM knows a verification isn't their own
+                raise HTTPException(403, detail="Your account approves identity verifications, so an admin changes its email.")
+            current_user.email = email_val
+            current_user.email_hash = search_hash(email_val) if email_val else None
+            db.add(AuditLog(actor_user_id=str(current_user.id), actor_username=current_user.username, action="profile.email",
+                            resource_type="user", resource_id=str(current_user.id), detail="changed their own email"))
     prefs = {**(current_user.ui_prefs or {}), **updates}
     current_user.ui_prefs = prefs
     await db.commit()

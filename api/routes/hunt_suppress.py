@@ -124,6 +124,20 @@ async def suppress(source: str, index: int, body: SuppressBody, me: User = Depen
         wanted += [(s, h, x) for h in hosts for x in hashes]
     if len(wanted) > MAX_ENTRIES:
         raise HTTPException(422, detail=f"That makes {len(wanted)} entries; narrow it to {MAX_ENTRIES} or fewer (fewer hosts or no hash).")
+    # the same limits as accepting an alert on the Cyber Threats page: this is another way to the same list
+    from types import SimpleNamespace
+
+    from api.auth.role_grants import can
+    from api.routes.alert_allow import _guard
+    if not can(me, "threat.alerts"):
+        raise HTTPException(403, detail="Suppressing alerts needs access to Cyber Threats alerts.")
+    checked = set()
+    for s, host, sha in wanted:
+        shape = (s["detection"].lower(), s["source"], host, bool(s["process"]), bool(sha))
+        if shape not in checked:
+            checked.add(shape)
+            await _guard(SimpleNamespace(title=s["detection"], source=s["source"], hostname=host, process=s["process"], file=None,
+                                         sha256=sha, conditions=None, expires_on=body.expires_on, action="suppress", set_severity=None), me, db)
     have = {(r.title.lower(), r.source, (r.process or "").lower(), (r.parent or "").lower(), (r.hostname or "").lower(), r.sha256)
             for r in await active(db)}
     made = 0

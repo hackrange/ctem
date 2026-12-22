@@ -19,9 +19,11 @@ MAX_CELL = 1024
 MAX_XML = 1024 * 1024 * 1024     # uncompressed sheet, at most (streamed; a long blank run or MAX_ROWS ends it early)
 MAX_PARTS_XML = 128 * 1024 * 1024   # every other part (strings, styles, workbook) is read whole, so smaller
 MAX_RATIO = 200                  # zip bomb: uncompressed / compressed
+MAX_ROW_XML = 8 * 1024 * 1024    # one row of the sheet, at most (80 cells of 1,024 characters fit many times over)
 BLANK_RUN = 2000                 # this many empty rows in a row means the data is over
 _NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+_PKG = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _COL = re.compile(r"^([A-Z]{1,3})")
 
 
@@ -102,14 +104,13 @@ def _first_sheet(z: zipfile.ZipFile) -> str:
     names = set(z.namelist())
     rid = None
     with z.open(_member(z, "xl/workbook.xml")) as f:
-        for _, el in iterparse(f):
-            if el.tag == _NS + "sheet":
-                rid = el.get(_REL)
-                break
+        for el in _each(f, _NS + "sheet"):
+            rid = el.get(_REL)
+            break
     target = None
     if rid and "xl/_rels/workbook.xml.rels" in names:
         with z.open(_member(z, "xl/_rels/workbook.xml.rels")) as f:
-            for _, el in iterparse(f):
+            for el in _each(f, _PKG + "Relationship"):
                 if el.get("Id") == rid:
                     target = el.get("Target")
                     break
@@ -124,12 +125,10 @@ def _shared(z: zipfile.ZipFile) -> list[str]:
         return []
     out = []
     with z.open(_member(z, "xl/sharedStrings.xml")) as f:
-        for _, el in iterparse(f):
-            if el.tag == _NS + "si":
-                out.append(_clean("".join(t.text or "" for t in el.iter(_NS + "t"))))
-                el.clear()
-                if len(out) > 2_000_000:
-                    raise FileError("The XLSX file has too many strings.")
+        for el in _each(f, _NS + "si"):
+            out.append(_clean("".join(t.text or "" for t in el.iter(_NS + "t"))))
+            if len(out) > 2_000_000:
+                raise FileError("The XLSX file has too many strings.")
     return out
 
 
@@ -138,19 +137,14 @@ def _date_styles(z: zipfile.ZipFile) -> set[int]:
     if "xl/styles.xml" not in z.namelist():
         return set()
     builtin = {14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47}
-    custom, xfs, in_xfs = set(), [], False
+    custom, xfs = set(), []
     with z.open(_member(z, "xl/styles.xml")) as f:
-        for ev, el in iterparse(f, events=("start", "end")):
-            if ev == "start" and el.tag == _NS + "cellXfs":
-                in_xfs = True
-            elif ev == "end" and el.tag == _NS + "cellXfs":
-                in_xfs = False
-            elif ev == "end" and el.tag == _NS + "numFmt":
-                code = (el.get("formatCode") or "").lower()
-                if re.search(r"[dmy]", re.sub(r'"[^"]*"|\[[^]]*]', "", code)):
-                    custom.add(int(el.get("numFmtId") or -1))
-            elif ev == "end" and el.tag == _NS + "xf" and in_xfs:
-                xfs.append(int(el.get("numFmtId") or 0))
+        for el in _each(f, _NS + "numFmt"):
+            code = (el.get("formatCode") or "").lower()
+            if re.search(r"[dmy]", re.sub(r'"[^"]*"|\[[^]]*]', "", code)):
+                custom.add(int(el.get("numFmtId") or -1))
+    with z.open(_member(z, "xl/styles.xml")) as f:
+        xfs = [int(el.get("numFmtId") or 0) for el in _each(f, _NS + "xf", within=_NS + "cellXfs")]
     return {i for i, fmt in enumerate(xfs) if fmt in builtin or fmt in custom}
 
 
@@ -172,11 +166,8 @@ def _xlsx(data: bytes) -> list[list[str]]:
         try:
             sheet, strings, dates = _first_sheet(z), _shared(z), _date_styles(z)
             with z.open(_member(z, sheet, MAX_XML)) as f:
-                for _, el in iterparse(f):
-                    if el.tag != _NS + "row":
-                        continue
+                for el in _each(f, _NS + "row"):
                     row = _row(el, strings, dates)
-                    el.clear()
                     if any(row):
                         out.append(row)
                         blank = 0
@@ -191,6 +182,53 @@ def _xlsx(data: bytes) -> list[list[str]]:
         except Exception as e:  # noqa: BLE001 -- defusedxml refusals and broken XML read as one answer
             raise FileError("That isn't a readable XLSX file.") from e
     return out
+
+
+MAX_DEPTH = 32          # a sheet nests five deep
+MAX_OPEN = 60_000       # elements begun since the last thing finished (a row of 16,384 cells and their values)
+
+
+class _Metered:
+    """A part as the parser reads it, refusing to go more than MAX_ROW_XML past the last thing finished. Checked
+    on the read, since one endless cell value gives the parser nothing to hand back in between."""
+
+    def __init__(self, f):
+        self.f, self.pos, self.mark = f, 0, 0
+
+    def read(self, n: int = -1) -> bytes:
+        data = self.f.read(min(n, 65536) if n and n > 0 else 65536)
+        self.pos += len(data)
+        if self.pos - self.mark > MAX_ROW_XML:
+            raise FileError("The XLSX file has a row or entry too large to read.")
+        return data
+
+
+def _each(f, tag: str, within: str | None = None):
+    """Each finished <tag> of a part, with nothing else kept: whatever is done is dropped from the tree at once, and
+    nothing unfinished may run past MAX_ROW_XML, MAX_OPEN elements or MAX_DEPTH levels. So the tree in memory stays
+    small however the part is shaped (one row of millions of cells, tags nested without end, endless empty rows).
+    within: only those somewhere under that tag."""
+    src, stack, inside, begun = _Metered(f), [], 0, 0
+    for ev, el in iterparse(src, events=("start", "end")):
+        hit = el.tag == tag
+        if ev == "start":
+            stack.append(el)
+            inside += hit
+            begun += 1
+            if len(stack) > MAX_DEPTH or begun > MAX_OPEN:
+                raise FileError("The XLSX file has a row or entry too large to read.")
+            continue
+        stack.pop()
+        if hit:
+            inside -= 1
+        if inside:
+            continue   # part of one being read: it is handed over whole when it ends
+        if hit and (within is None or any(e.tag == within for e in stack)):
+            yield el
+        el.clear()
+        if stack:
+            stack[-1].clear()   # the parent forgets its finished children
+        src.mark, begun = src.pos, 0
 
 
 def _row(el, strings: list[str], dates: set[int]) -> list[str]:

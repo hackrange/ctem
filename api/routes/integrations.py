@@ -223,7 +223,8 @@ async def update_integration(
         existing = dict(cfg.config or {})
         # A saved secret is only reused for the same endpoint, so it can't be pointed at another server. Blank
         # and missing are the same (an empty form field).
-        norm = lambda v: "" if v in (None, False, "false", "0", 0) else str(v).strip().rstrip("/").lower()  # noqa: E731
+        # "false" and "0" typed as text are a change from blank: some settings were once read as on when not empty
+        norm = lambda v: "" if v is None or v is False or v == "" else str(v).strip().rstrip("/").lower()  # noqa: E731
         if "start_tls" in existing and "start_tls" not in body.config:   # set at creation, not on the form: an
             body.config["start_tls"] = existing["start_tls"]             # edit must never drop StartTLS
         # Every setting that says where requests (and so the saved secret) go, by name, whether sent, changed or
@@ -377,9 +378,12 @@ async def _collector_recent(cfg: IntegrationConfig, db: AsyncSession) -> bool:
 # extra_headers can carry an Authorization header (the AI connector merges it into requests), so it's a secret too
 _SECRET_RE = re.compile(r"(secret|passw|pass$|passphrase|token|api_?key|license_?key|private_?key|credential|headers)", re.I)
 # base_url, hec_url, console_host, vanity_domain, domain, instance_url, tenant_id...; not internal_domains (a list)
-_ENDPOINT_RE = re.compile(r"(^|_)(url|host|server|endpoint|domain|instance|tenant_id)$", re.I)
+# platform, fqdn: a vendor's own name for the host to call. Not a region or cloud picked from the vendor's fixed list
+# (aws_region, region, azure_cloud): those only ever lead to the vendor's own hosts
+_ENDPOINT_RE = re.compile(r"(^|_)(url|host|server|endpoint|domain|instance|tenant_id|platform|fqdn|pod|site)$", re.I)
 # ...and how they travel: a saved password must not be reused once it would go in the clear or to another port
-_TRANSPORT_RE = re.compile(r"^(port|ssl_mode|no_ssl|use_ssl|use_tls|start_tls|tls_skip_verify|allow_http)$")
+_TRANSPORT_RE = re.compile(r"(^|_)(port|security|ssl_mode|no_ssl|use_ssl|use_tls|start_tls|tls_skip_verify|verify|allow_http"
+                           r"|auth_mode|auth_style|openai_compat)$")
 
 
 def _mask_config(config: dict) -> dict:

@@ -136,7 +136,8 @@ BUILTIN: dict[str, frozenset[str]] = _builtin()
 WHOLE_FLEET = "devices.all"
 FLEET_WIDE: frozenset[str] = frozenset({
     "threat.alerts", "hunt.run", "hunt.advanced", "incident.work", "attack_paths.view", "identity.view",
-    "identity.triage", "cloud.view", "cloud.surface", "devices.assign", "assets.truncate"})
+    "identity.triage", "cloud.view", "cloud.surface", "devices.assign", "assets.truncate",
+    "exceptions.decide", "exceptions.rules"})   # deciding covers any device, and an exception can cover them all
 assert FLEET_WIDE <= PERMS.keys()
 assert all(WHOLE_FLEET in ks for ks in BUILTIN.values() if ks & FLEET_WIDE), "a built-in role holds fleet-wide data without devices.all"
 

@@ -12,7 +12,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -119,8 +119,11 @@ async def list_embeds(_: User = Depends(require("idv.embeds")), db: AsyncSession
 
 
 @router.post("/embeds", status_code=201)
-async def create_embed(body: NewEmbed, me: User = Depends(require("idv.embeds")), db: AsyncSession = Depends(get_session)):
+async def create_embed(body: NewEmbed, request: Request, me: User = Depends(require("idv.embeds")),
+                       db: AsyncSession = Depends(get_session)):
+    from api.auth import step_up
     from api.auth.account_seal import seal_token
+    step_up.require(request, me)   # a credential is being made: a person at a browser, just checked
     live = (await db.execute(select(func.count()).select_from(DeskEmbed).where(DeskEmbed.revoked_at.is_(None)))).scalar_one()
     if live >= 20:
         raise HTTPException(409, detail="That's twenty live embeds; revoke one you no longer use")

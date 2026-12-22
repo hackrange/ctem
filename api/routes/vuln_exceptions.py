@@ -205,8 +205,8 @@ def _after(touched: list[str], excs: list) -> None:
 
 
 async def _seen(db, u: User):
-    """Which exceptions someone who can't decide may read: their own, and those on a vulnerability that is on an asset
-    they can see. Rule exceptions name no vulnerability, so only their requester sees them."""
+    """Which exceptions someone who can't decide may read: their own, and those on a vulnerability on an asset they see
+    (not one carrying a Broad Exception request's answers, for someone who sees only some assets). Rule exceptions: own."""
     from api.auth.device_scope import device_scope
     from api.models.device import Device
     mine = VulnException.requested_by_id == str(u.id)
@@ -214,7 +214,7 @@ async def _seen(db, u: User):
         return mine
     access = await device_scope(u, db)
     on = select(Finding.id).join(Device, Device.id == Finding.device_id).where(Finding.vuln_id == VulnException.vuln_id,
-                                                                                *([access] if access is not None else []))
+                  *([access, VulnException.request_id.is_(None)] if access is not None else []))
     return or_(mine, on.correlate(VulnException).exists())
 
 
@@ -434,7 +434,7 @@ async def get_exception(exc_id: uuid.UUID, u: User = Depends(_requester), db: As
     _, tags = await _names(db, [exc])
     return {**_row(exc, hosts, tags, full=True), "can_decide": _decider(u),
             "can_cancel": exc.requested_by_id == str(u.id) and exc.status == ExceptionStatus.pending,
-            "can_ask_revoke": not _decider(u) and exc.status == ExceptionStatus.approved and vx.is_active(exc) and not exc.revoke_asked_at,
+            "can_ask_revoke": exc.requested_by_id == str(u.id) and not _decider(u) and exc.status == ExceptionStatus.approved and vx.is_active(exc) and not exc.revoke_asked_at,
             "request": await _request_ref(db, exc)}
 
 
@@ -454,7 +454,7 @@ async def _request_ref(db, exc: VulnException) -> dict | None:
 @router.post("/{exc_id}/ask-revoke")
 async def ask_revoke(exc_id: uuid.UUID, body: Decision, u: User = Depends(_requester), db: AsyncSession = Depends(get_session)):
     """Someone who can't revoke asks admin or cyber to end an exception early (it can't be changed once attested)."""
-    exc = await _own_or_decider(db, u, exc_id, read=True)
+    exc = await _own_or_decider(db, u, exc_id)   # their own: reading someone else's isn't standing to end it
     if exc.status != ExceptionStatus.approved or not vx.is_active(exc):
         return _refuse("Only an exception that is in effect can be ended early.")
     if exc.revoke_asked_at:

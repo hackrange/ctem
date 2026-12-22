@@ -97,7 +97,7 @@ def ai_facts(s: dict) -> dict:
     }
 
 
-async def gather(db, user, vuln_id) -> dict:
+async def gather(db, user, vuln_id, only: set[str] | None = None) -> dict:
     """The vulnerability and its open affected resources, through the page's own endpoints (404 when it can't see it)."""
     from api.routes.vulns import get_vuln, list_vuln_findings
     v = await get_vuln(vuln_id=vuln_id, current_user=user, db=db, tag=None, _sla=None)
@@ -108,4 +108,6 @@ async def gather(db, user, vuln_id) -> dict:
         rows += page["findings"]
         if len(page["findings"]) < PAGE:
             break
+    if only is not None:   # a request for chosen devices names only those
+        rows = [r for r in rows if str(r.get("device_id")) in only]
     return summarize(v, rows[:MAX_RESOURCES])

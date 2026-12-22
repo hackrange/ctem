@@ -19,6 +19,7 @@ from api.collector.profile import DEST_KEYS
 from api.collector.schemas import SecretsUpload
 from api.core.db import get_session
 from api.models.collector import CollectorEnrollment, CollectorProfile, CollectorSecret, CollectorToken
+from api.models.settings import AuditLog
 from api.models.user import User
 
 log = logging.getLogger("open-ctem.collector")
@@ -89,6 +90,12 @@ async def list_profiles(_: User = Depends(require("shippers.manage")), db: Async
     return {"shippers": [await _view(db, p) for p in profs]}
 
 
+def _audit(db: AsyncSession, user: User, action: str, prof: CollectorProfile, detail: str) -> None:
+    """Shippers hold credentials and feed the inventory, so who set one up, changed or removed it is on the record."""
+    db.add(AuditLog(actor_user_id=str(user.id), actor_username=user.username, action=f"shipper.{action}", resource_type="shipper",
+                    resource_id=str(prof.id)[:36], detail=f"{prof.name}: {detail}"[:1000]))
+
+
 @router.post("", status_code=201)
 async def create_profile(body: ProfileCreate, user: User = Depends(require("shippers.manage")), db: AsyncSession = Depends(get_session)):
     if (await db.execute(select(CollectorProfile).where(CollectorProfile.name == body.name))).scalars().first():
@@ -99,6 +106,8 @@ async def create_profile(body: ProfileCreate, user: User = Depends(require("ship
     await service.one_per_fleet(db, prof, modules)   # before anything is added, so a refusal leaves nothing behind
     db.add(prof)
     await service.save_profile_modules(db, prof, modules)
+    await db.flush()   # the profile's id
+    _audit(db, user, "create", prof, "created")
     await db.commit()
     log.info("shipper profile %s created by %s", prof.name, user.id)
     return await _view(db, prof)
@@ -123,6 +132,7 @@ async def update_profile(profile_id: str, body: ProfileUpdate, user: User = Depe
             await db.execute(delete(CollectorSecret).where(
                 CollectorSecret.profile_id == prof.id, CollectorSecret.kind.in_(dropped)))
         await service.save_profile_modules(db, prof, modules)
+    _audit(db, user, "update", prof, "schedule or modules changed")
     await db.commit()
     log.info("shipper profile %s updated by %s", prof.name, user.id)
     return await _view(db, prof)
@@ -134,6 +144,7 @@ async def set_secrets(profile_id: str, body: SecretsUpload, user: User = Depends
     """Envelopes sealed in the admin's browser. We check the shape and the key id, never the contents."""
     prof = await _profile(db, profile_id)
     n = await service.store_secrets(db, prof, await service.active_token(db, prof.id), body.secrets, user.username)
+    _audit(db, user, "secrets", prof, f"{n} sealed secret(s) stored")
     await db.commit()
     log.info("shipper %s: %d sealed secret(s) rotated by %s", prof.name, n, user.id)
     return {"stored": n}
@@ -151,6 +162,7 @@ async def profile_installer(profile_id: str, body: InstallerRequest, request: Re
     db.add(CollectorEnrollment(profile_id=prof.id, code_hash=ingest.hash_secret(code),
                                allowed_ips=body.allowed_cidrs or None, expires_at=ingest.enrollment_expiry(),
                                created_by=str(user.id)))
+    _audit(db, user, "installer", prof, "installer with an enrollment code issued")
     await db.commit()
     log.info("installer for shipper %s issued by %s", prof.name, user.id)
     return _script(render_installer(url, code, prof.name), f"open-ctem-shipper-{prof.name}.sh")
@@ -171,6 +183,7 @@ async def revoke_shipper(profile_id: str, user: User = Depends(require("shippers
         t.is_active = False
         from api.auth.account_seal import seal_collector
         seal_collector(t)
+    _audit(db, user, "revoke", prof, "credential revoked")
     await db.commit()
     log.info("shipper %s revoked by %s", prof.name, user.id)
     return {"revoked": True}
@@ -182,6 +195,7 @@ async def delete_profile(profile_id: str, user: User = Depends(require("shippers
     for model in (CollectorToken, CollectorSecret, CollectorEnrollment):
         await db.execute(delete(model).where(model.profile_id == prof.id))
     await db.delete(prof)
+    _audit(db, user, "delete", prof, "deleted with its credentials and secrets")
     await db.commit()
     log.info("shipper %s deleted by %s", prof.name, user.id)
     return {"deleted": True}

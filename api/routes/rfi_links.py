@@ -1,10 +1,11 @@
 """Requests for information sent as links: made, listed, read and withdrawn by people signed in to CTEM.
 
 Making a link needs permission to change vulnerabilities; reading the links and their answers needs the vulnerability's
-page (vulns.view and the same asset scope: get_vuln answers 404 when it can't be seen). The key is shown once, when the
+page (vulns.view, get_vuln answers 404 when it can't be seen) and, for someone who sees only some assets, every
+resource the link covers (broad_exception.readable; the same 404). The key is shown once, when the
 link is made; the link is found by the key's hash and the key itself is kept only encrypted, so people who may send
 links can send the same one again (emailed or copied, audited) while it is open. The form a link shows is fixed then
-(api/core/rfi_form.py). /api/v1/rfi-links lists every link on the vulnerabilities this person can see."""
+(api/core/rfi_form.py). /api/v1/rfi-links lists every link this person may read."""
 from __future__ import annotations
 
 import asyncio
@@ -131,7 +132,8 @@ async def _mine(db: AsyncSession, me: User, link_id: uuid.UUID) -> RfiLink:
     if x is None:
         raise HTTPException(404)
     await get_vuln(vuln_id=uuid.UUID(x.vuln_id), current_user=me, db=db, tag=None, _sla=None)
-    if _draft_hidden(x, me):
+    from api.core.broad_exception import readable
+    if _draft_hidden(x, me) or x.id not in await readable(db, me, [x]):
         raise HTTPException(404)
     return x
 
@@ -142,7 +144,9 @@ async def list_links(vuln_id: uuid.UUID, me: User = Depends(require("vulns.view"
     await get_vuln(vuln_id=vuln_id, current_user=me, db=db, tag=None, _sla=None)
     rows = (await db.execute(select(RfiLink).where(RfiLink.vuln_id == str(vuln_id)).order_by(RfiLink.created_at.desc()).limit(100))).scalars().all()
     from api.auth.role_grants import can
-    return {"links": [{**_row(x), "mine": x.owner_id == str(me.id)} for x in rows if not _draft_hidden(x, me)],
+    from api.core.broad_exception import readable
+    ok = await readable(db, me, rows)
+    return {"links": [{**_row(x), "mine": x.owner_id == str(me.id)} for x in rows if x.id in ok and not _draft_hidden(x, me)],
             "can_send": can(me, "vulns.update")}
 
 
@@ -169,10 +173,12 @@ async def all_links(me: User = Depends(require("vulns.view")), db: AsyncSession 
         seen = select(Finding.id).join(Device, Device.id == Finding.device_id).where(Finding.vuln_id == Vulnerability.id, access)
         stmt = stmt.where(or_(Vulnerability.domain.not_in(_PRIVATE_DOMAINS), seen.correlate(Vulnerability).exists()))
     rows = (await db.execute(stmt.limit(5000))).all()
+    from api.core.broad_exception import readable
+    ok = await readable(db, me, [x for x, _, _ in rows])
     needle = (q or "").strip().lower()
     out, counts = [], dict.fromkeys(_STATES, 0)
     for x, cve, title in rows:
-        if _draft_hidden(x, me):
+        if x.id not in ok or _draft_hidden(x, me):
             continue
         r = {**_row(x), "vuln": " ".join(v for v in (cve, (title or "")[:200]) if v), "mine": x.owner_id == str(me.id)}
         counts[r["state"]] += 1

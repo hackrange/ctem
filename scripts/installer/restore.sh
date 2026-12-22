@@ -238,6 +238,8 @@ do_restore() {
   _compose up -d db redis </dev/null || die "Could not start the database."
   wait_db "$(env_get DB_USER)"
   _load_database "$file"
+  # a restored database belongs to the account that loaded it; the app gets its own role back before it starts
+  ensure_app_role || die "Could not give the app its own database role. Fix the cause and run the restore again."
   if grep -q '"volumes/app_uploads.tar"' "$RESTORE_TMP/manifest.json"; then
     _load_uploads "$file"
   fi

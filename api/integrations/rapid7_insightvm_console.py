@@ -40,7 +40,8 @@ class ConsoleMixin:
 
     def _console_client(self):
         # Consoles ship with self-signed certs; opt out of verification only when asked
-        return safe_client(verify=not self.config.get("tls_skip_verify"))
+        skip = str(self.config.get("tls_skip_verify") or "").lower() in ("true", "1", "yes", "on")   # "false" is not yes
+        return safe_client(verify=not skip)
 
     async def _console_test(self) -> bool:
         try:

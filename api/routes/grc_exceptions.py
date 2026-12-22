@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,8 +26,8 @@ async def list_exceptions(
     _: User = Depends(require("grc.view")),
     db: AsyncSession = Depends(get_session),
     include_expired: bool = False,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0, le=1_000_000),
 ):
     from api.models.risk import RiskException
     from sqlalchemy import func
@@ -61,6 +61,12 @@ async def list_exceptions(
         ],
         "total": total,
     }
+
+
+def _audit(db, user: User, action: str, exc, detail: str) -> None:
+    from api.models.settings import AuditLog
+    db.add(AuditLog(actor_user_id=str(user.id), actor_username=user.username, action=action, resource_type="grc_exception",
+                    resource_id=str(exc.id), detail=f"{exc.cve_id or exc.finding_id or 'exception'}: {detail}"[:300]))
 
 
 @router.post("/exceptions")
@@ -99,6 +105,8 @@ async def create_exception(
         is_permanent=body.is_permanent,
     )
     db.add(exc)
+    await db.flush()
+    _audit(db, current_user, "grc_exception.create", exc, "permanent" if exc.is_permanent else f"until {exc.expires_at:%Y-%m-%d}")
     await db.commit()
     return {"id": str(exc.id), "created": True}
 
@@ -106,7 +114,7 @@ async def create_exception(
 @router.delete("/exceptions/{exception_id}")
 async def revoke_exception(
     exception_id: str,
-    _: User = Depends(require("grc.exceptions")),
+    current_user: User = Depends(require("grc.exceptions")),
     db: AsyncSession = Depends(get_session),
 ):
     from api.models.risk import RiskException
@@ -121,6 +129,7 @@ async def revoke_exception(
         raise HTTPException(404)
 
     exc.is_active = False
+    _audit(db, current_user, "grc_exception.revoke", exc, "revoked")
     await db.commit()
     return {"revoked": True}
 

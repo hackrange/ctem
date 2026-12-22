@@ -1,5 +1,6 @@
-// Admin > Users: the "confirm it's you" step-up before granting admin, setting another account's password, or
-// replacing or removing its authenticator. Same check (and the same 10-minute pass) as Admin > Maintenance.
+// The "confirm it's you" step-up (partials/step_up.html): Admin > Users, API tokens and Single sign-on ask for it
+// before changes that decide who can sign in or what a credential can do. Same check (and the same 10-minute pass)
+// as Admin > Maintenance.
 window.AdminStepUp = (() => {
   const $ = id => document.getElementById(id);
   const show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
@@ -46,5 +47,14 @@ window.AdminStepUp = (() => {
       $(id).addEventListener('keydown', e => { if (e.key === 'Enter') confirm(); });
     }
   });
-  return { ask };
+  // fetch that asks once when the server wants the check, then sends the same request again
+  async function stepFetch(url, opts, retried) {
+    const res = await fetch(url, opts);
+    if (res.status === 403 && res.headers.get('X-Step-Up') === 'required' && !retried) {
+      await ask((res.headers.get('X-Step-Up-Needs') || 'password').split(','));
+      return stepFetch(url, opts, true);
+    }
+    return res;
+  }
+  return { ask, fetch: stepFetch };
 })();

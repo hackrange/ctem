@@ -71,6 +71,9 @@ async def _get(db: AsyncSession, me: User, req_id: uuid.UUID, edit: bool = False
             raise HTTPException(404)
         for vid in x.vuln_ids or [x.vuln_id]:
             await get_vuln(vuln_id=uuid.UUID(vid), current_user=me, db=db, tag=None, _sla=None)
+        from api.core.broad_exception import readable
+        if x.id not in await readable(db, me, [x]):
+            raise HTTPException(404)
     if edit:
         if not mine:
             raise HTTPException(404)

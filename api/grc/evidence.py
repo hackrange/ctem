@@ -42,6 +42,8 @@ async def run_check(db: AsyncSession, check: Check, params: dict) -> dict:
     from api.core import sla
     await sla.load(db)   # an SLA change makes a new cache key
     key = _cache_key(check, check.parse(params))
+    if not standard(check, params):   # never cached either: its key could be the standard run's, and it isn't one
+        return (await evaluate(db, check, params))[0]
     try:
         r = await _redis()
         hit = await r.get(key)
@@ -59,6 +61,13 @@ async def run_check(db: AsyncSession, check: Check, params: dict) -> dict:
     except Exception:
         log.debug("check cache unavailable")
     return body
+
+
+def standard(check: Check, params: dict) -> bool:
+    """Measured at the check's own thresholds (with any rule's). Only those runs are kept as evidence (the latest
+    result, the history): a run with thresholds the caller chose, even ones equal to the defaults a rule has since
+    moved, is answered and forgotten, so no reader can pass or fail a check by asking."""
+    return not params
 
 
 async def record(db: AsyncSession, body: dict) -> None:

@@ -35,8 +35,8 @@ async def list_itdr_threats(
     status: ItdrAlertStatus | None = None,
     source: str | None = None,
     threat_type: str | None = None,
-    limit: int = Query(50, le=200),
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=1_000_000),
 ):
     """Active ITDR threat alerts from Grip Security (and future identity sources)."""
     q = select(IdentityThreat).order_by(IdentityThreat.detected_at.desc())
@@ -103,8 +103,8 @@ async def list_posture_findings(
     db: AsyncSession = Depends(get_session),
     severity: str | None = None,
     resolved: bool = False,
-    limit: int = Query(50, le=200),
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=1_000_000),
 ):
     """Identity posture findings (MFA gaps, excessive OAuth, dormant admins, etc.)."""
     q = select(PostureFinding).where(PostureFinding.is_resolved == resolved).order_by(
@@ -150,8 +150,8 @@ async def list_saas_apps(
     app_type: Literal["all", "shadow_saas", "shadow_ai", "ai_agent"] = "all",
     sanctioned: bool | None = None,
     risk_level: str | None = None,
-    limit: int = Query(50, le=200),
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=1_000_000),
 ):
     """
     Discovered SaaS applications from Grip Security.
@@ -227,8 +227,8 @@ async def list_identity_scores(
     _: User = Depends(require("identity.view")),
     db: AsyncSession = Depends(get_session),
     min_score: float = 0,
-    limit: int = Query(50, le=200),
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=1_000_000),
 ):
     """Per-identity composite risk scores, highest risk first."""
     q = (

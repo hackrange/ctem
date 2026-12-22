@@ -435,7 +435,8 @@ async function deleteUser(id, username) {
 
 async function toggleUser(id, username, isActive) {
   if (!confirm(`${isActive ? 'Deactivate' : 'Activate'} user ${username}?`)) return;
-  await fetchJson(`${API}/admin/users/${id}/toggle`, { method: 'PATCH' });
+  try { await fetchJson(`${API}/admin/users/${id}/toggle`, { method: 'PATCH' }); }
+  catch (e) { toast(e.message, 'error'); return; }
   loadUsers();
 }
 

@@ -73,10 +73,12 @@ async def check_report(check_type: str, request: Request, format: str = "csv", m
     if not 1 <= max_rows <= _REPORT_MAX:
         raise HTTPException(400, detail=f"max_rows must be between 1 and {_REPORT_MAX}")
     try:
-        body, outcome = await evaluate(db, check, _thresholds(request), detail=True)
+        asked = _thresholds(request)
+        body, outcome = await evaluate(db, check, asked, detail=True)
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from None
-    await evidence.record(db, body)
+    if evidence.standard(check, asked):   # a report at someone's own thresholds isn't this check's evidence
+        await evidence.record(db, body)
     instance = get_settings().public_url or "open-ctem"
     payload, media = evidence.render(body, outcome, format, instance, max_rows)
     headers = evidence.signature_headers(await evidence.signing_key(db), payload)

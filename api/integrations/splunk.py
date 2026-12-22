@@ -19,7 +19,7 @@ _PARTIAL = re.compile(r"auto-?finaliz|finalized|auto-?cancel|results (might|may)
 def legacy_ssl_mode(config: dict) -> str:
     """What an integration with no ssl_mode gets: http for an http:// URL, otherwise verified HTTPS. A
     self-signed Splunk fails with a clear error until "HTTPS (skip verify)" is picked explicitly."""
-    if str(config.get("base_url", "")).startswith("http://") or config.get("no_ssl"):
+    if str(config.get("base_url", "")).startswith("http://") or str(config.get("no_ssl") or "").lower() in ("true", "1", "yes", "on"):
         return "http"
     return "https"
 

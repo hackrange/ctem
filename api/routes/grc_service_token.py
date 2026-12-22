@@ -81,6 +81,8 @@ async def _service_user(db: AsyncSession) -> User:
 @router.post("/fairtprm-token", status_code=201)
 async def issue_fairtprm_token(body: ServiceTokenRequest, request: Request,
                                admin: User = Depends(require("grc.settings")), db: AsyncSession = Depends(get_session)):
+    from api.auth import step_up
+    step_up.require(request, admin)   # a credential is being made: a person at a browser, just checked
     user = await _service_user(db)
     for old in (await db.execute(select(ApiToken).where(ApiToken.user_id == str(user.id),
                                                          ApiToken.is_active == True))).scalars():  # noqa: E712

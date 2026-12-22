@@ -285,7 +285,13 @@ def _enroll_view(secret: str, username: str) -> dict:
     return {"secret": secret, "qr_png": local.qr_png_b64(local.totp_provisioning_uri(secret, username))}
 
 
-@router.get("/auth/logout")
+@router.get("/auth/logout", include_in_schema=False)
+async def logout_link():
+    """Signing out is a POST (the Sign out button), so a link or image on another site can't sign anyone out."""
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post("/auth/logout")
 async def logout(request: Request, db: AsyncSession = Depends(get_session)):
     from api.auth import sessions
     uid = request.session.get("user_id") if request.session.get("access_token") else None

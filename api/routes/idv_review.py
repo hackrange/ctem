@@ -67,7 +67,9 @@ async def _connector(db: AsyncSession, r: IdvRequest, need_actions: bool = True)
 
 def _same_person(me: User, person: User | None, r) -> bool:
     """Whether the approver is the person the request verifies. A sign-in account and the directory person it belongs
-    to are often two rows, so they match on the same row, Okta id, email or UPN (keyed hashes), any one of them."""
+    to are often two rows, so they match on the same row, username, Okta id, email or UPN (keyed hashes), any one."""
+    if person is not None and getattr(me, "username", None) and (getattr(person, "username", None) or "").lower() == me.username.lower():
+        return True
     if person is None:
         return bool(r.okta_id and me.okta_id and r.okta_id == me.okta_id)
     if person.id == me.id:
@@ -101,8 +103,14 @@ async def review(request_id: uuid.UUID, body: Review, me: User = Depends(approve
     person = await db.get(User, r.user_id) if r.user_id else None
     if r.state != "review" and not unproven(r, person):
         raise HTTPException(409, detail="Only a request waiting for review can be approved or declined")
+    if not (me.email_hash or me.upn_hash or me.okta_id):   # nothing to tell this approver from the person by
+        raise HTTPException(409, detail="Your account has no email on file, so CTEM can't tell that this isn't your own "
+                                        "verification. Ask an admin to add your email, then try again.")
     if _same_person(me, person, r):   # nobody decides their own verification
         raise HTTPException(403, detail="Another approver has to decide your own verification")
+    if approve and person is None:   # nobody to compare the approver with, so it could be their own
+        raise HTTPException(409, detail="This check isn't matched to a person in the directory yet, so it can't be approved. "
+                                        "It is matched at the next sync; you can decline it now.")
     conn = await _connector(db, r)
     try:
         status = await conn.review(r.inquiry_id, approve, f"CTEM ({me.username}): {reasons[body.reason]}. {body.note}")
@@ -136,6 +144,8 @@ async def revoke(user_id: uuid.UUID, body: Revoke, me: User = Depends(approver),
     person = (await db.execute(select(User).where(User.id == str(user_id)).with_for_update())).scalar_one_or_none()
     if person is None or not (await db.execute(select(IdvRequest.id).where(IdvRequest.user_id == person.id).limit(1))).first():
         raise HTTPException(404)   # the same for nobody and for someone with no verification
+    if _same_person(me, person, person):   # nor end, expire or re-send their own
+        raise HTTPException(403, detail="Another approver has to decide your own verification")
     now = datetime.now(timezone.utc)
     person.idv_revoked_at, person.idv_revoked_kind = now, body.mode
     approved = [] if body.mode == "expire" else (await db.execute(

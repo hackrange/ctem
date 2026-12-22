@@ -5,9 +5,9 @@
     window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}); });
   }
   // Signing out also clears what the app kept on this device
-  document.addEventListener('click', e => {
-    const a = e.target.closest && e.target.closest('a[href="/auth/logout"]');
-    if (a && window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))).catch(() => {});
+  document.addEventListener('submit', e => {
+    const f = e.target && e.target.id === 'signout-form';
+    if (f && window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))).catch(() => {});
   });
 
   document.addEventListener('DOMContentLoaded', () => {

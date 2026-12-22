@@ -21,7 +21,7 @@ def _on(v) -> bool:
 def tls_mode(config: dict) -> tuple[bool, bool]:
     """(LDAPS, StartTLS). The UI sends use_tls, some configs use use_ssl. New integrations are saved with
     start_tls on unless LDAPS was picked (api/routes/integrations.py); older ones without it stay as saved."""
-    use_ssl = _on(config.get("use_ssl", config.get("use_tls", False)))
+    use_ssl = _on(config.get("use_ssl")) or _on(config.get("use_tls"))   # either name turns it on; neither turns the other off
     return use_ssl, not use_ssl and _on(config.get("start_tls"))
 
 

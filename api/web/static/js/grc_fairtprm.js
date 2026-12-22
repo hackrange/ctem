@@ -183,7 +183,7 @@
     err.style.display = 'none';
     const ips = document.getElementById('ftok-ips').value.split(',').map(s => s.trim()).filter(Boolean);
     try {
-      const res = await fetch('/api/v1/grc/fairtprm-token', {
+      const res = await AdminStepUp.fetch('/api/v1/grc/fairtprm-token', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ allowed_ips: ips }),
       });

@@ -173,7 +173,7 @@
     const form = (kind, sel, label, cls) => `${sel}<textarea id="idv-${kind}-note" class="form-input" rows="2" maxlength="500" placeholder="Note: what you checked (kept in the audit log, sent to Persona)" style="width:100%;margin-top:6px"></textarea>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">${label}</div><p id="idv-${kind}-msg" class="text-sm" role="status" style="min-height:1.2em;margin:4px 0 0"></p>`;
     if (d.can.review) out += h('Decision') + form('review', select('idv-review-reason', d.reasons, [['Approve because', 'approve', 'approve'], ['Decline because', 'decline', 'decline']]),
-      `<button type="button" class="btn btn--ghost btn--sm" data-decide="decline">Decline</button><button type="button" class="btn btn--primary btn--sm" data-decide="approve">Approve</button>`);
+      `<button type="button" class="btn btn--ghost btn--sm" data-decide="decline">Decline</button>${d.can.approve === false ? '<span class="text-sm text-muted">Not matched to a person yet: it can be declined, or approved after the next sync.</span>' : '<button type="button" class="btn btn--primary btn--sm" data-decide="approve">Approve</button>'}`);
     if (d.can.revoke) out += h('Require a new verification') + `<p class="text-sm" style="margin:0 0 6px;color:var(--severity-high)">Either one removes the person's IDV badge
       and they must verify again with <b>a government ID and a selfie</b> (a selfie-only re-check won't do); you can send them the link in the same step.
       <b>Expire</b> when it's no longer enough: their next ID-and-selfie pass restores the badge. <b>Revoke</b> when something is wrong with it:

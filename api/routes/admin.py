@@ -37,8 +37,8 @@ async def list_users(
     db: AsyncSession = Depends(get_session),
     q: str | None = Query(None, description="Username prefix search"),
     cursor: str | None = None,
-    limit: int = Query(50, le=200),
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=1_000_000),
 ):
     # Only accounts that sign in to CTEM; people discovered in AD/LDAP are at /api/v1/directory/users
     stmt = (select(User).options(selectinload(User.roles)).where(ctem_account())
@@ -106,6 +106,7 @@ async def create_user(
 @router.patch("/users/{user_id}/toggle")
 async def toggle_user_active(
     user_id: uuid.UUID,
+    request: Request,
     admin: User = Depends(require("admin.users")),
     db: AsyncSession = Depends(get_session),
 ):
@@ -117,6 +118,8 @@ async def toggle_user_active(
     if user is None:
         raise HTTPException(404)
     roles = await account_seal.checked(db, user)
+    if "admin" in roles:   # a borrowed session can't switch the other admins off, or a retired one back on
+        step_up.require(request, admin)
     user.is_active = not user.is_active
     await account_seal.reseal(db, user, roles)
     action = "activate_user" if user.is_active else "deactivate_user"
@@ -137,7 +140,7 @@ async def update_user_roles(
     if user is None:
         raise HTTPException(404)
     await _require_roles_exist(body.roles, db)
-    if "admin" in body.roles and "admin" not in user.role_names:
+    if ("admin" in body.roles) != ("admin" in user.role_names):   # giving admin, or taking it from someone
         step_up.require(request, admin)
     await account_seal.checked(db, user)
     # Remove old roles, assign new
@@ -167,7 +170,12 @@ async def update_user(
     if body.password:
         step_up.require(request, admin)
         roles = await account_seal.checked(db, user)   # before anything here changes the row
-    if body.email is not None:
+    if body.email is not None and (body.email or None) != (user.email or None):
+        from api.auth.role_grants import can
+        if user.id == admin.id and can(admin, "idv.approve"):   # the same rule as their profile page
+            raise HTTPException(403, detail="Your account approves identity verifications, so another admin changes its email.")
+        db.add(AuditLog(actor_user_id=str(admin.id), actor_username=admin.username, action="user.email", resource_type="user",
+                        resource_id=str(user.id), detail=f"changed the email of {user.username}"))
         user.email = body.email if body.email else None  # EncryptedString encrypts on write
         user.email_hash = _search_hash(body.email) if body.email else None
     if body.password:   # and whoever was signed in as them is signed out
@@ -227,6 +235,7 @@ async def admin_remove_totp(
 @router.delete("/users/{user_id}")
 async def delete_user(
     user_id: uuid.UUID,
+    request: Request,
     admin: User = Depends(require("admin.users")),
     db: AsyncSession = Depends(get_session),
 ):
@@ -236,6 +245,9 @@ async def delete_user(
         raise HTTPException(404)
     if str(user.id) == str(admin.id):
         raise HTTPException(400, detail="Cannot delete yourself")
+    await db.refresh(user, attribute_names=["roles"])
+    if "admin" in account_seal.loaded_roles(user):
+        step_up.require(request, admin)
     await db.delete(user)
     await db.commit()
     await _audit(admin, "delete_user", "user", str(user_id), f"Deleted {user.username}", db)
@@ -251,7 +263,7 @@ async def get_audit_log(
     _: User = Depends(require("admin.audit")),
     db: AsyncSession = Depends(get_session),
     cursor: str | None = None,
-    limit: int = Query(100, le=500),
+    limit: int = Query(100, ge=1, le=500),
 ):
     # Cursor is "<created_at>|<id>" of the last row shown: page by time, ties broken by id
     stmt = select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(limit + 1)
@@ -373,7 +385,12 @@ async def set_branding(
     from api.models.settings import AppSetting
     pairs = {k: v for k, v in body.model_dump().items() if k in _BRAND_KEYS and v is not None}
     from api.core.branding_image import icon_bytes, real_image
+    import re
     for k in ("logo_url", "login_logo_url"):
+        if pairs.get(k) and not re.match(_LOGO, pairs[k]):   # a path saved before this rule is kept, not newly set
+            had = (await db.execute(select(AppSetting.value).where(AppSetting.key == f"brand.{k}"))).scalar_one_or_none()
+            if pairs[k] != had:
+                raise HTTPException(422, "A logo is an image under /static/ or an uploaded image")
         if pairs.get(k, "").startswith("data:") and not real_image(pairs[k]):
             raise HTTPException(422, "A logo must be a real PNG, JPEG, WebP or GIF image under 512 KB")
     if pairs.get("favicon_url") and not icon_bytes(pairs["favicon_url"]):
@@ -409,6 +426,11 @@ async def reset_branding(
     await db.commit()
     await _audit(admin, "reset_branding", "system", "branding", "Reset to defaults", db)
     return {"reset": True}
+
+
+# a logo newly set: an image under /static/ or an inline image, never another page of this site (/auth/..., //host/...)
+_LOGO = (r"^(|/static/([A-Za-z0-9_~-][A-Za-z0-9._~-]*/)*[A-Za-z0-9_~-][A-Za-z0-9._~-]*\.(png|jpe?g|gif|webp|svg)"
+         r"|data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+)$")
 
 
 class BrandingRequest(BaseModel):

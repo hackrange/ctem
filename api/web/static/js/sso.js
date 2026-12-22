@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
 
   async function call(method, body, path = '') {
-    const res = await fetch(API + path, {
+    const res = await AdminStepUp.fetch(API + path, {
       method, headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });

@@ -145,6 +145,6 @@ async def one_request(request_id: uuid.UUID, me: User = Depends(require_idv_view
                               "department": person.department} if person is not None else None,
             "history": history,
             "can": {"review": approver and (r.state == "review" or unproven(r, person)), "revoke": approver and person is not None and person.idv_verified_at is not None,
-                    "names": approver},
+                    "names": approver, "approve": person is not None},   # nobody to compare the approver with: decline only
             "reasons": {"approve": APPROVE_REASONS, "decline": DECLINE_REASONS, "revoke": REVOKE_REASONS,
                         "expire": EXPIRE_REASONS} if approver else None}

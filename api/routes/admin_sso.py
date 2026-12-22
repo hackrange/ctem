@@ -54,7 +54,10 @@ async def _app_name(db: AsyncSession) -> str:
 
 
 @router.put("")
-async def save_sso(body: dict, admin: User = Depends(require("admin.settings")), db: AsyncSession = Depends(get_session)):
+async def save_sso(body: dict, request: Request, admin: User = Depends(require("admin.settings")),
+                   db: AsyncSession = Depends(get_session)):
+    from api.auth import step_up
+    step_up.require(request, admin)   # who may sign in, and through whose identity provider
     existing = await sso_config.load_raw(db)
     try:
         clean = sso_config.validate(body, existing, set(await _roles(db)))

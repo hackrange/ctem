@@ -239,5 +239,6 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 <script src="{{ static('js/grc_tests.js') }}"></script>
+{% if 'admin' in user.role_names %}{% include 'partials/step_up.html' %}{% endif %}
 <script src="{{ static('js/grc_fairtprm.js') }}"></script>
 {% endblock %}

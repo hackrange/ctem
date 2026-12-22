@@ -50,6 +50,9 @@ async def create_ticket(
         method=body.method,
         created_by=current_user.id,
     ))
+    from api.models.settings import AuditLog
+    db.add(AuditLog(actor_user_id=str(current_user.id), actor_username=current_user.username, action="ticket.create",
+                    resource_type="finding", resource_id=str(finding.id), detail=f"{body.method}: {ticket_info.get('number') or 'sent'}"[:300]))
     await db.commit()
 
     return {"created": True, **ticket_info}

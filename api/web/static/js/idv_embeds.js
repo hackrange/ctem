@@ -8,7 +8,7 @@
   let dlg;
 
   async function call(url, opts = {}) {
-    const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, ...opts });
+    const r = await AdminStepUp.fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, ...opts });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
       const det = Array.isArray(d.detail) ? d.detail.map(x => String(x.msg || '').replace(/^Value error, /, '')).join('; ') : d.detail;

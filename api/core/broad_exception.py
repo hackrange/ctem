@@ -43,6 +43,24 @@ async def visible_devices(db: AsyncSession, user, vuln_id: str) -> list[str]:
     return list(dict.fromkeys(str(r[0]) for r in (await db.execute(stmt.limit(5000))).all()))
 
 
+async def readable(db: AsyncSession, me, rows: list[RfiLink]) -> set[str]:
+    """Which of these requests this person may read. A request names its resources, carries the owner's answers and
+    who attested, so seeing the vulnerability isn't enough: someone who sees only some assets reads the ones they
+    made, and the ones where every resource it covers is theirs to see (none recorded, or one since gone: not theirs)."""
+    from api.auth.device_scope import device_scope
+    from api.models.device import Device
+    access = await device_scope(me, db)
+    if access is None:
+        return {x.id for x in rows}
+    uid = str(me.id)
+    covers = {x.id: {d for devs in (x.device_map or {}).values() for d in devs or []}
+              for x in rows if uid not in (x.created_by, x.owner_id)}
+    wanted, seen = sorted(set().union(*covers.values())) if covers else [], set()
+    for i in range(0, len(wanted), 5000):
+        seen |= {str(r[0]) for r in (await db.execute(select(Device.id).where(Device.id.in_(wanted[i:i + 5000]), access))).all()}
+    return {x.id for x in rows if x.id not in covers or (covers[x.id] and covers[x.id] <= seen)}
+
+
 async def build(db: AsyncSession, me, vuln_ids: list, *, kind: str, recipient: str = "", days: int = REQUEST_DAYS,
                 device_ids: list[str] | None = None) -> tuple[RfiLink, str]:
     """A new request (not committed) and its key. 404 (from gather) for a vulnerability this person can't see."""
@@ -55,7 +73,8 @@ async def build(db: AsyncSession, me, vuln_ids: list, *, kind: str, recipient: s
     ids = list(dict.fromkeys(str(v) for v in vuln_ids))[:MAX_VULNS]
     first, more, devmap = None, [], {}
     for vid in ids:
-        s = await gather(db, me, vid)   # 404 unless this person can see it; only the resources they can see
+        # 404 unless this person can see it; only the resources they can see, and of those only the chosen ones
+        s = await gather(db, me, vid, {str(d) for d in device_ids} if device_ids is not None else None)
         devs = await visible_devices(db, me, vid)
         if device_ids is not None:   # chosen on the vulnerability's page: only those, and only ones that have it
             wanted = {str(d) for d in device_ids}

@@ -100,6 +100,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{% include 'partials/step_up.html' %}
 <script>
 const API = '/api/v1';
 let _editTokenId = null;
@@ -120,7 +121,7 @@ async function loadTokens() {
           <div style="font-weight:600">${esc(t.name)}</div>
           ${t.description ? `<div class="text-muted text-sm">${esc(t.description)}</div>` : ''}
         </td>
-        <td class="text-mono text-sm">${(t.allowed_ips || []).map(esc).join(', ') || '<span class="text-muted">none</span>'}</td>
+        <td class="text-mono text-sm">${(t.allowed_ips || []).map(esc).join(', ') || '<span class="text-muted">none</span>'}${(t.ignored_ips || []).length ? `<div class="text-sm" style="color:var(--critical,#c0392b)">Too wide, no longer honored: ${t.ignored_ips.map(esc).join(', ')}. Edit IPs to name the addresses.</div>` : ''}</td>
         <td class="text-sm">${t.rate_limit_per_minute ? t.rate_limit_per_minute + ' req/min' : '<span class="text-muted">global</span>'}</td>
         <td class="text-muted text-sm">${t.last_used ? new Date(t.last_used).toLocaleString() : 'Never'}</td>
         <td class="text-mono text-sm">${esc(t.last_used_ip) || '--'}</td>
@@ -174,7 +175,7 @@ async function createToken() {
   btn.textContent = 'Creating...';
 
   try {
-    const res = await fetch(`${API}/tokens`, {
+    const res = await AdminStepUp.fetch(`${API}/tokens`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, allowed_ips, description, rate_limit_per_minute, owner_username, expires_in_days }),
@@ -214,7 +215,7 @@ async function saveIps() {
   const ips = document.getElementById('update-ips').value.split('\n').map(s => s.trim()).filter(Boolean);
   if (!ips.length) { toast('Enter at least one IP address or range', 'error'); return; }
   try {
-    const res = await fetch(`${API}/tokens/${encodeURIComponent(_editTokenId)}/ips`, {
+    const res = await AdminStepUp.fetch(`${API}/tokens/${encodeURIComponent(_editTokenId)}/ips`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ allowed_ips: ips }),

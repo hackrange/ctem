@@ -4,14 +4,15 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from api.auth.device_scope import device_scope
+from api.auth.middleware import _client_ip
 from api.auth.rbac import require
 from api.core.csv_export import csv_paged_response
 from api.core.db import get_session
@@ -332,12 +333,16 @@ async def get_vuln(
 async def update_finding_status(
     finding_id: uuid.UUID,
     body: UpdateFindingStatusRequest,
+    request: Request,
     current_user: User = Depends(require("vulns.update")),
     db: AsyncSession = Depends(get_session),
 ):
-    """Update finding status (accept risk, remediate, false positive)."""
+    """Mark a finding being worked on, or put it back to open. Accepting a risk or calling a false positive goes
+    through an exception (reason, end date, approval); fixed is what the scanner says on its next look."""
     from api.auth.rbac import can_access_device
     from api.models.device import Device
+    from api.models.settings import AuditLog
+    from api.scoring.dirty import mark_devices
 
     result = await db.execute(
         select(Finding)
@@ -351,13 +356,19 @@ async def update_finding_status(
     # Object-level auth -- user must be able to see the device this finding is on
     if not await can_access_device(current_user, finding.device, db):
         raise HTTPException(404)
+    if finding.status not in _WORKABLE:   # accepted, fixed or merged: an exception's revoke or the next scan moves it
+        raise HTTPException(409, detail="This finding is closed or covered by an exception, so its status isn't set here.")
 
-    finding.status = body.status
-    if body.note:
-        finding.status_note = body.note
-    finding.status_updated_at = __import__("datetime").datetime.utcnow()
-    await vsc.mark_stale(db)   # scoped lists recount on their next visit
-    await db.commit()
+    was = finding.status
+    if was != body.status:
+        finding.status = body.status
+        db.add(AuditLog(actor_user_id=str(current_user.id), actor_username=current_user.username,
+                        action="finding.status", resource_type="finding", resource_id=str(finding.id),
+                        ip_address=_client_ip(request),
+                        detail=f"{was.value} -> {body.status.value}" + (f": {body.note}" if body.note else "")))
+        await mark_devices(db, [finding.device_id])
+        await vsc.mark_stale(db)   # scoped lists recount on their next visit
+        await db.commit()
     return {"updated": True}
 
 
@@ -437,6 +448,18 @@ def _vuln_summary(v: Vulnerability, affected_devices: int, oldest=None) -> dict:
     }
 
 
+_WORKABLE = (FindingStatus.open, FindingStatus.in_progress)
+
+
 class UpdateFindingStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     status: FindingStatus
-    note: str | None = None
+    note: str | None = Field(None, max_length=500)
+
+    @field_validator("status")
+    @classmethod
+    def _workable(cls, v):
+        if v not in _WORKABLE:
+            raise ValueError("only open or in_progress is set here; request an exception to accept a risk or report "
+                             "a false positive, and fixed comes from the next scan")
+        return v
