@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.134.6] - 2026-12-23
+
+### Security
+- Advisory CTEM-2026-001 now also describes the write side closed by the same fix in 1.134.3: an account that may change vulnerabilities but sees only some assets could withdraw or re-send a request about an asset outside its access. No code change in this release.
+
 ## [1.134.5] - 2026-12-23
 
 ### Security

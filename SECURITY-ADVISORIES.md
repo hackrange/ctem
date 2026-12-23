@@ -41,7 +41,15 @@ The affected requests were `GET /api/v1/rfi-links`, `GET /api/v1/rfi-links/{id}`
 could open the vulnerability, which for infrastructure vulnerabilities does not depend on which assets the user can
 see, and did not check the assets the request names.
 
-The issue is read-only. It requires a signed-in account that may view vulnerabilities. Vulnerabilities, findings,
+Reading requires a signed-in account that may view vulnerabilities.
+
+The same missing check applied to two actions on a request, `POST /api/v1/rfi-links/{id}/withdraw` and
+`POST /api/v1/rfi-links/{id}/resend`. An account that may also change vulnerabilities (the service role, or a custom
+role with "Change a finding's status and open tickets") and whose access covers only some assets could withdraw a
+request about an asset outside that access, or have its link sent again. Nothing else could be changed, and making a
+request was already limited to the assets the account can see.
+
+ Vulnerabilities, findings,
 devices and exceptions themselves were not affected: they applied the user's own access. An installation where every
 account sees every asset is not affected.
 
@@ -52,10 +60,13 @@ in and may already view the vulnerability, and what it holds (hostnames, answers
 network address) does not by itself give an attacker further access. The reporter rated confidentiality High, which
 gives 6.5, because the list returned every such record and the records hold personal data. Both scores are Medium.
 
+For an account that may also change vulnerabilities, withdrawing or re-sending a request adds integrity Low: 5.4 on
+our rating (`CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N`), about 7.1 on the reporter's. Still Medium on ours.
+
 ### Patches
 
-Fixed in release 1.134.3. A user whose access covers only some assets now reads a request only when they made it or
-own it, or can see every asset it names. Anything else is answered as not found, the same as a request that does not
+Fixed in release 1.134.3. A user whose access covers only some assets now reads, withdraws or re-sends a request only
+when they made it or own it, or can see every asset it names. Anything else is answered as not found, the same as a request that does not
 exist. The same release stops the exceptions list from returning a request's attested answers to such a user, and
 limits the PDF and the findings snapshot to the assets the request names.
 
