@@ -3,7 +3,7 @@
 **Continuous Threat Exposure Management**: open source, risk-based exposure management that scores what an attacker can actually reach.
 
 > Author: Tim Rice &lt;tim.j.rice@hackrange.com&gt;  
-> Version: 1.134.3  
+> Version: 1.134.4  
 > License: MIT  
 > Website: [open-ctem.com](https://open-ctem.com)
 
@@ -650,7 +650,7 @@ Counts are server-side totals across every device you can see. Click a risk card
 
 ## Reporting security issues
 
-Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue.
+Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue. Fixed vulnerabilities are published in [SECURITY-ADVISORIES.md](SECURITY-ADVISORIES.md).
 
 ## Contributing
 
