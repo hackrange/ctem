@@ -17,7 +17,7 @@ Every security advisory for open-ctem, newest first, in full. How to report a vu
 |---|---|
 | Identifier | `CTEM-2026-001` |
 | Published | December 23, 2026 |
-| Severity | Medium, CVSS 3.1 base score 4.3 (`CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N`). The reporter rated it 6.5 (confidentiality High); see Severity below. |
+| Severity | Medium, CVSS 3.1 base score 4.3 (`CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N`) |
 | Weakness | CWE-639 (authorization bypass through a user-controlled key), CWE-285 (improper authorization) |
 | Affected | Releases 1.53.0 (December 2, 2026) to 1.134.2 |
 | Fixed in | Release 1.134.3 (December 22, 2026) |
@@ -57,11 +57,10 @@ account sees every asset is not affected.
 
 We rate confidentiality as Low, which gives 4.3: one kind of record was exposed, to an account that is already signed
 in and may already view the vulnerability, and what it holds (hostnames, answers, a name, an email address and a
-network address) does not by itself give an attacker further access. The reporter rated confidentiality High, which
-gives 6.5, because the list returned every such record and the records hold personal data. Both scores are Medium.
+network address) does not by itself give an attacker further access.
 
 For an account that may also change vulnerabilities, withdrawing or re-sending a request adds integrity Low: 5.4 on
-our rating (`CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N`), about 7.1 on the reporter's. Still Medium on ours.
+that rating (`CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N`), still Medium.
 
 ### Patches
 
