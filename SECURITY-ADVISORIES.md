@@ -5,7 +5,7 @@ Every security advisory for open-ctem, newest first, in full. How to report a vu
 
 | ID | Published | Title | Affects | Severity |
 |---|---|---|---|---|
-| [CTEM-2026-001](#ctem-2026-001) | 2026-12-23 | Broad Exception and RFI records readable for assets outside a user's access | 1.53.0 to 1.134.2 | Medium (CVSS 3.1: 6.5) |
+| [CTEM-2026-001](#ctem-2026-001) | 2026-12-23 | Broad Exception and RFI records readable for assets outside a user's access | 1.53.0 to 1.134.2 | Medium (CVSS 3.1: 4.3) |
 
 ---
 
@@ -17,7 +17,7 @@ Every security advisory for open-ctem, newest first, in full. How to report a vu
 |---|---|
 | Identifier | `CTEM-2026-001` |
 | Published | December 23, 2026 |
-| Severity | Medium, CVSS 3.1 base score 6.5 (`CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N`) |
+| Severity | Medium, CVSS 3.1 base score 4.3 (`CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N`). The reporter rated it 6.5 (confidentiality High); see Severity below. |
 | Weakness | CWE-639 (authorization bypass through a user-controlled key), CWE-285 (improper authorization) |
 | Affected | Releases 1.53.0 (December 2, 2026) to 1.134.2 |
 | Fixed in | Release 1.134.3 (December 22, 2026) |
@@ -44,6 +44,13 @@ see, and did not check the assets the request names.
 The issue is read-only. It requires a signed-in account that may view vulnerabilities. Vulnerabilities, findings,
 devices and exceptions themselves were not affected: they applied the user's own access. An installation where every
 account sees every asset is not affected.
+
+### Severity
+
+We rate confidentiality as Low, which gives 4.3: one kind of record was exposed, to an account that is already signed
+in and may already view the vulnerability, and what it holds (hostnames, answers, a name, an email address and a
+network address) does not by itself give an attacker further access. The reporter rated confidentiality High, which
+gives 6.5, because the list returned every such record and the records hold personal data. Both scores are Medium.
 
 ### Patches
 

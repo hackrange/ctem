@@ -7,6 +7,11 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.134.5] - 2026-12-23
+
+### Security
+- Advisory CTEM-2026-001 is rated CVSS 3.1 4.3 (confidentiality Low), with the reasoning and the reporter's own rating of 6.5 stated in [SECURITY-ADVISORIES.md](SECURITY-ADVISORIES.md). Both are Medium.
+
 ## [1.134.4] - 2026-12-23
 
 ### Security
