@@ -252,7 +252,8 @@ async def track_now(device_id: uuid.UUID, current_user: User = Depends(inventory
 
 EXPORT_HEADER = ["Name", "Serial number", "Model", "Assigned to", "Username", "UPN", "Inventory status", "Carrier",
                  "Tracking number", "Inventory note", "Cost center", "Stockroom", "Location", "Vendor", "Warranty expiration",
-                 "Status since", "Status by", "Carrier status", "Delivered", "Last online", "Detected location"]
+                 "Status since", "Status by", "Carrier status", "Delivered", "Last online", "Detected location", "Asset type",
+                 "MAC address"]
 
 
 @router.get("/export.csv")
@@ -278,7 +279,8 @@ async def export_csv(current_user: User = Depends(inventory), db: AsyncSession =
                         u.username if u else None, getattr(u, "upn", None) if u else None,
                         asset_status.label(a.status), a.carrier, a.tracking_number, a.status_note, a.cost_center,
                         a.stockroom, a.location, a.vendor, a.warranty_expires, a.status_at, a.status_by, a.carrier_status,
-                        a.delivered_at, online, detected_location(d)])
+                        a.delivered_at, online, detected_location(d), d.device_type.value if d.device_type else None,
+                        d.mac_address])
         return out
 
     audit(db, current_user, "asset.export", "all", f"view {view}" + (f", carrier {carrier}" if carrier else "")

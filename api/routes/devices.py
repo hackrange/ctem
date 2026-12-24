@@ -13,7 +13,7 @@ from api.auth.device_scope import device_scope
 from api.core import cloud_findings, sla
 from api.core import finding_age as age
 from api.auth.rbac import can_access_device, require
-from api.core.csv_export import csv_paged_response
+from api.core.csv_export import asset_cells, csv_paged_response
 from api.core.db import get_session
 from api.core.device_scope_exempt import is_exempt
 from api.core.device_scope_exempt import view as exempt_view
@@ -214,6 +214,7 @@ async def get_device(
     device = await _visible_device(device_id, current_user, db)
     base = dq.summary(device)
     from api.cloud.exposure import for_device
+    from api.core import fortigate_mac
     from api.routes.device_tanium import patch_view
     cloud = await for_device(db, device.id)   # instances, public IPs, attached firewalls and open ports
     base.update({
@@ -226,6 +227,7 @@ async def get_device(
         "public_ips": [{"ip": ip, "source": c["provider"].upper()} for c in cloud for ip in c["public_ips"]],
         "fqdn": dq.full_name(device),
         "mac_address": device.mac_address,
+        "mac_source": await fortigate_mac.source_for(db, device),   # the firewall that saw it, when no tool reported one
         "os_version": device.os_version,
         "ad_last_logon": device.ad_last_logon.isoformat() if device.ad_last_logon else None,
         "edr_last_seen": device.edr_last_seen.isoformat() if device.edr_last_seen else None,
@@ -412,12 +414,13 @@ async def export_device_findings(
     device = await _visible_device(device_id, current_user, db)
     hostname, contained = dq.short_name(device.hostname), bool(device.edr_contained) or is_exempt(device)
     stmt = _sorted_findings(_findings_query(device.id, status, q), sort, order)
-    header = ["Hostname", "Severity", "CVE", "Title", "CVSS", "EPSS", "KEV", "Score", "Status", "First detected",
-              "Last seen", "Age (days)", "Past SLA", "Source"]
+    header = ["Hostname", "MAC address", "Type", "Location", "Severity", "CVE", "Title", "CVSS", "EPSS", "KEV", "Score", "Status",
+              "First detected", "Last seen", "Age (days)", "Past SLA", "Source"]
+    asset = asset_cells(device)
 
     async def fetch(offset: int, limit: int) -> list[list]:
         rows = (await db.execute(stmt.limit(limit).offset(offset))).scalars().all()
-        out = [[hostname, dq.severity(f.vuln.cvss_base, contained), f.vuln.cve_id, f.vuln.title, f.vuln.cvss_base, f.vuln.epss_score, f.vuln.is_kev,
+        out = [[hostname, *asset, dq.severity(f.vuln.cvss_base, contained), f.vuln.cve_id, f.vuln.title, f.vuln.cvss_base, f.vuln.epss_score, f.vuln.is_kev,
                 f.composite_score, f.status.value, _iso(f.first_detected), _iso(f.last_seen),
                 *(lambda a: (a["age_days"], a["past_sla"]))(age.view(f.first_detected, f.last_seen, f.status.value, f.vuln.cvss_base)),
                 f.source] for f in rows]

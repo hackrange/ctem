@@ -7,6 +7,16 @@ open-ctem is a Python rewrite of an earlier PHP version begun about 18 months be
 
 ## [Unreleased]
 
+## [1.135.0] - 2026-12-24
+
+### Added
+- MAC addresses from the firewalls (FortiManager source, shipper 1.13.0+): with **Pull MAC addresses** on, the shipper also reads each FortiGate's ARP table, DHCP leases and detected devices through FortiManager's proxy (action get only; the box's guard still refuses every other call), and reports the MAC each FortiGate sees behind an inside address. Neighbors on a WAN link, leases that ran out and devices a FortiGate last saw more than a day ago aren't reported.
+- An asset with no MAC address gets one from that data when a scanner, an endpoint agent or network discovery saw it at the address in the last 7 days and every FortiGate reporting the address gives the same MAC. The same private range behind two offices gives two answers, so nobody gets one. A MAC a tool reported is never changed; one filled in this way is corrected if the address later answers with another MAC while the asset still holds it. The asset page shows which firewall saw the MAC and how (ARP table, DHCP lease, detected device).
+- CSV exports with one row per asset now carry the asset's MAC address, type and location: a vulnerability's affected assets, an asset's findings, a software title's assets, SLA breaches, and Asset Management (asset type and MAC address; it already had the location). The Assets export gains Location.
+
+### Changed
+- `open-ctem-collector fortimanager-check` also shows how many rows each of the three MAC pages returns for one FortiGate, and how many address and MAC pairs would be reported.
+
 ## [1.134.7] - 2026-12-23
 
 ### Security

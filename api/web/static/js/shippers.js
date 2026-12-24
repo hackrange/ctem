@@ -57,6 +57,7 @@ const SOURCES = {
     { key: 'adoms', label: 'ADOMs (comma separated; blank = every ADOM the API admin can see)', ph: 'root, Stores', wide: true },
     { key: 'batch_size', label: 'FortiGates per live status call', type: 'number', ph: '25' },
     { key: 'live_timeout', label: 'Seconds to wait for each FortiGate', type: 'number', ph: '30' },
+    { key: 'neighbors', label: 'Pull MAC addresses (ARP, DHCP leases, detected devices; shipper 1.13.0+)', type: 'onoff' },
   ], secrets: { api_key: 'API key (a read-only REST API admin)' } },
 };
 

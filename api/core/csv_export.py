@@ -77,3 +77,17 @@ async def csv_paged_response(filename: str, header: list[str],
     headers = _headers(filename)
     headers["X-Export-Rows"] = str(offset)
     return StreamingResponse(stream(), media_type="text/csv; charset=utf-8", headers=headers)
+
+
+def asset_location(d) -> str | None:
+    """Where CTEM places an asset (api/core/location.py): city and state, else its office or directory site."""
+    if d is None:
+        return None
+    return ", ".join(x for x in (d.loc_city, d.loc_state) if x) or d.loc_office or d.loc_site or None
+
+
+def asset_cells(d) -> list:
+    """The asset columns every per-asset export carries: MAC address, Type, Location."""
+    if d is None:
+        return [None, None, None]
+    return [d.mac_address, d.device_type.value if d.device_type else None, asset_location(d)]

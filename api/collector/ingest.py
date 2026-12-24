@@ -139,6 +139,8 @@ async def track_run(db: AsyncSession, cfg: IntegrationConfig, run_id: str, count
         if KIND_FOR_VENDOR.get(cfg.vendor) == "fortimanager":   # live only: what this run didn't report is gone
             from api.core import fortigate
             await fortigate.finish(db, str(cfg.id), run_id)
+            from api.core import fortigate_mac
+            await fortigate_mac.finish(db, str(cfg.id), run_id)
         if KIND_FOR_VENDOR.get(cfg.vendor) == "crowdstrike" and job.started_at:
             await _crowdstrike_finished(db, cfg, run_id, job.started_at)
         if KIND_FOR_VENDOR.get(cfg.vendor) == "rapid7_console" and job.started_at:
@@ -174,8 +176,9 @@ async def _crowdstrike_finished(db: AsyncSession, cfg: IntegrationConfig, run_id
 async def apply_batch(db: AsyncSession, batch: LdapBatch | Rapid7Batch | CrowdStrikeBatch | SplunkBatch,
                       integration_id: str | None = None) -> int:
     if getattr(batch, "kind", None) == "fortimanager":
-        from api.core import fortigate
-        return await fortigate.apply(db, str(integration_id), str(batch.run_id), [d.model_dump() for d in batch.devices])
+        from api.core import fortigate, fortigate_mac
+        n = await fortigate.apply(db, str(integration_id), str(batch.run_id), [d.model_dump() for d in batch.devices])
+        return n + await fortigate_mac.apply(db, str(integration_id), str(batch.run_id), [x.model_dump() for x in batch.neighbors])
     if getattr(batch, "kind", None) == "netprobe":
         from api.core import netprobe
         return await netprobe.apply(db, [p.model_dump() for p in batch.probes])

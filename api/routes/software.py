@@ -174,7 +174,8 @@ async def title_assets(title_id: uuid.UUID, u: User = Depends(require("devices.v
                                        for i, h, dt, o, ls in rows]}
 
 
-EXPORT_HEADER = ["Hostname", "FQDN", "User", "Last logged-in user", "Assigned to", "Version", "Source", "OS", "Type", "Last reported", "Status here"]
+EXPORT_HEADER = ["Hostname", "FQDN", "User", "Last logged-in user", "Assigned to", "Version", "Source", "OS", "Type", "MAC address",
+                 "Location", "Last reported", "Status here"]
 
 
 @router.get("/{title_id}/assets/export")
@@ -184,7 +185,7 @@ async def export_title_assets(title_id: uuid.UUID, u: User = Depends(require("de
     """Every asset with this title (the viewer's assets only, no cap) as CSV, one row per host."""
     import logging
 
-    from api.core.csv_export import csv_paged_response
+    from api.core.csv_export import asset_location, csv_paged_response
     from api.core.software_status import effective
     from api.models.software import SoftwareException
     from api.routes import device_query as dq
@@ -217,7 +218,7 @@ async def export_title_assets(title_id: uuid.UUID, u: User = Depends(require("de
             s, sm = seen[str(d.id)], dq.summary(d)
             a, last = sm["assigned_user"], max((x for x in s[2] if x), default=None)
             rows.append([sm["hostname"], sm["fqdn"], sm["user"], d.last_login_user, a["username"] if a else None,
-                         ", ".join(sorted(s[0], key=_vkey, reverse=True)), ", ".join(sorted(s[1])), sm["os"], sm["device_type"],
+                         ", ".join(sorted(s[0], key=_vkey, reverse=True)), ", ".join(sorted(s[1])), sm["os"], sm["device_type"], d.mac_address, asset_location(d),
                          last.isoformat() if last else None, effective(status, excs.get(str(d.id)))])
         db.expunge_all()
         return rows

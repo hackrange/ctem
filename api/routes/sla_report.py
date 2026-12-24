@@ -237,7 +237,7 @@ async def _export(f: _Filters, u: User, db: AsyncSession, severity, outcome, sor
                              .execution_options(yield_per=_CHUNK))
     parts = result.partitions(_CHUNK).__aiter__()
     head = ["Severity", "Outcome", "Days over SLA", "SLA days", "First found", "Due", "Fixed", "Source", "Asset", "Asset type",
-            "CVE", "Vulnerability"]
+            "MAC address", "Location", "CVE", "Vulnerability"]
 
     async def fetch(_offset: int, _limit: int) -> list[list]:
         try:
@@ -248,7 +248,8 @@ async def _export(f: _Filters, u: User, db: AsyncSession, severity, outcome, sor
         for r in chunk:
             x = sr.row(r)
             out.append([x["severity"], "Fixed late" if x["outcome"] == "late" else "Open past due", x["days_over"], x["sla_days"],
-                        x["first_found"], x["due"], x["fixed"] or "", x["source"], x["asset"], x["asset_type"], x["cve"] or "", x["title"]])
+                        x["first_found"], x["due"], x["fixed"] or "", x["source"], x["asset"], x["asset_type"], x["mac_address"] or "", x["location"] or "",
+                        x["cve"] or "", x["title"]])
         return out
     try:
         return await csv_paged_response(f"sla-breaches-{f.start}-to-{f.end}.csv", head, fetch)

@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from api.auth.device_scope import device_scope
 from api.auth.middleware import _client_ip
 from api.auth.rbac import require
-from api.core.csv_export import csv_paged_response
+from api.core.csv_export import asset_cells, csv_paged_response
 from api.core.db import get_session
 from api.core.device_scope_exempt import in_scope, is_exempt
 from api.core.vendor_names import name as vendor_name
@@ -280,14 +280,14 @@ async def export_vuln_findings(
     cve, title, name = vuln.cve_id, vuln.title, f"affected-{vuln.cve_id or vuln.id}"
     stmt = _sorted_affected(_affected_query(str(vuln_id), dq.with_tags(await device_scope(current_user, db), tag), status, q),
                             sort, order)
-    header = ["CVE", "Title", "Hostname", "User", "IP", "OS", "Grade", "Device score", "Status",
-              "First detected", "Last seen", "Age (days)", "Past SLA"]
+    header = ["CVE", "Title", "Hostname", "User", "IP", "MAC address", "Type", "Location", "OS", "Grade", "Device score",
+              "Status", "First detected", "Last seen", "Age (days)", "Past SLA"]
 
     async def fetch(offset: int, limit: int) -> list[list]:
         out = []
         for f in (await db.execute(stmt.limit(limit).offset(offset))).scalars().all():
             r = _affected_row(f, vuln.cvss_base, vuln.attack_vector)
-            out.append([cve, title, r["hostname"], r["user"], r["ip"], r["os"], r["device_grade"],
+            out.append([cve, title, r["hostname"], r["user"], r["ip"], *asset_cells(f.device), r["os"], r["device_grade"],
                         r["device_score"], r["status"], r["first_detected"], r["last_seen"], r["age_days"], r["past_sla"]])
         db.expunge_all()
         return out

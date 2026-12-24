@@ -298,17 +298,19 @@ def breaches(db: AsyncSession, lo: datetime, hi: datetime, basis: str, sla: dict
         cond.append(s.c.outcome == outcome)
     order = {"over": [s.c.over.desc()], "first": [s.c.first.asc()], "severity": [s.c.sla.asc(), s.c.over.desc()]}[sort if sort in SORTS else "over"]
     return (select(s.c.sev, s.c.outcome, s.c.over, s.c.sla, s.c.first, s.c.fixed_at, s.c.source, s.c.device_id, s.c.vuln_id,
-                   Device.hostname, Device.device_type, Vulnerability.cve_id, Vulnerability.title)
+                   Device.hostname, Device.device_type, Vulnerability.cve_id, Vulnerability.title,
+                   Device.mac_address, Device.loc_city, Device.loc_state, Device.loc_office, Device.loc_site)
             .join(Device, Device.id == s.c.device_id).join(Vulnerability, Vulnerability.id == s.c.vuln_id)
             .where(*cond).order_by(*order, s.c.device_id, s.c.vuln_id))
 
 
 def row(r) -> dict:
-    sev, outcome, over, sla, first, fixed_at, source, did, vid, host, dtype, cve, title = r
+    sev, outcome, over, sla, first, fixed_at, source, did, vid, host, dtype, cve, title, mac, city, state, office, site = r
     first_d = _as_date(first)
     return {"severity": sev, "outcome": outcome, "days_over": max(0, round(float(over or 0))), "sla_days": int(sla or 0),
             "first_found": first_d.isoformat() if first_d else None,
             "due": (first_d + timedelta(days=int(sla or 0))).isoformat() if first_d else None,
             "fixed": (_as_date(fixed_at).isoformat() if _as_date(fixed_at) else None), "source": source,
             "device_id": str(did), "asset": host, "asset_type": dtype.value if hasattr(dtype, "value") else str(dtype or ""),
-            "vuln_id": str(vid), "cve": cve, "title": title}
+            "vuln_id": str(vid), "cve": cve, "title": title, "mac_address": mac,
+            "location": ", ".join(x for x in (city, state) if x) or office or site or None}

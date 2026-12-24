@@ -1,4 +1,5 @@
-"""Shipper batches from FortiManager (api/collector/agent/collector_fortimanager.py): FortiGates and their live WAN links."""
+"""Shipper batches from FortiManager (api/collector/agent/collector_fortimanager.py): FortiGates, their live WAN links,
+and the MAC each one sees behind an inside address (collector_fg_neighbors.py)."""
 from __future__ import annotations
 
 from typing import Annotated, Literal
@@ -110,6 +111,33 @@ class FgDevice(_Lax):
     routing: FgRouting | None = None   # shipper 1.11.0+
 
 
+class FgNeighbor(_Lax):
+    """One inside address and the MAC a FortiGate saw at it just now (shipper 1.13.0+)."""
+    serial: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]{4,40}$")]
+    ip: Annotated[str, StringConstraints(max_length=45)]
+    mac: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")]
+    how: Literal["arp", "dhcp", "device"]
+    interface: Annotated[str, StringConstraints(max_length=64, pattern=r"^[A-Za-z0-9._:/ -]*$")] | None = None
+    hostname: Annotated[str, StringConstraints(max_length=253, pattern=r"^[A-Za-z0-9._-]*$")] | None = None
+
+    @field_validator("ip")
+    @classmethod
+    def _ip(cls, v):
+        import ipaddress
+        a = ipaddress.ip_address(v.strip())
+        if a.is_unspecified or a.is_loopback or a.is_link_local or a.is_multicast:
+            raise ValueError("not a host address")
+        return str(a)
+
+    @field_validator("mac")
+    @classmethod
+    def _unicast(cls, v):
+        if v == "00:00:00:00:00:00" or int(v[:2], 16) & 1:
+            raise ValueError("not a unicast MAC")
+        return v
+
+
 class FortiManagerBatch(_Batch):
     kind: Literal["fortimanager"]
     devices: list[FgDevice] = Field(default_factory=list, max_length=MAX_BATCH)
+    neighbors: list[FgNeighbor] = Field(default_factory=list, max_length=MAX_BATCH)

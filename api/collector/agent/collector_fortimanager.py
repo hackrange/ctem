@@ -6,9 +6,10 @@ Surface. Read only, with a guard that refuses anything else before it leaves thi
   - JSON-RPC "get" on each device's BGP neighbors, neighbor groups and dynamic-neighbor ranges, and its local-in
     policies, per VDOM: who the FortiGate expects to route with, and whether anything limits who reaches its BGP port.
     Field by field, never a neighbor's password (setting "routing": "off" skips these reads);
-  - one "exec": /sys/proxy/json with action "get", which asks a FortiGate for its own live interface status through
-    FortiManager. Only the status pages in MONITOR, never post/put/delete, never any other exec (no workspace lock,
-    commit, install or script).
+  - one "exec": /sys/proxy/json with action "get", which asks a FortiGate for its own live status through
+    FortiManager: its interfaces, and (collector_fg_neighbors.py) its ARP table, DHCP leases and detected devices,
+    for the MAC behind each inside address. Only the status pages in MONITOR, never post/put/delete, never any
+    other exec (no workspace lock, commit, install or script).
 
 Addresses come from the live answer only: a DHCP, PPPoE, LTE or Starlink link's address changes, and the saved
 config doesn't hold it. A FortiGate that doesn't answer is reported offline with no addresses, never its old ones.
@@ -20,6 +21,7 @@ import ipaddress
 import re
 
 import collector_common as cc
+import collector_fg_neighbors as nb
 
 KIND = "fortimanager"
 LABEL = "FortiManager (FortiGate WAN links)"
@@ -28,7 +30,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")   # ADOM and device 
 SERIAL_RE = re.compile(r"^[A-Za-z0-9-]{4,40}$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9._:/ -]{1,64}$")
 # The only FortiGate status pages read through FortiManager's proxy
-MONITOR = frozenset({"/api/v2/monitor/system/interface"})
+MONITOR = frozenset({"/api/v2/monitor/system/interface", nb.ARP, nb.DHCP, nb.DEVICES})
 LIVE_RESOURCE = "/api/v2/monitor/system/interface?include_vlan=true&global=1"
 # Get only, on these FortiManager tables
 _GET = re.compile(r"^/(?:sys/status|dvmdb/adom|dvmdb/adom/[^/]+/device"
@@ -45,6 +47,7 @@ BGP_GROUP_FIELDS = ["name", "remote-as", "interface", "update-source"]
 BGP_RANGE_FIELDS = ["id", "prefix", "neighbor-group", "max-neighbor-num"]
 LOCAL_IN_FIELDS = ["policyid", "intf", "srcaddr", "dstaddr", "service", "action", "status", "schedule"]
 MAX_VDOMS = 4
+NEIGHBOR_PART = 1000   # address and MAC pairs per message to CTEM
 
 
 class Refused(Exception):
@@ -301,10 +304,10 @@ def routing(s, secret, name, vdoms):
     return out
 
 
-def live(s, secret, targets):
+def live(s, secret, targets, resource=LIVE_RESOURCE):
     """{target: (status, results-or-error)} from one proxy call: 'ok', 'offline' (no tunnel) or 'error'."""
     data = _rpc(s, secret, "exec", "/sys/proxy/json", timeout=int(s.get("live_timeout") or 30) + 30,
-                data={"action": "get", "resource": LIVE_RESOURCE, "target": targets, "timeout": int(s.get("live_timeout") or 30)})
+                data={"action": "get", "resource": resource, "target": targets, "timeout": int(s.get("live_timeout") or 30)})
     out = {}
     for row in data if isinstance(data, list) else []:
         if not isinstance(row, dict):
@@ -324,7 +327,7 @@ def live(s, secret, targets):
             if good:
                 out[tgt] = ("ok", good[0] if len(good) == 1 and not isinstance(resp, list) else good)
             else:
-                out[tgt] = ("error", f"FortiGate answered HTTP {bad}" if bad is not None else "FortiGate sent no interface status")
+                out[tgt] = ("error", f"FortiGate answered HTTP {bad}" if bad is not None else "FortiGate sent no status")
     return out
 
 
@@ -333,9 +336,31 @@ def _target_key(t):
     return t.rsplit("/", 1)[-1]
 
 
+def _neighbors(s, secret, adom, group, answers, wan, warnings):
+    """[{serial, ip, mac, how, interface, hostname}] for the FortiGates of one batch that answered. wan: each one's
+    WAN link names, whose neighbors (the provider's router) aren't ours to report."""
+    up = [d for d in group if answers.get(d["name"], ("error",))[0] == "ok"]
+    if not up or str(s.get("neighbors") or "on") == "off":
+        return []
+    pages, errors = nb.read(lambda res, tg: {_target_key(k): v for k, v in live(s, secret, tg, res).items()},
+                            [f"adom/{adom}/device/{d['name']}" for d in up])
+    for how, err in errors.items():
+        warnings.append(f"MAC addresses ({how}) in {adom}: {err}"[:300])
+    out = []
+    for d in up:
+        for n in nb.parse(pages.get(d["name"]) or {}, skip_ifaces=wan.get(d["name"], ())):
+            out.append({"serial": d["sn"], **n})
+    return out
+
+
+def _chunks(rows, n=NEIGHBOR_PART):
+    for i in range(0, len(rows), n):
+        yield {"neighbors": rows[i:i + n]}
+
+
 def collect(s, secret, state):
     batch = min(max(int(s.get("batch_size") or 25), 1), 50)
-    out, warnings = [], []
+    out, warnings, seen = [], [], []
     for adom in _adoms(s, secret):
         try:
             devs = _devices(s, secret, adom)
@@ -349,6 +374,7 @@ def collect(s, secret, state):
             except (cc.HttpError, OSError) as e:
                 answers, err = {}, cc.short_error(e)
                 warnings.append(f"live status in {adom}: {err}"[:300])
+            wan = {}
             for d in group:
                 st, res = answers.get(d["name"], ("error", "no answer from FortiManager"))
                 try:
@@ -366,11 +392,16 @@ def collect(s, secret, state):
                         warnings.append(f"{d['name']} routing: {cc.short_error(e)}"[:300])
                 lv = live_interfaces(res) if st == "ok" else {}
                 out.append(device_record(adom, d, ifaces, admin, lv, st, None if st == "ok" else res, route))
-                if len(out) >= 100:
-                    yield {"devices": out, "warnings": warnings[:10]}
-                    out, warnings = [], []
+                wan[d["name"]] = [ln["name"] for ln in out[-1]["links"]]
+            seen += _neighbors(s, secret, adom, group, answers, wan, warnings)
+            if len(out) >= 100:
+                yield {"devices": out, "warnings": warnings[:10]}
+                out, warnings = [], []
+                yield from _chunks(seen)   # after their FortiGates, so CTEM knows whose they are
+                seen = []
     if out or warnings:
         yield {"devices": out, "warnings": warnings[:10]}
+    yield from _chunks(seen)
 
 
 def check(s, secret, say, device=None):
@@ -417,6 +448,13 @@ def check(s, secret, say, device=None):
             pub = sum(1 for v in got.values() if ipaddress.ip_address(v['address']).is_global)
             wan = sum(1 for n, v in got.items() if _wan(ifaces.get(n, {}), v["address"]))
             say(f"  live addresses read: {len(got)} ({pub} public); WAN links that would be reported: {wan}")
+    pages, errors = nb.read(lambda res, tg: {_target_key(k): v for k, v in live(s, secret, tg, res).items()},
+                            [f"adom/{a}/device/{d['name']}"])
+    got = pages.get(d["name"]) or {}
+    for how, res in nb.PAGES:
+        say(f"  MAC addresses, {how} ({res}): " + (f"{len(nb._rows(got[how]))} rows" if how in got else
+                                                 f"no answer{' (' + errors[how] + ')' if how in errors else ''}"))
+    say(f"  address and MAC pairs that would be reported: {len(nb.parse(got))}")
     vdoms = vdoms_of(ifaces)
     try:
         r = routing(s, secret, d["name"], vdoms)

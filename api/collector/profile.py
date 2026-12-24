@@ -143,6 +143,7 @@ class FortiManagerSettings(_Source):
     batch_size: int = Field(25, ge=1, le=50)
     live_timeout: int = Field(30, ge=5, le=120)
     routing: Literal["on", "off"] = "on"   # BGP neighbors and local-in policies (reads, never a password)
+    neighbors: Literal["on", "off"] = "on"   # the MAC behind each inside address: ARP, DHCP leases, detected devices
 
 
 SETTINGS = {"ldap": LdapSettings, "rapid7_console": Rapid7Settings,

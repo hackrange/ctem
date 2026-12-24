@@ -260,7 +260,7 @@ async function loadDevice() {
     // the public address sits right under the private one
     info('IP address', `<span class="text-mono">${txt(d.ip)}</span>`
       + `<div style="margin-top:8px"><span class="text-sm text-muted" style="display:block">Public IP</span>${publicIps(d)}</div>`),
-    info('MAC address', `<span class="text-mono">${txt(d.mac_address)}</span>`),
+    info('MAC address', `<span class="text-mono">${txt(d.mac_address)}</span>` + macSource(d.mac_source)),
     info('FQDN', `<span title="${esc(d.fqdn || '')}">${dotted(d.fqdn)}</span>`),
     info('OS version', txt(d.os_version)),
     info('Criticality', txt(d.criticality)),
@@ -287,6 +287,9 @@ async function loadDevice() {
 }
 
 // Public addresses seen for the device (cloud integrations today), each with its source
+function macSource(m) {   // no tool reported a MAC: the firewall that sees it on the wire did
+  return m ? `<div class="text-sm text-muted">Seen by ${esc(m.firewall || 'a firewall')} (${esc([m.how, m.interface].filter(Boolean).join(', '))})</div>` : '';
+}
 function publicIps(d) {
   const list = d.public_ips || [];
   return list.length ? list.map(p => `<span class="text-mono">${esc(p.ip)}</span> <span class="text-sm text-muted">(${esc(p.source)})</span>`).join('<br>')

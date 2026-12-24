@@ -13,6 +13,7 @@ from sqlalchemy.sql.functions import FunctionElement
 
 import api.models.tag  # noqa: F401  -- aliased() below configures mappers, so every related model must be loaded
 import api.models.vuln  # noqa: F401
+from api.core.csv_export import asset_location
 from api.core.device_match import SOURCE_CODES, SOURCE_SLUG, normalize_mac, source_list
 from api.core.encryption import search_hash
 from api.models.device import Device, DeviceAssignment, DeviceTag, DeviceType, RiskGrade, HIDDEN_BY_DEFAULT, NON_HOST_TYPES
@@ -76,7 +77,7 @@ SORTS = {
 }
 
 EXPORT_HEADER = ["Hostname", "FQDN", "User", "Assigned to", "Status", "IP", "MAC", "Type", "OS", "Grade", "Score", "Open findings",
-                 "KEV findings", "Last seen", "EDR", "EDR vendor", "Host firewall", "USB storage blocked", "Internet exposed", "Sources", "Tags"]
+                 "KEV findings", "Last seen", "EDR", "EDR vendor", "Host firewall", "USB storage blocked", "Internet exposed", "Sources", "Tags", "Location"]
 
 
 def _like(q: str) -> str:
@@ -454,7 +455,7 @@ def export_row(d: Device) -> list:
     a, st = s["assigned_user"], s["inventory_status"]
     return [s["hostname"], s["fqdn"], s["user"], a["username"] if a else None, st["status"] if st else None, s["ip"], d.mac_address, s["device_type"], s["os"], s["risk_grade"],
             s["risk_score"], s["open_findings"], s["kev_findings"], s["last_seen"], s["edr_active"],
-            s["edr_vendor"], s["firewall_enabled"], s["usb_storage_blocked"], s["is_internet_exposed"], " ".join(s["sources"]), "; ".join(s["tags"])]
+            s["edr_vendor"], s["firewall_enabled"], s["usb_storage_blocked"], s["is_internet_exposed"], " ".join(s["sources"]), "; ".join(s["tags"]), asset_location(d)]
 
 
 
